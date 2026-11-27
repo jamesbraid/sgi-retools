@@ -64,7 +64,7 @@ class AddressMapTest(CurrentRepoTest):
         self.assertOne(self.errors(region(), region(base="0x9000")), "name repeats")
 
     def test_unit_must_exist(self):
-        self.assertOne(self.errors(region(unit='"nosuch"')), "no devices/nosuch/")
+        self.assertOne(self.errors(region(unit='"nosuch"')), "not a register-map unit")
 
     def test_from_must_point_at_a_file_and_heading(self):
         self.assertOne(self.errors(region(**{"from": '"platforms/none.md"'})), "no file platforms/none.md")

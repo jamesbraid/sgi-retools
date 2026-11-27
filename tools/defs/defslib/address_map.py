@@ -4,7 +4,7 @@ One [[region]] per window a platform decodes: where a unit, RAM, flash, ROM or a
 
     platform  board or platform name       base      integer, in the region's space
     name      unique per platform + space  length    optional; absent means no page states an extent
-    unit      a devices/ directory or "none"   space  "physical" (default) or "node-local" (offset added to a node's base)
+    unit      a register-map unit or "none"    space  "physical" (default) or "node-local" (offset added to a node's base)
     kind      registers, ram, flash, rom or bus      base_formula  optional text: how a node's base is formed
     grade     established, inferred or unknown       note   optional text
     from      path[#anchor] of the page that states it, or a list of them
@@ -21,7 +21,7 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit('error: Python 3.11 or newer is required (tomllib)')
 
-from . import schema as s  # noqa: E402
+from . import loader, schema as s  # noqa: E402
 
 KINDS = ("registers", "ram", "flash", "rom", "bus")
 SPACES = ("physical", "node-local")
@@ -69,8 +69,8 @@ def _check_overlaps(where, regions, errs):
                 errs.append("%s: %r (0x%x-0x%x) overlaps %r (0x%x-0x%x) without nesting in it" % (where, n, b, e - 1, n2, b2, e2 - 1))
 
 
-def check(root, path):
-    """Errors for one map file, empty when it is clean."""
+def check(root, path, units):
+    """Errors for one map file, empty when it is clean. units: the repo's register-map unit names."""
     rel = os.path.relpath(path, root)
     try:
         with open(path, "rb") as f:
@@ -97,8 +97,8 @@ def check(root, path):
             errs.append("%s: runs past 2**64" % where)
         if "base_formula" in r and space != "node-local":
             errs.append("%s: base_formula needs space = \"node-local\"" % where)
-        if r["unit"] != "none" and not os.path.isdir(os.path.join(root, "devices", r["unit"])):
-            errs.append("%s: unit %r has no devices/%s/" % (where, r["unit"], r["unit"]))
+        if r["unit"] != "none" and r["unit"] not in units:
+            errs.append("%s: unit %r is not a register-map unit" % (where, r["unit"]))
         for ref in [r["from"]] if isinstance(r["from"], str) else r["from"]:
             _check_from(root, where, ref, errs)
         groups.setdefault((r["platform"], space), []).append(r)
@@ -108,4 +108,6 @@ def check(root, path):
 
 
 def check_repo(root):
-    return [e for p in map_files(root) for e in check(root, p)]
+    files = map_files(root)
+    units = set(loader.load_repo(root).units) if files and loader.has_defs(root) else set()
+    return [e for p in files for e in check(root, p, units)]

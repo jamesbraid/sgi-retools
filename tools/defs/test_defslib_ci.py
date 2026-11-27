@@ -74,7 +74,7 @@ class CurrentLayoutTest(CurrentRepoTest):
                    'kind = "ram"\ngrade = "established"\nfrom = "missing.md"\n')
         r = ci(self.root)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("no devices/nosuch/", r.stderr)
+        self.assertIn("not a register-map unit", r.stderr)
         self.assertIn("FAIL device map: exit 1", r.stderr)
 
     def test_old_defs_toml_beside_the_maps_is_noted_not_used(self):
