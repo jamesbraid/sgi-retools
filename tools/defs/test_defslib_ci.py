@@ -69,6 +69,14 @@ class CurrentLayoutTest(CurrentRepoTest):
         self.assertEqual(r.returncode, 1)
         self.assertIn("generated/c/uart.h: stale", r.stdout)
 
+    def test_bad_device_map_fails(self):
+        self.write("devices/address-map.toml", '[[region]]\nplatform = "p1"\nname = "x"\nbase = 0\nunit = "nosuch"\n'
+                   'kind = "ram"\ngrade = "established"\nfrom = "missing.md"\n')
+        r = ci(self.root)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no devices/nosuch/", r.stderr)
+        self.assertIn("FAIL device map: exit 1", r.stderr)
+
     def test_old_defs_toml_beside_the_maps_is_noted_not_used(self):
         self.write("defs.toml", "[project]\nname = \"x\"\n")
         r = ci(self.root)

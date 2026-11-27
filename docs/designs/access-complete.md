@@ -83,7 +83,7 @@ What no table gives today:
 - Accesses made through an accessor routine whose address is an argument. The SHub 2 store is one: sixteen
   stores go through one write-64 leaf. Finding them takes a named accessor or a hand read.
 - Accesses whose base is a run-time value, and stores in a loop over a constant range.
-- Any device map. No repository has `devices/address-map.toml`.
+- A device map in most repositories. chips has `devices/address-map.toml`; the others have none.
 
 ### Register contracts
 
@@ -271,18 +271,20 @@ passes.
 
 ### Device maps
 
-The device map from the hardening design becomes the one place that says where each unit sits in a machine:
-`devices/address-map.toml`, or `devices/address-map.<family>.toml` where a repository covers several machines.
-Each region has a name, physical base, length, the `registers.toml` unit it maps (or none), a grade and a
-source. It also gets `kind`: `registers`, `ram`, `flash` or `rom`.
+The device map from the hardening design becomes the one place that says where each unit sits in a
+machine: `devices/address-map.toml`, or `devices/address-map.<family>.toml` where a repository covers several
+machines. Each region has a platform, name, base, the `registers.toml` unit it maps (or `none`), a grade and a
+source, and usually a length; a page that states no extent leaves it out and the extent is unknown. It also gets
+`kind`: `registers`, `ram`, `flash`, `rom`, or `bus` for a slot or bus window (GIO, VME, EISA). `space` is
+`physical` (the default) or `node-local`, an offset added to a node's base as for SHub 2 registers, with an
+optional `base_formula` saying how a platform forms that base. `tools/defs/address-map-check` enforces the format.
 
 `kind` separates firmware's own memory from device registers. Accesses to `ram`, `flash` and `rom` regions are
 still tabled, so "who writes RAM word `0x3809d4`" is answered. They need no register contract and are not
 counted in the register gap. We expect most of sysco's 20,077 undocumented rows to move there once its map
 exists.
 
-A region inside a run-time window uses the existing `space = "node-local"` with `base_formula`, already in the
-address-map-loader branch (`c2512df9`). The join matches `partial` rows by `offset` within that space.
+A region inside a run-time window uses `space = "node-local"` with `base_formula`, which the loader accepts. The join matches `partial` rows by `offset` within that space.
 
 The inventory's `windows` config already lists physical bases for some windows. Each repository moves those
 into the map once, and the inventory reads its windows from the map when one exists, so the two cannot drift.

@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Check a repo's device map (devices/address-map*.toml).
+
+    address-map-check [--root DIR]
+
+Exit 0 clean or no map, 1 a problem (each printed), 2 a setup problem. Needs Python 3.11 or newer.
+"""
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from defslib import address_map  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--root", default=".", help="repo root (default: current directory)")
+    args = ap.parse_args(argv)
+    errs = address_map.check_repo(args.root)
+    for e in errs:
+        print("FAIL %s" % e)
+    n = len(address_map.map_files(args.root))
+    print("address map: %s" % ("%d problem(s)" % len(errs) if errs else "%d file(s) ok" % n))
+    return 1 if errs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
