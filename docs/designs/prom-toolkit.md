@@ -208,8 +208,8 @@ tools/prom/                  (proposed name)
   catalog.py                 PROM index lookup
   identify.py                hashing, banners, byte-order and container detection
   transforms/                swap16.py
-  containers/                installer.py ip32_flash.py io4_flat.py io4_segmented.py promgen64.py raw.py
-  payloads/                  elf.py ecoff.py gzip.py lzw.py
+  containers/                installer.py ip32_flash.py io4_flat.py io4_segmented.py promgen64.py visws_flash.py raw.py
+  payloads/                  elf.py ecoff.py gzip.py lzw.py bpe.py
   families/                  ip32.py ip22.py ip20.py ip17.py everest.py ...
   facts/                     spb.py vectors.py commands.py environment.py config_tree.py strings.py
   assets/                    png.py wav.py font.py  (writers only; readers live in each family)
@@ -260,9 +260,16 @@ compression, decoded length, decoded sha256, load, entry, format, regions, check
 | `io4-flat` (`JFK4`) | chips IO4 payload page | halfword-sum checksum |
 | `io4-segmented` (`JKSW`, `SEG2`, `_LZW`) | chips IO4 payload page | record halfword sums; decoded length and byte sum; the `0xce0` offset bias is applied and recorded, not hidden |
 | `promgen64` | QEMU manual page; existing sgi-retools and Origami scripts | decoded length and additive byte sum; nested segments found by magic search |
+| `visws-flash` (`SHDR` section table, byte-pair packed modules; the Visual Workstation 320/540) | chips Visual Workstation firmware page | each packed module expands to its table length and ends within three bytes of the next source; the table and module words sum to zero |
 | `elf`, `ecoff`, `gzip`, `lzw` | public formats | ELF and ECOFF header consistency; gzip CRC; decoded length |
 
 The SN2 FIT is already handled by its own Ghidra import and is not repeated.
+
+`visws-flash` packs its modules as byte pairs (`payloads/bpe.py`). A block holds a table of replaced pairs, a big-endian
+16-bit size and that many packed bytes, expanded with a stack. In the table a count byte of 0 to 127 is followed by
+count+1 entries; a count byte over 127 skips count-127 unused codes and is followed by one entry, unless the skip reaches
+code 256. An entry is the left byte and, unless it equals its own code, a right byte. Blocks repeat until the module's
+stated length is reached.
 
 ## Command-line interface
 

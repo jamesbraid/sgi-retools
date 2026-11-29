@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 import fixtures as fx  # noqa: E402
 from prom import analyze, cli  # noqa: E402
 from prom.model import ContainerError, document  # noqa: E402
-from prom.payloads import lzw  # noqa: E402
+from prom.payloads import bpe, lzw  # noqa: E402
 from prom.schema import SchemaError, validate  # noqa: E402
 from prom.transforms import swap16  # noqa: E402
 
@@ -65,6 +65,78 @@ class Lzw(unittest.TestCase):
         stream = b'\x1f\x9d\x90' + (97 | 300 << 9).to_bytes(3, 'little')
         with self.assertRaises(ValueError):
             lzw.decompress(stream)
+
+
+class Bpe(unittest.TestCase):
+    def data(self):
+        return random.Random(5).randbytes(400) + b'abcabcabc' * 300 + bytes(range(256)) * 3 + b'\0' * 700
+
+    def test_round_trip_over_several_blocks(self):
+        data = self.data()
+        packed = fx.bpe(data, block=1500)
+        self.assertLess(len(packed), len(data))
+        self.assertEqual(bpe.decompress(packed + b'trailing', len(data)), (data, len(packed)))
+
+    def test_a_table_that_skips_unused_codes(self):
+        # 0x41 stands for 'ab' and the rest are plain: a skip of 128 codes is followed by an entry, the last skip reaches 256
+        table = bytes([127 + 0x41, 0x61, 0x62, 255, 0xc2, 127 + 61]) + (3).to_bytes(2, 'big')
+        self.assertEqual(bpe.decompress(table + bytes([0x41, 0x41, 0x7a]), 5), (b'ababz', len(table) + 3))
+
+    def test_a_cut_block_and_a_short_output_are_errors(self):
+        packed = fx.bpe(b'xyz' * 100)
+        with self.assertRaises(ValueError):
+            bpe.decompress(packed[:-1], 300)
+        with self.assertRaises(ValueError):
+            bpe.decompress(b'\x80\x80', 10)
+        circular = bytes([128, 2, 9, 0, 1, 9, 255, 131, 127 + 124]) + (1).to_bytes(2, 'big') + b'\1'     # 1 -> (2, 9), 2 -> (1, 9)
+        with self.assertRaises(ValueError):
+            bpe.decompress(circular, 4)
+        selfloop = bytes([0, 1, 0, 255, 129, 127 + 126]) + (1).to_bytes(2, 'big') + b'\0'     # 0 -> (1, 0) expands forever
+        with self.assertRaises(ValueError):
+            bpe.decompress(selfloop, 4)
+        with self.assertRaises(ValueError):
+            bpe.decompress(packed, 10)
+        with self.assertRaises(ValueError):
+            bpe.decompress(bytes([255, 5, 6, 127]), 1)       # 128 entries from code 129
+
+
+class VisWsFlash(unittest.TestCase):
+    def modules(self):
+        main = random.Random(1).randbytes(300) + b'PiiX4 256 byte CMOS\0' * 40
+        return [(3, 0x1100000, main), (2, 0x1200000, 0x400), (4, 0x1300000, b'\1\2\3' * 500), (1, 0x1400000, b'copy' * 9)]
+
+    def test_modules_expand_to_their_lengths_and_the_sum_is_zero(self):
+        for prefix in (b'', b'1005\r\n'.ljust(0x200, b'\xff')):
+            with self.subTest(prefix=len(prefix)):
+                mods = self.modules()
+                an = analyze(fx.visws_flash(mods, prefix))
+                self.assertEqual(an.containers, ['visws-flash'])
+                self.assertTrue(an.ok)
+                self.assertEqual([(s.name, s.compression, s.data) for s in an.segments],
+                                 [('main', 'bpe', mods[0][2]), ('data1', 'bpe', mods[2][2]), ('copy1', 'none', mods[3][2])])
+                self.assertEqual(an.segments[0].offset, len(prefix) + 0x70)
+                self.assertEqual(an.segments[0].entry, 0x1100000)
+                self.assertEqual(an.segments[0].regions[1], {'name': 'zero0', 'address': 0x1200000, 'offset': None, 'length': 0x400, 'kind': 'zero'})
+                self.assertEqual(checks(an)[('main', 'visws-table-word-sum')], True)
+
+    def test_slack_after_a_module_fails_the_packed_end_check(self):
+        an = analyze(fx.visws_flash(self.modules(), slack=4))
+        self.assertFalse(checks(an)[('main', 'visws-packed-end')])
+
+    def test_a_copy_past_the_modules_is_an_error(self):
+        flash = bytearray(fx.visws_flash(self.modules()))
+        flash[0x20 + 16 * 3 + 12:0x20 + 16 * 3 + 16] = (0x8000).to_bytes(4, 'little')
+        with self.assertRaises(ContainerError):
+            analyze(bytes(flash))
+
+    def test_a_flipped_byte_fails_the_sum(self):
+        flash = bytearray(fx.visws_flash(self.modules()))
+        flash[0x18] ^= 1
+        self.assertFalse(checks(analyze(bytes(flash)))[('main', 'visws-table-word-sum')])
+
+    def test_a_document_validates_with_bpe_compression(self):
+        an = analyze(fx.visws_flash(self.modules()))
+        validate(document(an, 't.bin', {i: 's%d' % i for i in range(len(an.segments))}, None, 'x'))
 
 
 class Swap16(unittest.TestCase):

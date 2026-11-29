@@ -82,6 +82,11 @@ O2_SEGMENTS = {
     '820585be': [('sloader', 0, 0x4000), ('env', 0x4000, 0x400), ('post1', 0x4400, 0x4c34),
                  ('firmware', 0x9200, 0x5f27c), ('version', 0x68600, 0x388)],
 }
+# Visual Workstation images: the sections' decoded lengths from the chips firmware page.
+VISWS_SECTIONS = {
+    'b59e7ee0105f': [('main', 0x530a0), ('data1', 0xb924), ('data2', 0x48554), ('copy1', 0x264)],
+    '3ee2ca7ba883': [('main', 0x472d6), ('data1', 0xc07c), ('data2', 0x42cbc), ('copy1', 0x264)],
+}
 O2_418_LOAD_MAP = [('text', 0x81000000, 0x48e70), ('rodata', 0x81048e70, 0xb290), ('data', 0x81054100, 0xbee0)]
 
 
@@ -122,6 +127,13 @@ class RealImages(unittest.TestCase):
                 an = self.an(prefix)
                 self.assertTrue(an.ok)
                 self.assertEqual([(s.name, s.offset - 0x100, s.stored_length) for s in an.segments], table)
+
+    def test_visws_sections_expand_to_the_lengths_the_chips_page_gives(self):
+        for prefix, table in VISWS_SECTIONS.items():
+            with self.subTest(image=prefix):
+                an = analyze(load(self.full(prefix)))
+                self.assertTrue(an.ok)
+                self.assertEqual([(s.name, len(s.data)) for s in an.segments], table)
 
     def test_o2_418_load_map_matches_the_chips_page(self):
         fw = self.an('11230c35').segments[3]

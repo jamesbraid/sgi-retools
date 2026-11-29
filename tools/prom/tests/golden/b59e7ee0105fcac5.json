@@ -1,0 +1,139 @@
+{
+ "schema": "sgi-prom",
+ "version": 1,
+ "kind": "prom",
+ "identity": {
+  "sha256": "b59e7ee0105fcac585e4804bf96cda7702f9a4b5fa20a15cf85f78a8639df143",
+  "size": 524800,
+  "byte_order": "unknown",
+  "transforms": [],
+  "container": "visws-flash"
+ },
+ "segments": [
+  {
+   "name": "main",
+   "id": null,
+   "parent": null,
+   "offset": "0x270",
+   "stored_length": "0x3b614",
+   "compression": "bpe",
+   "length": "0x530a0",
+   "sha256": "a69850ef551b329c42b561da8c6a0fdd09a9371fd15a3ca7d561d51d6d06517a",
+   "format": "flat",
+   "load": "0xf00000",
+   "entry": "0xf00000",
+   "regions": [
+    {
+     "name": "main",
+     "address": "0xf00000",
+     "offset": "0x0",
+     "length": "0x530a0",
+     "kind": "code"
+    },
+    {
+     "name": "zero0",
+     "address": "0xf53400",
+     "offset": null,
+     "length": "0x487c4",
+     "kind": "zero"
+    }
+   ],
+   "checks": [
+    {
+     "rule": "visws-packed-end",
+     "ok": true
+    },
+    {
+     "rule": "visws-table-word-sum",
+     "ok": true
+    }
+   ],
+   "file": "segments/main.bin"
+  },
+  {
+   "name": "data1",
+   "id": null,
+   "parent": null,
+   "offset": "0x3b884",
+   "stored_length": "0x68e6",
+   "compression": "bpe",
+   "length": "0xb924",
+   "sha256": "e73498966dd3f6f34951ed03ded9083ff7ed175a593240fdf3bc71f36f41068b",
+   "format": "flat",
+   "load": "0xf9bc00",
+   "entry": null,
+   "regions": [
+    {
+     "name": "data1",
+     "address": "0xf9bc00",
+     "offset": "0x0",
+     "length": "0xb924",
+     "kind": "data"
+    }
+   ],
+   "checks": [
+    {
+     "rule": "visws-packed-end",
+     "ok": true
+    }
+   ],
+   "file": "segments/data1.bin"
+  },
+  {
+   "name": "data2",
+   "id": null,
+   "parent": null,
+   "offset": "0x4216c",
+   "stored_length": "0x2883d",
+   "compression": "bpe",
+   "length": "0x48554",
+   "sha256": "51f1d55e79915a0b78b9096deab66155b2b6feb4eed0f0e0df5d612ceddf2229",
+   "format": "flat",
+   "load": "0xfa7800",
+   "entry": null,
+   "regions": [
+    {
+     "name": "data2",
+     "address": "0xfa7800",
+     "offset": "0x0",
+     "length": "0x48554",
+     "kind": "data"
+    }
+   ],
+   "checks": [
+    {
+     "rule": "visws-packed-end",
+     "ok": true
+    }
+   ],
+   "file": "segments/data2.bin"
+  },
+  {
+   "name": "copy1",
+   "id": null,
+   "parent": null,
+   "offset": "0x6a9ac",
+   "stored_length": "0x264",
+   "compression": "none",
+   "length": "0x264",
+   "sha256": "431d7a24e587c354af138d8bae6c3d10deb8a85e9b21227d75ad4c4088f5accf",
+   "format": "flat",
+   "load": "0xff0000",
+   "entry": null,
+   "regions": [
+    {
+     "name": "copy1",
+     "address": "0xff0000",
+     "offset": "0x0",
+     "length": "0x264",
+     "kind": "data"
+    }
+   ],
+   "checks": [],
+   "file": "segments/copy1.bin"
+  }
+ ],
+ "tables": [],
+ "strings": [],
+ "assets": []
+}
