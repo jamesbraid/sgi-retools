@@ -26,6 +26,7 @@ inv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inv)
 mips_xlate = inv.mips_xlate
 sys.path.insert(0, HERE)
+import inventory_grade as grade  # noqa: E402
 from test_families import FakeElf  # noqa: E402
 
 FILLER_ONLY = ('- `mCramToWram` (`memove.S` line 32, at 0xd4a2): **inferred**, copies a block from control memory '
@@ -45,25 +46,25 @@ MOVER_WITH_TWO_OPS = ('- `f` (`x.S` line 1, at 0x1): **inferred**, copies the in
 
 class Computes(unittest.TestCase):
     def test_filler_closing_sentence_does_not_count(self):
-        self.assertFalse(inv.computes(FILLER_ONLY))
+        self.assertFalse(grade.computes(FILLER_ONLY))
 
     def test_input_output_words_alone_do_not_count(self):
-        self.assertFalse(inv.computes('Copies a block. Its input is the source, its output the target and the '
+        self.assertFalse(grade.computes('Copies a block. Its input is the source, its output the target and the '
                                       'result is the same words.'))
 
     def test_an_operation_without_inputs_and_outputs_does_not_count(self):
-        self.assertFalse(inv.computes('**inferred**, converts the factor to float and scales it.'))
+        self.assertFalse(grade.computes('**inferred**, converts the factor to float and scales it.'))
 
     def test_described_operation_counts(self):
-        self.assertTrue(inv.computes(REAL))
-        self.assertTrue(inv.computes(CONVERTS))
+        self.assertTrue(grade.computes(REAL))
+        self.assertTrue(grade.computes(CONVERTS))
 
     def test_no_arithmetic_does_not_count(self):
-        self.assertFalse(inv.computes(NEGATED))
+        self.assertFalse(grade.computes(NEGATED))
 
     def test_a_mover_needs_two_operations(self):
-        self.assertTrue(inv.computes(MOVER_WITH_TWO_OPS))
-        self.assertFalse(inv.computes('**inferred**, copies the input words to the output. It scales the first by 16.0; the result is the block.'))
+        self.assertTrue(grade.computes(MOVER_WITH_TWO_OPS))
+        self.assertFalse(grade.computes('**inferred**, copies the input words to the output. It scales the first by 16.0; the result is the block.'))
 
 
 def fake_images(*specs):
@@ -135,7 +136,7 @@ class Scope(unittest.TestCase):
 
     def test_out_of_scope_rows_leave_the_counts_and_are_reported(self):
         rows, _, _ = self.run_rules([{'binaries': ['usr/k/kernel.o'], 'patterns': ['.*'], 'reason': 'generic'}])
-        row = inv.summary_row('functions', rows, '', sum(1 for r in rows if r.get('_out')))
+        row = grade.summary_row('functions', rows, '', sum(1 for r in rows if r.get('_out')))
         self.assertEqual((row['rows'], row['out_of_scope'], row['undocumented']), (2, 4, 2))
         self.assertEqual(row['pct_understood'], '0.0')
 
@@ -145,7 +146,7 @@ class Scope(unittest.TestCase):
                 {'name': 'c', 'status': 'named-only', '_multi': False, '_shared': False, '_unknown': True},
                 {'name': 'd', 'status': 'undocumented', '_multi': False, '_shared': False, '_unknown': True,
                  '_out': True}]
-        row = inv.summary_row('functions', rows, '', 1)
+        row = grade.summary_row('functions', rows, '', 1)
         # d is out of scope and counted there only; c is address-unknown and in no status count
         self.assertEqual((row['rows'], row['out_of_scope'], row['address_unknown']), (2, 1, 1))
         self.assertEqual((row['undocumented'], row['named_only'], row['understood']), (1, 0, 1))
@@ -159,13 +160,13 @@ class CodeGroups(unittest.TestCase):
              'usr/lib/b.so': {'shared': ('.text', 0x200, 8, {'dynsym'}, 'bbbb')}}
 
     def test_a_microcode_symbol_of_the_same_name_is_a_second_build(self):
-        g = inv.code_groups(self.FUNCS, [{'program': 'arm1.u', 'kind': 'symbol', 'name': 'nic_setup'}])
+        g = grade.code_groups(self.FUNCS, [{'program': 'arm1.u', 'kind': 'symbol', 'name': 'nic_setup'}])
         # two different codes: an entry about the arm1.u routine no longer credits the ELF function by name
         self.assertEqual(len(set(g['nic_setup'].values())), 2)
         self.assertEqual(len(set(g['only_here'].values())), 1)
 
     def test_equal_code_shares_a_group_and_nameless_rows_add_nothing(self):
-        g = inv.code_groups(self.FUNCS, [{'program': 'ge.u', 'kind': 'label', 'name': ''},
+        g = grade.code_groups(self.FUNCS, [{'program': 'ge.u', 'kind': 'label', 'name': ''},
                                          {'program': 'ge.u', 'kind': 'label', 'name': 'not_an_elf_name'}])
         self.assertEqual(len(set(g['shared'].values())), 1)
         self.assertNotIn('not_an_elf_name', g)
@@ -180,18 +181,18 @@ class TemplateCap(unittest.TestCase):
             '| `HP_COLOR4UI` | 4 | `__glkonim_Color4ui` | Current colour from four unsigned integers scaled into the colour range. | inferred |']
 
     def capped(self, rows, data=True):
-        ents = [inv.Entry(r, 'understood', data=data) for r in rows]
+        ents = [grade.Entry(r, 'understood', data=data) for r in rows]
         count = inv.collections.Counter(sk for e in ents for sk in {sk for sk, n, ev in e.sents if sk is not None})
         return [e.cap(count) for e in ents]
 
     def test_a_frame_filled_with_different_types_is_one_sentence(self):
-        self.assertEqual(len({inv.cap_key(r.split('|')[4]) for r in self.ROWS}), 1)
+        self.assertEqual(len({grade.cap_key(r.split('|')[4]) for r in self.ROWS}), 1)
         self.assertEqual(self.capped(self.ROWS), [True] * 6)
         self.assertEqual(self.capped(self.ROWS[:5]), [False] * 5)
 
     def test_different_sentences_stay_apart(self):
-        self.assertNotEqual(inv.cap_key('Current colour from three signed bytes scaled into the colour range.'),
-                            inv.cap_key('Current normal from three signed bytes scaled to unit length.'))
+        self.assertNotEqual(grade.cap_key('Current colour from three signed bytes scaled into the colour range.'),
+                            grade.cap_key('Current normal from three signed bytes scaled to unit length.'))
 
     def test_a_short_cell_repeated_word_for_word_counts(self):
         rows = ['| `row_a%d` | 0x%x | prints payload, then hangs | **Established** |' % (i, i) for i in range(6)]
@@ -237,14 +238,14 @@ class SplitRuns(unittest.TestCase):
 class MultiUnit(unittest.TestCase):
     # EramAlloc is defined in two compilation units; the row is the one at 0xd981360, 0x40 bytes
     def test_an_address_inside_the_function_ties_the_entry_to_its_unit(self):
-        self.assertTrue(inv.cites_range('`EramAlloc` (0xd981360): carves a block from the free list.', 0xd981360, 0x40))
-        self.assertTrue(inv.cites_range('`EramAlloc` stores the size at 0xd98137c.', 0xd981360, 0x40))
+        self.assertTrue(grade.cites_range('`EramAlloc` (0xd981360): carves a block from the free list.', 0xd981360, 0x40))
+        self.assertTrue(grade.cites_range('`EramAlloc` stores the size at 0xd98137c.', 0xd981360, 0x40))
 
     def test_the_other_unit_or_the_name_alone_does_not(self):
-        self.assertFalse(inv.cites_range('`EramAlloc` (0xd9848d0): the other unit.', 0xd981360, 0x40))
-        self.assertFalse(inv.cites_range('`EramAlloc` carves a block from the free list.', 0xd981360, 0x40))
-        self.assertFalse(inv.cites_range('`EramAlloc` loads the word at +0x10.', 0x0, 0x40))
-        self.assertFalse(inv.cites_range('`EramAlloc` at 0xd981360.', 0xd981360, 0))
+        self.assertFalse(grade.cites_range('`EramAlloc` (0xd9848d0): the other unit.', 0xd981360, 0x40))
+        self.assertFalse(grade.cites_range('`EramAlloc` carves a block from the free list.', 0xd981360, 0x40))
+        self.assertFalse(grade.cites_range('`EramAlloc` loads the word at +0x10.', 0x0, 0x40))
+        self.assertFalse(grade.cites_range('`EramAlloc` at 0xd981360.', 0xd981360, 0))
 
 
 class SharedAddress(unittest.TestCase):
@@ -254,36 +255,36 @@ class SharedAddress(unittest.TestCase):
     ADDR = 0xb499950
 
     def ent(self, text, name='glTexImage3DEXT'):
-        return inv.Entry(text, 'understood', frozenset({('id', name)}))
+        return grade.Entry(text, 'understood', frozenset({('id', name)}))
 
     def cites(self, toks):
         return self.BIN in toks
 
     def test_an_entry_with_the_binary_and_exact_address_ties_to_the_row(self):
         e = self.ent('- `glTexImage3DEXT` in `%s` at 0xb499950 (n64).' % self.BIN)
-        self.assertTrue(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertTrue(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
     def test_either_alias_may_be_the_entry_subject(self):
         e = self.ent('- `glTexImage3D` in `%s` at 0xb499950 (n64).' % self.BIN, 'glTexImage3D')
-        self.assertTrue(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertTrue(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
     def test_a_name_only_mention_does_not(self):
         e = self.ent('- `glTexImage3DEXT` uploads a volume texture.')
-        self.assertFalse(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertFalse(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
     def test_another_address_or_an_offset_does_not(self):
         e = self.ent('- `glTexImage3DEXT` in `%s` at 0xb49995c (n64).' % self.BIN)
-        self.assertFalse(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertFalse(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
         e = self.ent('- `glTexImage3DEXT` in `%s` at +0xb499950.' % self.BIN)
-        self.assertFalse(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertFalse(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
     def test_another_binary_does_not(self):
         e = self.ent('- `glTexImage3DEXT` in `builds/q/libGLcore.so` at 0xb499950 (n64).')
-        self.assertFalse(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertFalse(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
     def test_an_entry_about_a_third_name_does_not(self):
         e = self.ent('- `glResetMinmaxEXT` in `%s` at 0xb499950 (n64).' % self.BIN, 'glResetMinmaxEXT')
-        self.assertFalse(inv.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
+        self.assertFalse(grade.names_row_by_address(e, self.NAMES, self.ADDR, self.cites))
 
 
 class CitesBinary(unittest.TestCase):
@@ -291,8 +292,8 @@ class CitesBinary(unittest.TestCase):
         return {'label': label, 'copies': list(copies)}
 
     def check(self, imgs, label, toks):
-        owners = inv.path_owners(imgs)
-        return inv.cites_binary(toks, next(i for i in imgs if i['label'] == label), owners)
+        owners = grade.path_owners(imgs)
+        return grade.cites_binary(toks, next(i for i in imgs if i['label'] == label), owners)
 
     def test_a_bare_path_names_the_bare_label_but_not_a_build_that_shares_its_tail(self):
         imgs = [self.img('usr/gfx/X.so'), self.img('builds/vpro-patch-4103/usr/gfx/X.so')]
@@ -348,17 +349,17 @@ class HeaderSite(unittest.TestCase):
     def status(self, text, funcs=None, subj=None, name=NAME):
         funcs = funcs or self.funcs()
         imgs = fake_images(*[(lab, []) for lab in funcs])
-        owners = inv.path_owners(imgs)
-        name_rows = inv.code_groups(funcs, [])
-        ent = inv.Entry(text, 'understood', subj or frozenset({('id', name)}))
+        owners = grade.path_owners(imgs)
+        name_rows = grade.code_groups(funcs, [])
+        ent = grade.Entry(text, 'understood', subj or frozenset({('id', name)}))
         out = {}
         for img in imgs:
             lab = img['label']
             addr = funcs[lab][name][1]
-            hits = [inv.Hit('doc.md', 1, 'doc.md', '', 'understood', False, False, '', 0, ent)]
-            hits = [h for h in hits if inv.header_keeps(h.ent, name, img, addr, name_rows[name][lab], owners,
+            hits = [grade.Hit('doc.md', 1, 'doc.md', '', 'understood', False, False, '', 0, ent)]
+            hits = [h for h in hits if grade.header_keeps(h.ent, name, img, addr, name_rows[name][lab], owners,
                                                         funcs, name_rows)]
-            out[lab] = inv.DocIndex.best(hits)[0]
+            out[lab] = grade.DocIndex.best(hits)[0]
         return out
 
     def cited(self, rest='stores the error block and returns.'):
@@ -423,11 +424,11 @@ class HeaderSite(unittest.TestCase):
 class UcodeNameCredit(unittest.TestCase):
     # an ELF function and a microcode symbol can share a name (`color`); an entry whose header gives a binary
     # describes that binary's function
-    OWNERS = inv.path_owners(fake_images(('usr/gfx/arch/IGLOO/libgl.so', []), ('usr/gfx/ucode/KONA/arm1.u', [])))
+    OWNERS = grade.path_owners(fake_images(('usr/gfx/arch/IGLOO/libgl.so', []), ('usr/gfx/ucode/KONA/arm1.u', [])))
 
     def named_in_binary(self, text):
-        ent = inv.Entry(text, 'understood', frozenset({('id', 'color')}))
-        return inv.header_names_binary(ent, 'color', self.OWNERS, 'arm1.u')
+        ent = grade.Entry(text, 'understood', frozenset({('id', 'color')}))
+        return grade.header_names_binary(ent, 'color', self.OWNERS, 'arm1.u')
 
     def test_an_entry_headed_by_a_binary_is_not_about_a_microcode_symbol(self):
         self.assertTrue(self.named_in_binary('- `color` in `usr/gfx/arch/IGLOO/libgl.so` at 0xec6fde0\n  **Inferred.** x'))
@@ -460,23 +461,19 @@ class ReadingEntries(unittest.TestCase):
         os.makedirs(os.path.join(root, 'docs', 'routines'))
         with open(os.path.join(root, 'docs', 'routines', 'b000.md'), 'w') as f:
             f.write(doc)
-        saved, inv.REPO = inv.REPO, root
-        try:
-            return inv.DocIndex({'docs': {'prose': ['docs/routines/*.md'], 'index': [], 'skip': []}})
-        finally:
-            inv.REPO = saved
+        return grade.DocIndex(root, {'docs': {'prose': ['docs/routines/*.md'], 'index': [], 'skip': []}})
 
     def statuses(self, doc, builds=None):
         builds = builds or self.BUILDS
         docs = self.index(doc)
         funcs = {lab: {self.NAME: ('.text', addr, 292, ['symtab'], code)} for lab, addr, code in builds}
         imgs = fake_images(*[(lab, []) for lab, _a, _c in builds])
-        name_rows = inv.code_groups(funcs, [])
-        owners, cache, out = inv.path_owners(imgs), {}, {}
+        name_rows = grade.code_groups(funcs, [])
+        owners, cache, out = grade.path_owners(imgs), {}, {}
         for img in imgs:
-            hits, demote = inv.function_hits(docs, self.NAME, img, funcs[img['label']][self.NAME][1], 292, funcs,
+            hits, demote = grade.function_hits(docs, self.NAME, img, funcs[img['label']][self.NAME][1], 292, funcs,
                                              name_rows, owners, cache)
-            out[img['label']] = inv.function_status(docs, self.NAME, hits, demote)[0]
+            out[img['label']] = grade.function_status(docs, self.NAME, hits, demote)[0]
         return out
 
     def only_b100(self):
@@ -516,7 +513,7 @@ class ReadingEntries(unittest.TestCase):
         self.assertEqual(got, {self.B100: 'located', other[0]: 'named-only'})
 
     def test_a_long_paragraph_naming_many_callees_still_credits_its_routine(self):
-        callees = ', '.join('`swf_callee_%d` at 0x%x' % (k, 0x2000 + 4 * k) for k in range(inv.MAX_ITEMS + 4))
+        callees = ', '.join('`swf_callee_%d` at 0x%x' % (k, 0x2000 + 4 * k) for k in range(grade.MAX_ITEMS + 4))
         doc = '### `%s` at 0x1f80\n\n`fsio_mount`, 292 bytes. It calls %s. Grade: inferred.\n' % (self.B100, callees)
         self.assertEqual(self.statuses(doc)[self.B100], 'understood')
 
@@ -560,11 +557,7 @@ class ReviewCap(unittest.TestCase):
         cfg = {'docs': {'prose': ['docs/routines/*.md'], 'index': [], 'skip': []}}
         if review is not None:
             cfg['review_required'] = review
-        saved, inv.REPO = inv.REPO, root
-        try:
-            index = inv.DocIndex(cfg)
-        finally:
-            inv.REPO = saved
+        index = grade.DocIndex(root, cfg)
         return [e.level for e in index.entries]
 
     def test_the_default_list_is_empty_and_changes_nothing(self):
@@ -1213,13 +1206,13 @@ class RoleSignature(unittest.TestCase):
                 'drawable record, then calls `ioctl` with request 0x3ee on the device descriptor.')
         kona = ('`glXSwapIntervalSGI` is a 440-byte routine. It uses the same descriptor lookup and calls '
                 '`ioctl` with request 0x3ee and a stack buffer at sp-64.')
-        self.assertEqual(inv.role_signature(odsy), '')
-        self.assertEqual(inv.role_signature(kona), '')
+        self.assertEqual(grade.role_signature(odsy), '')
+        self.assertEqual(grade.role_signature(kona), '')
 
     def test_a_stated_role_is_kept(self):
         t = ('- `__glScaleMatrix` in builds/x/libGLcore.so: scales the first three rows of a matrix record in '
              'place by three factors, and it occupies 160 bytes at address 0x0da9e570; the rest.')
-        self.assertEqual(inv.role_signature(t), 'scales the first three rows of a matrix record in place by '
+        self.assertEqual(grade.role_signature(t), 'scales the first three rows of a matrix record in place by '
                                                 'three factors')
 
 
@@ -1250,11 +1243,7 @@ role: %s
         self.addCleanup(shutil.rmtree, root)
         with open(os.path.join(root, 'stubs.md'), 'w') as f:
             f.write(doc)
-        saved, inv.REPO = inv.REPO, root
-        try:
-            return inv.DocIndex(dict({'docs': {'prose': ['stubs.md'], 'index': [], 'skip': []}}, **cfg))
-        finally:
-            inv.REPO = saved
+        return grade.DocIndex(root, dict({'docs': {'prose': ['stubs.md'], 'index': [], 'skip': []}}, **cfg))
 
     def rows(self, *specs):
         return [{'binary': 'usr/lib/libx.so', 'name': n, 'address': '0x%x' % a, 'size': 12,
@@ -1267,8 +1256,8 @@ role: %s
         real, inv.elf_of = inv.elf_of, lambda data: FakeElf(text)
         try:
             # the byte check runs where the binaries are, the credit where the pages are
-            stored, counts = inv.verify_families([(f, inv.family_key(f)) for f in docs.families], self.IMGS, rows)
-            return inv.credit_families(docs.families, rows, stored, counts)
+            stored, counts = inv.verify_families([(f, inv._families.family_key(f)) for f in docs.families], self.IMGS, rows)
+            return grade.credit_families(docs.families, rows, stored, counts)
         finally:
             inv.elf_of = real
 
@@ -1299,7 +1288,7 @@ role: %s
 
     def test_the_rows_of_the_table_carry_each_members_value_or_its_failure(self):
         rows = self.rows(('glB', 0x100c, 'located'), ('glC', 0x1018, 'located'))
-        table = inv.family_rows(self.credit(rows)[0])
+        table = grade.family_rows(self.credit(rows)[0])
         self.assertEqual([(r['name'], r['result'], r['detail']) for r in table],
                          [('glB', 'ok', 'slot=0x1664'),
                           ('glC', 'mismatch', 'byte 11 is 0x01, the pattern wants 0x00 under mask 0xff')])
@@ -1344,11 +1333,7 @@ role: %s
         self.addCleanup(shutil.rmtree, root)
         with open(os.path.join(root, 'stubs.md'), 'w') as f:
             f.write(self.DOC % self.ROLE)
-        saved, inv.REPO = inv.REPO, root
-        try:
-            docs = inv.DocIndex({'docs': {'prose': [], 'index': ['stubs.md'], 'skip': []}})
-        finally:
-            inv.REPO = saved
+        docs = grade.DocIndex(root, {'docs': {'prose': [], 'index': ['stubs.md'], 'skip': []}})
         self.assertEqual((docs.families, docs.family_problems), ([], []))
 
 
@@ -1360,7 +1345,7 @@ class RoleHedge(unittest.TestCase):
             'constant 0xe or the mount result at 0x2084.')
 
     def read(self, extra):
-        return inv.read_why('- `fsio_mount` in `fsdrv.o` at 0x1f80\n  **Inferred.** %s %s' % (self.ROLE, extra), self.SUBJ)
+        return grade.read_why('- `fsio_mount` in `fsdrv.o` at 0x1f80\n  **Inferred.** %s %s' % (self.ROLE, extra), self.SUBJ)
 
     def test_the_bare_role_is_understood(self):
         self.assertEqual(self.read('')[0], 'understood')
@@ -1389,7 +1374,7 @@ class RoleHedge(unittest.TestCase):
             self.assertEqual(self.read(sentence)[0], 'understood', sentence)
 
     def test_an_entry_without_a_citation_stays_named_only(self):
-        self.assertEqual(inv.read_why('- `fsio_mount`: **Inferred.** Mounts it. The role is open.', self.SUBJ)[0],
+        self.assertEqual(grade.read_why('- `fsio_mount`: **Inferred.** Mounts it. The role is open.', self.SUBJ)[0],
                          'named-only')
 
 

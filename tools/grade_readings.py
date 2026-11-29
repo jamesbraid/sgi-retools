@@ -73,7 +73,7 @@ def _heading_site(line):
     """(binary, address) written in a routine reading's heading, or (None, None). The binary is the path or
     file name in it (a code span or a bare token) or the name before `:0xADDR`; the address is the first
     exact one."""
-    import inventory as inv
+    import inventory_grade as inv
     text = re.sub(r"^#+\s*", "", line.strip()).replace("`", " ")
     address = next((m.group(2) for m in inv.HEXLIT.finditer(text) if not m.group(1)), None)
     if address is None:
@@ -95,7 +95,7 @@ def parse_lines(lines):
     binary and address, with its paragraphs. Entries also carry `end` (the exclusive index of their last
     line), `shape` ('bullet', 'list' for a header-only bullet or 'head' for a heading), `install` (the
     binary path as written, member in parentheses included) and `grade` (the evidence grade line, if any)."""
-    import inventory as inv
+    import inventory_grade as inv
     groups, _entry_of, folded = inv.md_entries(lines)
     entries = []
     for index, group in enumerate(groups):
@@ -756,7 +756,7 @@ def _function_rows(path):
 
 def needs_review(doc, workspace):
     """Whether the workspace's inventory config lists DOC in review_required."""
-    import inventory as inv
+    import inventory_grade as inv
     from _layout import Layout
     path = os.path.join(workspace, Layout(workspace).inventory_config)
     if not os.path.isfile(path):
@@ -827,15 +827,11 @@ def check_doc(doc, inventory=None, out=None, review=False, routines=False):
     returns how many entries were reported. review says the workspace requires a Reviewed line in
     each entry of DOC. routines says DOC is a routines file, so an empty file or an entry-like line the
     parser did not take as an entry is a problem. See the module docstring."""
-    import inventory as inv
+    import inventory_grade as inv
     out = out or sys.stdout
-    saved = inv.REPO
-    inv.REPO = os.path.dirname(os.path.abspath(doc))
-    try:
-        index = inv.DocIndex({"docs": {}, "review_required": ["*"] if review else []})
-        index.read_md(os.path.abspath(doc), False)
-    finally:
-        inv.REPO = saved
+    index = inv.DocIndex(os.path.dirname(os.path.abspath(doc)),
+                         {"docs": {}, "review_required": ["*"] if review else []})
+    index.read_md(os.path.abspath(doc), False)
     index.cap_entries()
     rows, owners = {}, None
     if inventory and os.path.isfile(inventory):

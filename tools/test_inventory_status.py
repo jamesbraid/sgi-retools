@@ -23,6 +23,8 @@ sys.path.insert(0, HERE)
 spec = importlib.util.spec_from_file_location('inventory', os.path.join(HERE, 'inventory.py'))
 inv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inv)
+import inventory_common as common  # noqa: E402
+import inventory_grade as grade  # noqa: E402
 io_ = inv.inventory_io
 
 ROLE = ('- `crmCksum` (calls `crmSum`, in `crm.o`): **established.** Computes the block checksum: it adds the 128 '
@@ -77,7 +79,7 @@ class Workspace(unittest.TestCase):
         tables = {t: [] for t in inv.TABLES}
         tables['functions'] = [frow('crmCksum', 0x1000), frow('crmOther', 0x2000), frow('crmNever', 0x3000)]
         tables['binaries'] = [dict(BROW)]
-        parts = parts or inv.key_parts(self.cfg, inv.scan_families(self.cfg))
+        parts = parts or inv.key_parts(self.repo, self.cfg, inv.scan_families(self.repo, self.cfg))
         meta = {'schema': 1, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
                 'resolved_sites': 0, 'unresolved_sites': 0, 'unresolved_by_window': {}, 'scope_report': [],
                 'truncated': [], 'root_files': 0, 'families': {}, 'rows': {t: len(r) for t, r in tables.items()}}
@@ -96,7 +98,7 @@ class Workspace(unittest.TestCase):
 
     def status(self, **kw):
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
-            code = inv.cmd_status(self.args(**kw))
+            code = grade.cmd_status(self.repo, self.args(**kw))
         return code, out.getvalue()
 
     def read(self, rel):
@@ -116,7 +118,7 @@ class States(unittest.TestCase):
     def test_summary_row_counts_the_states(self):
         rows = [{'status': s} for s in ('understood', 'no-software-dependency', 'located', 'named-only',
                                         'undocumented', 'undocumented')]
-        r = inv.summary_row('t', rows, '')
+        r = grade.summary_row('t', rows, '')
         self.assertEqual((r['done'], r['partial'], r['to_do']), (2, 1, 3))
         self.assertEqual((r['pct_done'], r['pct_partial_or_done']), ('33.3', '50.0'))
 
@@ -194,7 +196,7 @@ class StatusStep(Workspace):
 
 class KeyParts(Workspace):
     def parts(self):
-        return inv.key_parts(self.cfg, inv.scan_families(self.cfg), toolchain=False)
+        return inv.key_parts(self.repo, self.cfg, inv.scan_families(self.repo, self.cfg), toolchain=False)
 
     def test_status_only_config_and_pages_are_not_in_the_key(self):
         before = self.parts()
@@ -246,8 +248,8 @@ class KeyParts(Workspace):
         a, _ = inv._families.parse(body)
         b, _ = inv._families.parse([ln.replace('Inferred. Jumps.', 'Inferred. Reworded entirely.') for ln in body])
         c, _ = inv._families.parse([ln.replace('8c 19', '8c 1a') for ln in body])
-        self.assertEqual(inv.family_key(a), inv.family_key(b))
-        self.assertNotEqual(inv.family_key(a), inv.family_key(c))
+        self.assertEqual(inv._families.family_key(a), inv._families.family_key(b))
+        self.assertNotEqual(inv._families.family_key(a), inv._families.family_key(c))
 
 
 class Siblings(Workspace):
@@ -264,7 +266,7 @@ class Siblings(Workspace):
         return path, head
 
     def test_a_copied_role_is_capped_by_the_siblings_roles_json(self):
-        path, _head = self.sibling({'crmCksum': [inv.role_signature(ROLE)]})
+        path, _head = self.sibling({'crmCksum': [grade.role_signature(ROLE)]})
         self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
         f = self.summary()['functions']
         self.assertEqual((f['done'], f['partial'], f['reused']), (0, 1, 1))
@@ -272,7 +274,7 @@ class Siblings(Workspace):
         self.assertIn('sib ' + _head[:12], self.read('README.md'))
 
     def test_the_sibling_is_read_at_its_pinned_commit(self):
-        path, head = self.sibling({'crmCksum': [inv.role_signature(ROLE)]})
+        path, head = self.sibling({'crmCksum': [grade.role_signature(ROLE)]})
         self.write('tools/config/inventory-siblings.json', json.dumps({'sib': head}))
         with open(os.path.join(path, 'generated/inventory/roles.json'), 'w') as f:
             f.write(io_.roles_text('odsy', {}))
@@ -328,6 +330,12 @@ class Formats(unittest.TestCase):
         text = io_.jsonl_text([{'b': 1, 'a': 'é'}, {'a': 2}])
         self.assertEqual(text, '{"a":"é","b":1}\n{"a":2}\n')
 
+    def test_the_unhashed_file_formats_are_pinned(self):
+        # inventory_io is not in the key's tool part: a change to these bytes must bump KEY_SCHEMA instead
+        self.assertEqual(io_.dumps({'b': [1, 'é'], 'a': None}), '{"a":null,"b":[1,"é"]}')
+        self.assertEqual(io_.json_text({'b': 1, 'a': [2]}), '{\n  "a": [\n    2\n  ],\n  "b": 1\n}\n')
+        self.assertEqual(io_.combine_key({'a': 1}), io_.sha256_text('{"a":1}'))
+
     def test_replace_block_replaces_between_markers_and_inserts_when_absent(self):
         b = '<!-- re-status:begin -->\nx\n<!-- re-status:end -->'
         self.assertEqual(io_.replace_block('# T\n\npara\n\n' + b + '\n\nrest\n', 'NEW', io_.README_BEGIN, io_.README_END),
@@ -337,7 +345,7 @@ class Formats(unittest.TestCase):
 
     def test_a_readme_block_is_not_read_as_a_page(self):
         lines = ['# T', io_.README_BEGIN, '`crmCksum` listed here', io_.README_END, 'tail']
-        self.assertEqual(inv.strip_generated(lines), ['# T', '', '', '', 'tail'])
+        self.assertEqual(grade.strip_generated(lines), ['# T', '', '', '', 'tail'])
 
     def test_request_names_are_scrubbed_from_committed_rows(self):
         row = inv.checklist_row({'name': 'x', '_names': ['ODSY_SET_GC'], 'status': 'understood', 'doc': 'd'})
@@ -458,7 +466,7 @@ class ToolDigest(unittest.TestCase):
             f.write(text)
 
     def digest(self, cfg=None):
-        return inv.tool_digest(self.cfg if cfg is None else cfg, self.tools, self.repo)
+        return common.tool_digest(self.repo, self.cfg if cfg is None else cfg, self.tools)
 
     def test_every_imported_file_moves_the_digest_and_status_code_does_not(self):
         base = self.digest()
@@ -480,27 +488,27 @@ class ToolDigest(unittest.TestCase):
         self.assertNotEqual(self.digest({}), self.digest(), 'a config with no prepare script has no script part')
 
     def test_a_microcode_module_the_config_names_moves_the_digest(self):
-        labels = [lab for lab, _p in inv.tool_files({'ucode': [{'module': 'buzz_ucode_disasm'}]})]
+        labels = [lab for lab, _p in common.tool_files(self.repo, {'ucode': [{'module': 'buzz_ucode_disasm'}]})]
         self.assertIn('odsy/buzz_ucode_disasm.py', labels)
 
     def test_the_real_closure_has_what_the_review_found_missing(self):
-        labels = {lab for lab, _p in inv.tool_files({})}
+        labels = {lab for lab, _p in common.tool_files(self.repo, {})}
         for want in ('inventory.py', '_layout.py', '_workspace.py', 'facts.py', 'hostfacts.py', 'firmware_layout.py',
                      'sysco/sysco_tables.py', 'prom/__init__.py', 'request-name-labels.tsv', 'toolchain.py'):
             self.assertIn(want, labels)
         self.assertFalse({'inventory_io.py', 'inventory_grade.py'} & labels)
 
     def test_the_toolchain_names_objdump_dwarfdump_and_pyelftools(self):
-        real = inv.tool_version
-        inv.tool_version = lambda argv: 'v1 ' + os.path.basename(argv[0])
-        self.addCleanup(setattr, inv, 'tool_version', real)
-        got = inv.toolchain_version()
+        real = common.tool_version
+        common.tool_version = lambda argv: 'v1 ' + os.path.basename(argv[0])
+        self.addCleanup(setattr, common, 'tool_version', real)
+        got = common.toolchain_version()
         if got is not None:      # a host with no MIPS objdump compares nothing
             self.assertRegex(got, r'^v1 .*objdump; dwarfdump (v1 .*|None); pyelftools ')
 
 
 class StatusOnlyConfig(unittest.TestCase):
-    """Which config paths each half of inventory.py reads, found from its syntax tree. Reads through an
+    """Which config paths the checklist and the grading code read, found from their syntax trees. Reads through an
     attribute (self.bases) are not followed, so this checks the direct reads only."""
 
     @staticmethod
@@ -565,8 +573,10 @@ class StatusOnlyConfig(unittest.TestCase):
                    for p in listed)
 
     def sides(self):
-        with open(os.path.join(HERE, 'inventory.py'), encoding='utf-8') as f:
-            defs = self.defs(ast.parse(f.read()))
+        defs = {}
+        for name in ('inventory.py', 'inventory_common.py', 'inventory_grade.py', '_families.py', '_workspace.py'):
+            with open(os.path.join(HERE, name), encoding='utf-8') as f:
+                defs.update(self.defs(ast.parse(f.read())))
         checklist = self.reachable(defs, ['cmd_checklist', 'cmd_key', 'analyse_unit'])
         grading = self.reachable(defs, ['cmd_status', 'cmd_roles', 'cmd_export_tsv'])
         return self.reads(defs, checklist), self.reads(defs, grading)
@@ -574,14 +584,14 @@ class StatusOnlyConfig(unittest.TestCase):
     def test_the_checklist_reads_no_status_only_path(self):
         checklist, _grading = self.sides()
         # the page lists are read for the families and the root manifest, which are key parts of their own
-        bad = [p for p in checklist if self.covered(p, inv.STATUS_ONLY_CONFIG) and p[0] != 'docs']
+        bad = [p for p in checklist if self.covered(p, common.STATUS_ONLY_CONFIG) and p[0] != 'docs']
         self.assertEqual(bad, [])
 
     def test_every_path_only_the_grading_reads_is_listed(self):
         checklist, grading = self.sides()
         # the checklist reads these through Model.windows, which the walker does not follow
         through_model = {('windows', '*', 'physical'), ('windows', '*', 'regions', '*', 'name')}
-        missing = sorted(p for p in grading - checklist - through_model if not self.covered(p, inv.STATUS_ONLY_CONFIG))
+        missing = sorted(p for p in grading - checklist - through_model if not self.covered(p, common.STATUS_ONLY_CONFIG))
         self.assertEqual(missing, [])
 
     def test_the_walker_finds_a_nested_read(self):
@@ -596,7 +606,7 @@ class ExportTsv(Workspace):
         self.status()
         to = os.path.join(self.repo, 'tsv')
         with contextlib.redirect_stderr(io.StringIO()):
-            inv.cmd_export_tsv(argparse.Namespace(out=self.out, to=to))
+            grade.cmd_export_tsv(argparse.Namespace(out=self.out, to=to))
         rows = [ln.split('\t') for ln in open(os.path.join(to, 'functions.tsv'), encoding='utf-8').read().splitlines()]
         head = rows[0]
         self.assertEqual(head[-3:], ['status', 'doc', 'section'])

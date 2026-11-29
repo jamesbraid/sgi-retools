@@ -21,7 +21,12 @@ Every bit the pattern leaves open must be read by a field, and at most a quarter
 the members are the same code with named operands, not any function of that size.
 """
 import fnmatch
+import hashlib
+import os
 import re
+
+import inventory_io
+from _workspace import expand
 
 REQUIRED = ('binaries', 'members', 'match', 'shape', 'varies', 'role')
 KEYS = REQUIRED + ('field',)
@@ -247,3 +252,29 @@ def verify(families, imgs, rows, elf_of):
 
 def values_text(values):
     return ';'.join('%s=%s' % kv for kv in values.items())
+
+
+def family_key(fam):
+    """What a family's byte check depends on: not its role text, so rewording one costs no rebuild."""
+    return hashlib.sha256(inventory_io.dumps(['f1', fam.binaries, fam.members, fam.value.hex(), fam.mask.hex(),
+                                              [[n, list(f)] for n, f in fam.fields]]).encode()).hexdigest()[:16]
+
+
+def scan_families(repo, cfg):
+    """[(family, key)] of the family blocks in the prose pages, parsed without grading the role: what the
+    checklist verifies against the binaries. A block that does not parse is left for the status step."""
+    d = cfg['docs']
+    index = {r for p in d.get('index', []) for r in expand(repo, p)}
+    skip = {r for p in d.get('skip', []) for r in expand(repo, p)}
+    seen, out = set(), []
+    for pat in d.get('prose', []):
+        for rel in expand(repo, pat):
+            if rel in seen or rel in skip or rel in index:
+                continue
+            seen.add(rel)
+            lines = open(os.path.join(repo, rel), encoding='utf-8', errors='replace').read().split('\n')
+            for start, heading, body in blocks(lines):
+                fam, _problems = parse(body)
+                if fam is not None:
+                    out.append((fam, family_key(fam)))
+    return out

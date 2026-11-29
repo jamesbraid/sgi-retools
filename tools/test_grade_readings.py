@@ -981,10 +981,7 @@ class ApplyVerdicts(unittest.TestCase):
             self.assertTrue(out)
 
     def test_a_reviewed_entry_then_counts_as_understood_in_a_file_that_requires_review(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("inventory", os.path.join(os.path.dirname(grade.__file__), "inventory.py"))
-        inv = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(inv)
+        import inventory_grade as inv
         doc = ("- `fsio_mount` in `b100-ip30-a/var/sysgen/boot/fsdrv.o` at 0x1f80\n"
                "  **Inferred.** Copies a 12-byte block in at 0x1f9c and calls `swf_mount_fs` at 0x2080. The\n"
                "  return is the constant 0xe or the mount result at 0x2084.\n")
@@ -998,12 +995,8 @@ class ApplyVerdicts(unittest.TestCase):
                 handle.write(body)
         levels = {}
         for name in ("before.md", "after.md"):
-            saved, inv.REPO = inv.REPO, root
-            try:
-                index = inv.DocIndex({"docs": {"prose": ["docs/routines/%s" % name], "index": [], "skip": []},
-                                      "review_required": ["docs/routines/*.md"]})
-            finally:
-                inv.REPO = saved
+            index = inv.DocIndex(root, {"docs": {"prose": ["docs/routines/%s" % name], "index": [], "skip": []},
+                                        "review_required": ["docs/routines/*.md"]})
             levels[name] = [e.level for e in index.entries]
         self.assertEqual(levels, {"before.md": ["located"], "after.md": ["understood"]})
 
@@ -1147,22 +1140,15 @@ class InventoryShapes(unittest.TestCase):
                 self.assertEqual(count, 0)
 
     def test_a_reviewed_heading_entry_is_understood_in_a_file_that_requires_review(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("inventory", os.path.join(os.path.dirname(grade.__file__), "inventory.py"))
-        inv = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(inv)
+        import inventory_grade as inv
         role = ("It copies a 12-byte block in at 0x1f9c and calls `swf_mount_fs` at 0x2080. The return is "
                 "the constant 0xe or the mount result at 0x2084.")
         self.write("### `fsio_mount` in `a/b/fsdrv.o` at 0x1f80\n\n**Inferred.** " + role + "\n\n")
         self.apply({"fsio_mount@0x1f80@a/b/fsdrv.o": {"verdict": "ok"}})
         os.makedirs(os.path.join(self.directory, "docs", "routines"))
         os.replace(self.doc, os.path.join(self.directory, "docs", "routines", "b.md"))
-        saved, inv.REPO = inv.REPO, self.directory
-        try:
-            index = inv.DocIndex({"docs": {"prose": ["docs/routines/b.md"], "index": [], "skip": []},
-                                  "review_required": ["docs/routines/*.md"]})
-        finally:
-            inv.REPO = saved
+        index = inv.DocIndex(self.directory, {"docs": {"prose": ["docs/routines/b.md"], "index": [], "skip": []},
+                                              "review_required": ["docs/routines/*.md"]})
         self.assertIn("understood", [e.level for e in index.entries])
 
 

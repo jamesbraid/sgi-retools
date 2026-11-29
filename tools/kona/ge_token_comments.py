@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _layout import ge_header, sw  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from inventory import line_items  # noqa: E402  (the inventory's own item count)
+from inventory_grade import line_items  # noqa: E402  (the inventory's own item count)
 
 WIDTH = 78
 MAX_ITEMS = 3
