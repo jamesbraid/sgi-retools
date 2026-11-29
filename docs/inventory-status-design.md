@@ -98,11 +98,16 @@ a same-named function in a sibling repository. Each repository's status step wri
 entry whose subject is a function name, the masked role clause (the same `role_signature` the check always
 used). The status step reads each sibling's `roles.json` at the commit pinned in
 `tools/config/inventory-siblings.json`, with `git show <commit>:generated/inventory/roles.json`. No sibling page
-is read or parsed, and the result does not depend on the sibling's working tree. A sibling of the same family, or
-a pinned commit with no `roles.json`, is an error. `--skip-siblings` still skips and says so in the outputs.
+is read or parsed, and the result does not depend on the sibling's working tree. A pinned commit that is not in the
+checkout, a git failure while listing its `roles.json`, and a `roles.json` that is not a roles file are errors, and so
+is a sibling of the same family whose `roles.json` is readable. A pinned commit with no `roles.json` at all is skipped
+for that run, before the family check, so repositories that pin each other can land in any order: the README and
+COVERAGE name the sibling and the commit ("skipped odsy: no roles.json at 112a89bcd0ef") and the rows are
+graded without it. `--skip-siblings` skips every sibling and says so in the outputs.
 
 `roles.json` depends only on the repository's own pages, so the pins cannot form a cycle. A repository gets its
-first one from `inventory.py status --skip-siblings`, which needs no sibling.
+first one from `inventory.py status --skip-siblings`, which needs no sibling. Once a sibling has landed one,
+`status --update-pins` moves the pin to it and the cross-check turns on.
 
 ## Page cache
 
@@ -165,7 +170,7 @@ For each RE repository, in order:
 
 1. Bump retools to a commit with this change. Run `inventory.py checklist` (needs `root/`; add
    `--update-root-manifest` only if the manifest is stale), then `inventory.py status --skip-siblings`, and land
-   the result. Do this in every sibling first: a pin needs a commit that has `roles.json`.
+   the result. Siblings can land in any order: a pin at a commit without `roles.json` is skipped until step 2.
 2. Run `inventory.py status --update-pins` to move the pins to those commits, then `status`.
 3. `git rm` the old TSV tables and run `retools/tools/audits_to_jsonl.py` to turn `audits.tsv` into `audits.jsonl`
    (delete the script once every repository has). Change `.gitattributes` to mark `*.jsonl` and `*.json` in
@@ -206,8 +211,9 @@ Add this to each RE repository's AGENTS.md, under its workflow section:
   the first paragraph.
 - When CI fails the status check: run `inventory.py status` locally and commit the result. If it says the
   checklist is stale, run `inventory.py checklist --check` to see which part changed and rebuild the checklist.
-  If a sibling pin has no `roles.json`, run `inventory.py status --update-pins` after the sibling has landed
-  one. Never rebase around a generated file: take either side and regenerate.
+  A sibling pinned at a commit with no `roles.json` is skipped and named in the README; once that sibling has
+  landed one, run `inventory.py status --update-pins` to turn the cross-check on. Never rebase around a
+  generated file: take either side and regenerate.
 ```
 
 ## Open

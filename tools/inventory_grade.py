@@ -1842,10 +1842,20 @@ def load_sibling_roles(repo, cfg, given, problems, new_pins, skip=False, update=
             problems.append('sibling %s at %s: commit %s is not in the checkout (a shallow clone? fetch it, or '
                             'move the pin)' % (name, found, commit[:12]))
             continue
-        shown = git(src, 'show', '%s:%s/%s' % (commit, Layout(repo).inventory_dir, ROLES_FILE))
+        roles_path = '%s/%s' % (Layout(repo).inventory_dir, ROLES_FILE)
+        tree = git(src, 'ls-tree', '--name-only', commit, '--', roles_path)
+        if tree.returncode:
+            problems.append('sibling %s at %s: cannot list %s at commit %s: %s' %
+                            (name, found, roles_path, commit[:12], tree.stderr.strip()))
+            continue
+        if not tree.stdout.strip():
+            # Siblings that pin each other cannot all land a roles.json first; --update-pins turns the check on later.
+            skipped.append((name, 'no %s at %s' % (ROLES_FILE, commit[:12])))
+            continue
+        shown = git(src, 'show', '%s:%s' % (commit, roles_path))
         if shown.returncode:
-            problems.append('sibling %s at %s: commit %s has no %s/%s (move the pin to a commit that ran the '
-                            'status step)' % (name, found, commit[:12], Layout(repo).inventory_dir, ROLES_FILE))
+            problems.append('sibling %s at %s: cannot read %s at commit %s: %s' %
+                            (name, found, roles_path, commit[:12], shown.stderr.strip()))
             continue
         try:
             sib = json.loads(shown.stdout)
