@@ -41,7 +41,7 @@ The key is a sha256 of these parts, which `checklist.json` records beside it so 
 | `config` | `tools/config/inventory-config.json` without the settings only the status step reads: `docs`, `siblings`, `family`, `review_required`, the page lists and matching rules of `tokens` and `ioctls`, the page lists of windows and regions, and each base's `why`. `STATUS_ONLY_CONFIG` lists them, and a test checks the list against the code |
 | `inputs` | repository files the config names outside `root/` (a header or table a token or microcode source reads) |
 | `families` | the byte-check keys of the family blocks in the pages |
-| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.json`. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
+| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, and the microcode modules it names. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
 | `toolchain` | the first line of `objdump --version` and of `dwarfdump --version`, and the pyelftools version |
 
 A rebuild is due when `inventory.py checklist --check` exits 1. In practice that means: a new IRIX file or a changed
@@ -77,8 +77,7 @@ Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is ge
 | `roles.json` | status | for siblings: function name to the masked role text of this repository's entries, one function per line |
 | `audits.jsonl` | by hand | one object per independent audit: `table`, `date`, `sample`, `real`, `shallow`, `wrong` (counts), `note`. `real` is the sampled rows that held up, `shallow` true but not derived, `wrong` contradicted. The latest date per table is the one `summary.json` and `COVERAGE.md` show |
 
-JSON is written with sorted keys and no spaces, one row per line, so a diff shows the rows that changed. Vendor
-driver-request names are replaced by their prose labels (`tools/request-name-labels.json`) in every cell.
+JSON is written with sorted keys and no spaces, one row per line, so a diff shows the rows that changed.
 
 ## States
 

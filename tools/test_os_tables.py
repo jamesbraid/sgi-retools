@@ -98,21 +98,5 @@ class Check(unittest.TestCase):
         self.assertIn('f', ot.doc_names())
 
 
-class RequestLabels(unittest.TestCase):
-    """A vendor driver-request name never reaches a generated table: the label is written in its place."""
-
-    def test_panics_row_gets_the_label(self):
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d)
-        ot.write(d, 'panics.jsonl', ['binary', 'function', 'address', 'callee', 'sites', 'scope', 'status'],
-                 [('6.5.30/unix.IP30', 'ODSY_SET_GC', '0xa800000020363f60', 'cmn_err', 1, 'out', 'undocumented')])
-        row, = ot.inventory_io.read_jsonl(os.path.join(d, 'panics.jsonl'))
-        self.assertEqual(row['function'], 'the set graphics-context Odyssey driver request')
-        self.assertEqual(row['sites'], 1)
-
-    def test_name_inside_a_longer_word_is_left_alone(self):
-        self.assertEqual(ot.inventory.scrub_request_names('ODSY_SET_GCX'), 'ODSY_SET_GCX')
-
-
 if __name__ == '__main__':
     unittest.main()

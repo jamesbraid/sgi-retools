@@ -2058,36 +2058,6 @@ def table_rows(src, tmp):
 
 # ===================================================================== inventories
 
-REQUEST_LABELS_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'request-name-labels.json')
-_REQUEST_LABELS = None
-
-
-def request_labels():
-    """(labels, pattern) from request-name-labels.json: each vendor request name and the prose label written
-    in its place, and one pattern that finds any name as a whole word (None when the map is empty)."""
-    global _REQUEST_LABELS
-    if _REQUEST_LABELS is None:
-        with open(REQUEST_LABELS_FILE, encoding='utf-8') as f:
-            labels = json.load(f)
-        if not all(k.strip() and isinstance(v, str) and v.strip() for k, v in labels.items()):
-            sys.exit('%s: a request name needs its label' % REQUEST_LABELS_FILE)
-        pat = None
-        if labels:
-            alts = '|'.join(re.escape(n) for n in sorted(labels, key=len, reverse=True))
-            pat = re.compile(r'(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])' % alts)
-        _REQUEST_LABELS = (labels, pat)
-    return _REQUEST_LABELS
-
-
-def scrub_request_names(text):
-    """The text with each vendor driver-request name replaced by its prose label. Every generated table
-    cell passes through here, so a name in the map never reaches a table."""
-    labels, pat = request_labels()
-    if pat is None or not isinstance(text, str):
-        return text
-    return pat.sub(lambda m: labels[m.group(1)], text)
-
-
 def short_list(items, k=6):
     items = sorted(items)
     s = ';'.join(items[:k])
@@ -2104,15 +2074,7 @@ def json_safe(x):
 
 def checklist_row(r):
     """A row as committed: its columns and the `_` inputs the status step needs, without any status."""
-    return {k: scrub_json(json_safe(v)) for k, v in r.items() if k not in ('status', 'doc', 'section', '_out')}
-
-
-def scrub_json(x):
-    if isinstance(x, str):
-        return scrub_request_names(x)
-    if isinstance(x, list):
-        return [scrub_json(v) for v in x]
-    return x
+    return {k: json_safe(v) for k, v in r.items() if k not in ('status', 'doc', 'section', '_out')}
 
 
 def merge_unit(r, acc):

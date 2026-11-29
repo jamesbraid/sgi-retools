@@ -959,13 +959,10 @@ class PacketHeaders(unittest.TestCase):
         self.assertEqual(self.replayed(cfg_body, rule), {})
 
 
-class RequestLabels(unittest.TestCase):
-    """A vendor driver-request name in a function row is written as its label."""
-
-    def test_functions_row_gets_the_label(self):
+class RequestNames(unittest.TestCase):
+    def test_functions_row_carries_the_request_name_verbatim(self):
         row = inv.checklist_row({'binary': '6.5.30/unix.IP30', 'name': 'ODSY_SET_GC', 'address': '0x30'})
-        self.assertIn('the set graphics-context Odyssey driver request', row['name'])
-        self.assertNotIn('ODSY_SET_GC', str(row))
+        self.assertEqual(row['name'], 'ODSY_SET_GC')
 
 
 class DeviceModules(unittest.TestCase):

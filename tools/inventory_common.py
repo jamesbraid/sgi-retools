@@ -181,7 +181,7 @@ def imported_files(path, tools):
 
 def tool_files(repo, cfg, tools=None):
     """[(label, path)] of the code and data a checklist is a function of: inventory.py, what it imports, the
-    config's prepare scripts and microcode modules, and the request-name labels. Not the grading or file formats."""
+    config's prepare scripts and microcode modules. Not the grading or file formats."""
     tools = os.path.realpath(tools or os.path.dirname(os.path.abspath(__file__)))
     repo = os.path.realpath(repo)
     todo = [(None, os.path.join(tools, 'inventory.py'))]
@@ -201,7 +201,6 @@ def tool_files(repo, cfg, tools=None):
         seen.add((label, path))
         got[label] = path
         todo += [(None, p) for p in imported_files(path, tools)]
-    got['request-name-labels.json'] = os.path.join(tools, 'request-name-labels.json')
     return sorted(got.items())
 
 
