@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""Tests of the checklist/status split of inventory.py: the key, the status step on a committed checklist with no
+root/ and no toolchain, --check, the sibling roles, the state names and the file formats.
+
+Run from the repository root: python3 tools/test_inventory_status.py
+"""
+import argparse
+import ast
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+spec = importlib.util.spec_from_file_location('inventory', os.path.join(HERE, 'inventory.py'))
+inv = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(inv)
+io_ = inv.inventory_io
+
+ROLE = ('- `crmCksum` (calls `crmSum`, in `crm.o`): **established.** Computes the block checksum: it adds the 128 '
+        'bytes at its argument, keeps the sum modulo 256 and returns it, so a valid block gives 0.')
+OTHER = '- `crmOther` is mentioned here and nothing more.'
+CONFIG = {'family': 'crime', 'siblings': {'sib': '../sib'},
+          'docs': {'prose': ['software/*/*.md'], 'headers': [], 'tables': [], 'index': ['README.md', 'COVERAGE.md'],
+                   'dumps': [], 'skip': ['generated/inventory/*']},
+          'windows': [], 'binaries': [{'group': 'g', 'role': 'board-library', 'paths': ['usr/lib/crm.o']}]}
+
+
+def frow(name, addr):
+    return {'binary': 'usr/lib/crm.o', 'role': 'board-library', 'abi': 'n32', 'elf_section': '.text',
+            'address': '0x%x' % addr, 'size': 64, 'name': name, 'source': 'symtab', 'code_sha': 'ab' + name[-2:],
+            'rejected': '', 'scope': 'in', '_multi': False, '_shared': False, '_unknown': False}
+
+
+BROW = {'binary': 'usr/lib/crm.o', 'group': 'g', 'role': 'board-library', 'kind': 'object', 'abi': 'n32', 'bytes': 9,
+        'sha256': '00', 'copies': '', 'functions': 2, 'address_source': 'symtab', 'access_sites': 0,
+        'unresolved_sites': 0, '_path': 'usr/lib/crm.o', '_member': '', '_copies': []}
+
+
+def git(*args, cwd):
+    subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-C', cwd] + list(args),
+                   check=True, capture_output=True)
+
+
+class Workspace(unittest.TestCase):
+    """A small workspace with a committed checklist and one page, and no root/."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        saved, inv.REPO = inv.REPO, self.repo
+        self.addCleanup(setattr, inv, 'REPO', saved)
+        self.cfg = json.loads(json.dumps(CONFIG))
+        self.write('tools/config/inventory-config.json', json.dumps(self.cfg))
+        self.write('tools/config/inventory-root.sha256', '')
+        self.write('README.md', '# Crime\n\nIntro.\n')
+        self.write('COVERAGE.md', '# Coverage\n\n## Areas\n\nnone\n')
+        self.write('software/k/page.md', '# Crime\n\n' + ROLE + '\n' + OTHER + '\n')
+        self.out = os.path.join(self.repo, 'generated/inventory')
+        self.write_checklist()
+
+    def write(self, rel, text):
+        path = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def write_checklist(self, parts=None):
+        tables = {t: [] for t in inv.TABLES}
+        tables['functions'] = [frow('crmCksum', 0x1000), frow('crmOther', 0x2000), frow('crmNever', 0x3000)]
+        tables['binaries'] = [dict(BROW)]
+        parts = parts or inv.key_parts(self.cfg, inv.scan_families(self.cfg))
+        meta = {'schema': 1, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
+                'resolved_sites': 0, 'unresolved_sites': 0, 'unresolved_by_window': {}, 'scope_report': [],
+                'truncated': [], 'root_files': 0, 'families': {}, 'rows': {t: len(r) for t, r in tables.items()}}
+        texts = {t + '.jsonl': io_.jsonl_text(inv.checklist_row(r) for r in rows) for t, rows in tables.items()}
+        texts['families-check.jsonl'] = ''
+        meta['sha256'] = {n: io_.sha256_text(x) for n, x in texts.items()}
+        for n, text in texts.items():
+            self.write('generated/inventory/' + n, text)
+        self.write('generated/inventory/checklist.json', io_.json_text(meta))
+
+    def args(self, **kw):
+        a = dict(config=os.path.join(self.repo, 'tools/config/inventory-config.json'), out=self.out, check=False,
+                 no_coverage=False, sibling={}, skip_siblings=True, update_pins=False)
+        a.update(kw)
+        return argparse.Namespace(**a)
+
+    def status(self, **kw):
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()) as out:
+            code = inv.cmd_status(self.args(**kw))
+        return code, out.getvalue()
+
+    def read(self, rel):
+        with open(os.path.join(self.repo, rel), encoding='utf-8') as f:
+            return f.read()
+
+    def summary(self):
+        return {r['table']: r for r in json.loads(self.read('generated/inventory/summary.json'))['tables']}
+
+
+class States(unittest.TestCase):
+    def test_five_grades_fold_into_three_states(self):
+        self.assertEqual({g: io_.STATE[g] for g in io_.GRADES},
+                         {'undocumented': 'To do', 'named-only': 'To do', 'located': 'Partial',
+                          'understood': 'Done', 'no-software-dependency': 'Done'})
+
+    def test_summary_row_counts_the_states(self):
+        rows = [{'status': s} for s in ('understood', 'no-software-dependency', 'located', 'named-only',
+                                        'undocumented', 'undocumented')]
+        r = inv.summary_row('t', rows, '')
+        self.assertEqual((r['done'], r['partial'], r['to_do']), (2, 1, 3))
+        self.assertEqual((r['pct_done'], r['pct_partial_or_done']), ('33.3', '50.0'))
+
+
+class StatusStep(Workspace):
+    def test_status_runs_without_root_and_grades_the_rows(self):
+        self.assertFalse(os.path.exists(os.path.join(self.repo, 'root')))
+        self.assertEqual(self.status()[0], 0)
+        f = self.summary()['functions']
+        self.assertEqual((f['done'], f['partial'], f['to_do']), (1, 0, 2))
+        self.assertEqual(f['grades']['named-only'], 1)
+        got = io_.read_jsonl(os.path.join(self.out, 'status', 'functions.jsonl'))
+        self.assertEqual([(r['row'], r['state'], r['grade']) for r in got],
+                         [(0, 'Done', 'understood'), (1, 'To do', 'named-only')])
+
+    def test_blocks_are_written_into_coverage_and_readme(self):
+        self.status()
+        self.assertIn('| [functions](generated/inventory/functions.jsonl) | 3 |', self.read('COVERAGE.md'))
+        self.assertIn('<!-- re-status:begin -->', self.read('README.md'))
+        self.assertIn('| functions | 3 | 2 | 0 | 1 | 33.3 |', self.read('README.md'))
+        self.assertTrue(self.read('README.md').startswith('# Crime\n'))
+
+    def test_check_passes_on_current_output_and_fails_after_a_page_change(self):
+        self.status()
+        self.assertEqual(self.status(check=True)[0], 0)
+        self.write('software/k/page.md', '# Crime\n\n' + OTHER + '\n')
+        code, out = self.status(check=True)
+        self.assertEqual(code, 1)
+        self.assertIn('generated/inventory/status/functions.jsonl', out)
+        self.assertEqual(self.summary()['functions']['done'], 1, '--check must not write')
+
+    def test_a_stale_checklist_is_refused(self):
+        self.cfg['windows'] = [{'name': 'RE', 'lo': '0x0', 'hi': '0x10'}]
+        self.write('tools/config/inventory-config.json', json.dumps(self.cfg))
+        with self.assertRaises(SystemExit) as ex:
+            self.status()
+        self.assertIn('config changed', str(ex.exception))
+
+    def test_a_page_change_does_not_stale_the_checklist(self):
+        self.write('software/k/page.md', 'anything\n')
+        self.assertEqual(self.status()[0], 0)
+
+    def test_a_missing_checklist_is_a_problem_not_a_crash(self):
+        os.remove(os.path.join(self.out, 'checklist.json'))
+        with self.assertRaises(SystemExit) as ex:
+            self.status()
+        self.assertIn('checklist.json is missing', str(ex.exception))
+
+    def test_a_table_that_is_not_the_one_recorded_is_refused(self):
+        self.write('generated/inventory/mmio.jsonl', '{"window":"x"}\n')
+        with self.assertRaises(SystemExit) as ex:
+            self.status()
+        self.assertIn('mmio.jsonl is not the file checklist.json recorded', str(ex.exception))
+
+    def test_a_missing_families_check_is_refused(self):
+        os.remove(os.path.join(self.out, 'families-check.jsonl'))
+        with self.assertRaises(SystemExit) as ex:
+            self.status()
+        self.assertIn('families-check.jsonl is missing', str(ex.exception))
+
+    def test_the_ci_template_sees_files_the_rebuild_added(self):
+        with open(os.path.join(HERE, 'templates/re-inventory.yml'), encoding='utf-8') as f:
+            text = f.read()
+        self.assertNotIn('git diff --exit-code', text)
+        self.assertIn('git status --porcelain -- generated/inventory', text)
+
+    def test_key_check_names_what_changed(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(inv.cmd_key(self.args(check=True)), 0)
+            self.cfg['windows'] = [{'name': 'RE', 'lo': '0x0', 'hi': '0x10'}]
+            self.write('tools/config/inventory-config.json', json.dumps(self.cfg))
+            self.assertEqual(inv.cmd_key(self.args(check=True)), 1)
+        self.assertIn('config', out.getvalue())
+
+
+class KeyParts(Workspace):
+    def parts(self):
+        return inv.key_parts(self.cfg, inv.scan_families(self.cfg), toolchain=False)
+
+    def test_status_only_config_and_pages_are_not_in_the_key(self):
+        before = self.parts()
+        self.cfg['docs']['prose'].append('extra/*.md')
+        self.cfg['siblings']['more'] = '../more'
+        self.write('software/k/page.md', 'changed\n')
+        self.assertEqual(self.parts(), before)
+
+    def test_nested_status_only_settings_are_not_in_the_key(self):
+        self.cfg.update({'family': 'crime', 'review_required': ['a/*'], 'tokens': {'docs': ['a'], 'context': {}},
+                         'ioctls': {'docs': ['a'], 'min_decimal': 1, 'dispatchers': []},
+                         'windows': [{'name': 'W', 'docs': ['a'], 'regions': [{'name': 'R', 'docs': ['a']}]}],
+                         'bases': [{'type': 'constant', 'why': 'a'}]})
+        before = self.parts()
+        self.cfg['family'] = 'x'
+        self.cfg['review_required'].append('b')
+        self.cfg['tokens'].update(docs=['b'], context={'k': ['w']}, value_match=['k'], name_prefixes=['p_'])
+        self.cfg['ioctls'].update(docs=['b'], min_decimal=9)
+        self.cfg['windows'][0]['docs'].append('b')
+        self.cfg['windows'][0]['regions'][0]['docs'].append('b')
+        self.cfg['bases'][0]['why'] = 'b'
+        self.assertEqual(self.parts(), before)
+        self.cfg['windows'][0]['name'] = 'W2'
+        self.assertEqual(io_.stale_parts(before, self.parts()), ['config'])
+
+    def test_manifest_and_checklist_config_change_the_key(self):
+        before = self.parts()
+        self.write('tools/config/inventory-root.sha256', '%s  usr/lib/crm.o\n' % ('0' * 64))
+        self.assertEqual(io_.stale_parts(before, self.parts()), ['manifest'])
+        self.cfg['binaries'][0]['role'] = 'shared-library'
+        self.assertIn('config', io_.stale_parts(before, self.parts()))
+
+    def test_a_file_the_config_names_is_a_checklist_input(self):
+        self.cfg['tokens'] = {'sources': [{'type': 'header', 'file': 'devices/x/X.h', 'pattern': 'x', 'label': 'h'}]}
+        self.write('devices/x/X.h', '#define A 1\n')
+        before = self.parts()
+        self.write('devices/x/X.h', '#define A 2\n')
+        self.assertEqual(io_.stale_parts(before, self.parts()), ['inputs'])
+
+    def test_a_part_the_machine_cannot_compute_is_not_compared(self):
+        self.assertEqual(io_.stale_parts({'toolchain': 'GNU objdump 2.44', 'tool': 'a'},
+                                         {'toolchain': None, 'tool': 'a'}), [])
+        self.assertEqual(io_.stale_parts({'toolchain': 'GNU objdump 2.44'}, {'toolchain': 'GNU objdump 2.40'}),
+                         ['toolchain'])
+
+    def test_a_family_check_is_keyed_by_its_pattern_not_its_role(self):
+        body = ['binaries: usr/lib/crm.o', 'members: crm*', 'match: 8c 19 .. ..  03 20 00 08  00 00 00 00',
+                'field: slot = u16be@2', 'shape: A wrapper.', 'varies: The slot.', 'role: Inferred. Jumps.']
+        a, _ = inv._families.parse(body)
+        b, _ = inv._families.parse([ln.replace('Inferred. Jumps.', 'Inferred. Reworded entirely.') for ln in body])
+        c, _ = inv._families.parse([ln.replace('8c 19', '8c 1a') for ln in body])
+        self.assertEqual(inv.family_key(a), inv.family_key(b))
+        self.assertNotEqual(inv.family_key(a), inv.family_key(c))
+
+
+class Siblings(Workspace):
+    def sibling(self, roles, family='odsy'):
+        """A git checkout whose one commit holds roles.json; returns (path, commit)."""
+        path = os.path.join(self.repo, '.cache', 'siblings', 'sib')
+        os.makedirs(os.path.join(path, 'generated/inventory'))
+        with open(os.path.join(path, 'generated/inventory/roles.json'), 'w') as f:
+            f.write(io_.roles_text(family, roles))
+        git('init', '-q', cwd=path)
+        git('add', '.', cwd=path)
+        git('commit', '-q', '-m', 'roles', cwd=path)
+        head = subprocess.run(['git', '-C', path, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        return path, head
+
+    def test_a_copied_role_is_capped_by_the_siblings_roles_json(self):
+        path, _head = self.sibling({'crmCksum': [inv.role_signature(ROLE)]})
+        self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
+        f = self.summary()['functions']
+        self.assertEqual((f['done'], f['partial'], f['reused']), (0, 1, 1))
+        self.assertEqual(json.loads(self.read('tools/config/inventory-siblings.json'))['sib'], _head)
+        self.assertIn('sib ' + _head[:12], self.read('README.md'))
+
+    def test_the_sibling_is_read_at_its_pinned_commit(self):
+        path, head = self.sibling({'crmCksum': [inv.role_signature(ROLE)]})
+        self.write('tools/config/inventory-siblings.json', json.dumps({'sib': head}))
+        with open(os.path.join(path, 'generated/inventory/roles.json'), 'w') as f:
+            f.write(io_.roles_text('odsy', {}))
+        self.assertEqual(self.status(skip_siblings=False)[0], 0)
+        self.assertEqual(self.summary()['functions']['reused'], 1, 'the working tree must not count')
+
+    def test_a_sibling_of_the_same_family_is_refused(self):
+        self.sibling({}, family='crime')
+        with self.assertRaises(SystemExit) as ex:
+            self.status(skip_siblings=False, update_pins=True)
+        self.assertIn('own family', str(ex.exception))
+
+    def test_a_pin_without_roles_json_says_how_to_move_it(self):
+        path, _head = self.sibling({})
+        os.remove(os.path.join(path, 'generated/inventory/roles.json'))
+        with open(os.path.join(path, 'other.txt'), 'w') as f:
+            f.write('x')
+        git('add', '-A', cwd=path)
+        git('commit', '-q', '-m', 'drop roles', cwd=path)
+        with self.assertRaises(SystemExit) as ex:
+            self.status(skip_siblings=False, update_pins=True)
+        self.assertIn('no generated/inventory/roles.json', str(ex.exception))
+
+    def test_a_malformed_roles_json_is_a_problem_not_a_crash(self):
+        for text in ('not json', '[]', '{"family":"odsy"}', '{"family":"odsy","roles":{"f":"text"}}',
+                     '{"family":"odsy","roles":{"f":[1]}}', '{"family":"odsy","roles":[]}'):
+            path, head = self.sibling({})
+            with open(os.path.join(path, 'generated/inventory/roles.json'), 'w') as f:
+                f.write(text)
+            git('commit', '-q', '-am', 'bad', cwd=path)
+            with self.assertRaises(SystemExit, msg=text) as ex:
+                self.status(skip_siblings=False, update_pins=True)
+            self.assertIn('is not a roles file', str(ex.exception), text)
+            shutil.rmtree(path)
+
+    def test_a_pin_the_checkout_lacks_says_so_instead_of_no_roles_json(self):
+        path, _head = self.sibling({})
+        self.write('tools/config/inventory-siblings.json', json.dumps({'sib': 'f' * 40}))
+        with self.assertRaises(SystemExit) as ex:
+            self.status(skip_siblings=False)
+        self.assertIn('is not in the checkout', str(ex.exception))
+        self.assertNotIn('has no', str(ex.exception))
+
+    def test_roles_json_lists_each_functions_role_on_its_own_line(self):
+        self.status()
+        lines = self.read('generated/inventory/roles.json').splitlines()
+        self.assertTrue(any(ln.startswith('"crmCksum":[') for ln in lines))
+        self.assertEqual(json.loads('\n'.join(lines))['family'], 'crime')
+
+
+class Formats(unittest.TestCase):
+    def test_jsonl_is_one_canonical_line_per_row(self):
+        text = io_.jsonl_text([{'b': 1, 'a': 'é'}, {'a': 2}])
+        self.assertEqual(text, '{"a":"é","b":1}\n{"a":2}\n')
+
+    def test_replace_block_replaces_between_markers_and_inserts_when_absent(self):
+        b = '<!-- re-status:begin -->\nx\n<!-- re-status:end -->'
+        self.assertEqual(io_.replace_block('# T\n\npara\n\n' + b + '\n\nrest\n', 'NEW', io_.README_BEGIN, io_.README_END),
+                         '# T\n\npara\n\nNEW\n\nrest\n')
+        self.assertEqual(io_.replace_block('# T\n\npara\n\nrest\n', 'NEW', io_.README_BEGIN, io_.README_END),
+                         '# T\n\npara\n\nNEW\n\nrest\n')
+
+    def test_a_readme_block_is_not_read_as_a_page(self):
+        lines = ['# T', io_.README_BEGIN, '`crmCksum` listed here', io_.README_END, 'tail']
+        self.assertEqual(inv.strip_generated(lines), ['# T', '', '', '', 'tail'])
+
+    def test_request_names_are_scrubbed_from_committed_rows(self):
+        row = inv.checklist_row({'name': 'x', '_names': ['ODSY_SET_GC'], 'status': 'understood', 'doc': 'd'})
+        self.assertNotIn('ODSY_SET_GC', json.dumps(row))
+        self.assertNotIn('status', row)
+
+
+class Workers(unittest.TestCase):
+    def test_workers_are_spawned_not_forked(self):
+        used = []
+
+        class Pool:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def imap(self, fn, jobs, chunk):
+                return (fn(j) for j in jobs)
+
+        class Ctx:
+            def Pool(self, n, **kw):
+                return Pool()
+
+        real = inv.multiprocessing.get_context
+        inv.multiprocessing.get_context = lambda m: used.append(m) or Ctx()
+        try:
+            inv.run_units({}, 2, tempfile.gettempdir(), [])
+        finally:
+            inv.multiprocessing.get_context = real
+        self.assertEqual(used, ['spawn'])
+
+
+def have_objdump():
+    try:
+        inv.toolchain_objdump()
+        return True
+    except SystemExit:
+        return False
+
+
+def tiny_elf(funcs, base=0x400000):
+    """A big-endian o32 executable with .text holding each (name, [instruction words]) and a symbol table."""
+    text, strtab, syms = b'', b'\0', [bytes(16)]
+    for name, words in funcs:
+        syms.append(struct.pack('>IIIBBH', len(strtab), base + len(text), 4 * len(words), 0x12, 0, 1))
+        strtab += name.encode() + b'\0'
+        text += b''.join(struct.pack('>I', w) for w in words)
+    symtab, shstr = b''.join(syms), b'\0.text\0.symtab\0.strtab\0.shstrtab\0'
+    offs, off = [], 52
+    for part in (text, symtab, strtab, shstr):
+        offs.append(off)
+        off += len(part)
+    pad = -off % 4
+    sh = [bytes(40), struct.pack('>10I', 1, 1, 6, base, offs[0], len(text), 0, 0, 4, 0),
+          struct.pack('>10I', 7, 2, 0, 0, offs[1], len(symtab), 3, 1, 4, 16),
+          struct.pack('>10I', 15, 3, 0, 0, offs[2], len(strtab), 0, 0, 1, 0),
+          struct.pack('>10I', 23, 3, 0, 0, offs[3], len(shstr), 0, 0, 1, 0)]
+    ehdr = b'\x7fELF' + bytes([1, 2, 1, 0]) + bytes(8) + struct.pack('>HHIIIIIHHHHHH', 2, 8, 1, base, 0, off + pad,
+                                                                       0x1000, 52, 0, 0, 40, 5, 4)
+    return ehdr + text + symtab + strtab + shstr + bytes(pad) + b''.join(sh)
+
+
+@unittest.skipUnless(have_objdump(), 'no MIPS objdump here (run it in the toolchain image)')
+class RealWorkers(unittest.TestCase):
+    def test_a_spawned_worker_gives_what_one_process_gives(self):
+        import inventory     # the module itself, so a spawned worker can unpickle analyse_unit from it
+        poke = [0x3c081400, 0xad040020, 0x03e00008, 0]      # lui t0,0x1400; sw a0,0x20(t0); jr ra; nop
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        os.makedirs(os.path.join(repo, 'root/usr/lib'))
+        for lib in ('crm.so', 'crm2.so'):
+            with open(os.path.join(repo, 'root/usr/lib', lib), 'wb') as f:
+                f.write(tiny_elf([('crm_' + lib[:-3], poke), ('crmIdle', [0x03e00008, 0])]))
+        cfg = {'windows': [{'name': 'CRIME', 'size': '0x1000000', 'physical': '0x14000000'}],
+               'bases': [{'type': 'constant', 'lo': '0x14000000', 'hi': '0x15000000', 'window': 'CRIME',
+                          'translate': True, 'label': 'c'}],
+               'binaries': [{'group': 'g', 'role': 'board-library', 'paths': ['usr/lib/*.so']}]}
+        saved, inventory.REPO = inventory.REPO, repo
+        self.addCleanup(setattr, inventory, 'REPO', saved)
+        got = {}
+        for jobs in (1, 2):
+            tmp = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, tmp)
+            got[jobs] = inventory.run_units(cfg, jobs, tmp, inventory.scope(cfg))
+        self.assertEqual(sorted(got[1]['funcs']), ['usr/lib/crm.so', 'usr/lib/crm2.so'])
+        self.assertEqual(sorted(got[1]['mmio']), [('CRIME', 0x20)])
+        self.assertEqual(got[1]['mmio'][('CRIME', 0x20)]['sites'], 2)
+        self.assertEqual(got[2], got[1])
+
+
+class ToolDigest(unittest.TestCase):
+    """The tool part of the key covers the code the checklist runs, found from the imports."""
+
+    def setUp(self):
+        self.tools = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tools)
+        self.files = {'inventory.py': 'import a\nimport inventory_io\n\ndef f():\n    import pkg.mod\n'
+                                      '    from other import thing\n    import inventory_grade\n',
+                      'a.py': 'x = 1\n', 'pkg/__init__.py': '', 'pkg/mod.py': 'from . import sibling\n',
+                      'pkg/sibling.py': 'y = 1\n', 'other.py': 'thing = 1\n', 'unrelated.py': 'z = 1\n',
+                      'inventory_io.py': 'w = 1\n', 'inventory_grade.py': 'v = 1\n',
+                      'request-name-labels.tsv': 'A\tb\n'}
+        for rel, text in self.files.items():
+            self.put(rel, text)
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        os.makedirs(os.path.join(self.repo, 'scripts'))
+        with open(os.path.join(self.repo, 'scripts/prep.py'), 'w') as f:
+            f.write('import a\nVALUE = 1\n')
+        self.cfg = {'prepare': [['python3', 'scripts/prep.py', '{tmp}']]}
+
+    def put(self, rel, text):
+        path = os.path.join(self.tools, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as f:
+            f.write(text)
+
+    def digest(self, cfg=None):
+        return inv.tool_digest(self.cfg if cfg is None else cfg, self.tools, self.repo)
+
+    def test_every_imported_file_moves_the_digest_and_status_code_does_not(self):
+        base = self.digest()
+        for rel in ('inventory.py', 'a.py', 'pkg/__init__.py', 'pkg/mod.py', 'pkg/sibling.py', 'other.py',
+                    'request-name-labels.tsv'):
+            self.put(rel, self.files[rel] + '# touched\n')
+            self.assertNotEqual(self.digest(), base, rel)
+            self.put(rel, self.files[rel])
+        for rel in ('inventory_io.py', 'inventory_grade.py', 'unrelated.py'):
+            self.put(rel, self.files[rel] + '# touched\n')
+            self.assertEqual(self.digest(), base, rel)
+            self.put(rel, self.files[rel])
+
+    def test_a_prepare_script_and_its_imports_move_the_digest(self):
+        base = self.digest()
+        with open(os.path.join(self.repo, 'scripts/prep.py'), 'a') as f:
+            f.write('VALUE = 2\n')
+        self.assertNotEqual(self.digest(), base)
+        self.assertNotEqual(self.digest({}), self.digest(), 'a config with no prepare script has no script part')
+
+    def test_a_microcode_module_the_config_names_moves_the_digest(self):
+        labels = [lab for lab, _p in inv.tool_files({'ucode': [{'module': 'buzz_ucode_disasm'}]})]
+        self.assertIn('odsy/buzz_ucode_disasm.py', labels)
+
+    def test_the_real_closure_has_what_the_review_found_missing(self):
+        labels = {lab for lab, _p in inv.tool_files({})}
+        for want in ('inventory.py', '_layout.py', '_workspace.py', 'facts.py', 'hostfacts.py', 'firmware_layout.py',
+                     'sysco/sysco_tables.py', 'prom/__init__.py', 'request-name-labels.tsv', 'toolchain.py'):
+            self.assertIn(want, labels)
+        self.assertFalse({'inventory_io.py', 'inventory_grade.py'} & labels)
+
+    def test_the_toolchain_names_objdump_dwarfdump_and_pyelftools(self):
+        real = inv.tool_version
+        inv.tool_version = lambda argv: 'v1 ' + os.path.basename(argv[0])
+        self.addCleanup(setattr, inv, 'tool_version', real)
+        got = inv.toolchain_version()
+        if got is not None:      # a host with no MIPS objdump compares nothing
+            self.assertRegex(got, r'^v1 .*objdump; dwarfdump (v1 .*|None); pyelftools ')
+
+
+class StatusOnlyConfig(unittest.TestCase):
+    """Which config paths each half of inventory.py reads, found from its syntax tree. Reads through an
+    attribute (self.bases) are not followed, so this checks the direct reads only."""
+
+    @staticmethod
+    def defs(tree):
+        return {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+
+    def reachable(self, defs, roots):
+        seen, todo = set(), list(roots)
+        while todo:
+            name = todo.pop()
+            if name in seen or name not in defs:
+                continue
+            seen.add(name)
+            todo += [n.id for n in ast.walk(defs[name]) if isinstance(n, ast.Name)]
+        return seen
+
+    def reads(self, defs, names):
+        found = set()
+        for name in names:
+            for fn in [n for n in ast.walk(defs[name]) if isinstance(n, ast.FunctionDef)]:
+                env = {a.arg: () for a in fn.args.args if a.arg == 'cfg'}
+                found |= self.walk(fn, env)
+        return found
+
+    def path(self, node, env, found):
+        if isinstance(node, ast.Name):
+            return env.get(node.id)
+        if isinstance(node, ast.Attribute):
+            return () if node.attr == 'cfg' else None
+        if isinstance(node, ast.BoolOp):
+            return next((p for p in (self.path(v, env, found) for v in node.values) if p is not None), None)
+        if isinstance(node, ast.IfExp):
+            return self.path(node.body, env, found)
+        base = key = None
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'dict' and node.args:
+            return self.path(node.args[0], env, found)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get' \
+                and node.args:
+            base, key = self.path(node.func.value, env, found), node.args[0]
+        elif isinstance(node, ast.Subscript):
+            base, key = self.path(node.value, env, found), node.slice
+        if base is None:
+            return None
+        got = base + ((key.value,) if isinstance(key, ast.Constant) and isinstance(key.value, str) else ('*',))
+        found.add(got)
+        return got
+
+    def walk(self, fn, env):
+        found = set()
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                env[n.targets[0].id] = self.path(n.value, env, found)
+            elif isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name):
+                p = self.path(n.iter, env, found)
+                env[n.target.id] = None if p is None else p + ('*',)
+            elif isinstance(n, (ast.Call, ast.Subscript)):
+                self.path(n, env, found)
+        return found
+
+    def covered(self, path, listed):
+        return any(len(p) <= len(path) and all(a in (b, '*') or b == '*' for a, b in zip(p, path))
+                   for p in listed)
+
+    def sides(self):
+        with open(os.path.join(HERE, 'inventory.py'), encoding='utf-8') as f:
+            defs = self.defs(ast.parse(f.read()))
+        checklist = self.reachable(defs, ['cmd_checklist', 'cmd_key', 'analyse_unit'])
+        grading = self.reachable(defs, ['cmd_status', 'cmd_roles', 'cmd_export_tsv'])
+        return self.reads(defs, checklist), self.reads(defs, grading)
+
+    def test_the_checklist_reads_no_status_only_path(self):
+        checklist, _grading = self.sides()
+        # the page lists are read for the families and the root manifest, which are key parts of their own
+        bad = [p for p in checklist if self.covered(p, inv.STATUS_ONLY_CONFIG) and p[0] != 'docs']
+        self.assertEqual(bad, [])
+
+    def test_every_path_only_the_grading_reads_is_listed(self):
+        checklist, grading = self.sides()
+        # the checklist reads these through Model.windows, which the walker does not follow
+        through_model = {('windows', '*', 'physical'), ('windows', '*', 'regions', '*', 'name')}
+        missing = sorted(p for p in grading - checklist - through_model if not self.covered(p, inv.STATUS_ONLY_CONFIG))
+        self.assertEqual(missing, [])
+
+    def test_the_walker_finds_a_nested_read(self):
+        defs = self.defs(ast.parse("def f(cfg):\n    tk = cfg.get('tokens', {})\n    for w in cfg['windows']:\n"
+                                   "        w.get('docs')\n    return tk.get('docs') or []\n"))
+        self.assertEqual(self.reads(defs, ['f']), {('tokens',), ('tokens', 'docs'), ('windows',),
+                                                   ('windows', '*', 'docs')})
+
+
+class ExportTsv(Workspace):
+    def test_the_legacy_tables_come_back_with_their_status_columns(self):
+        self.status()
+        to = os.path.join(self.repo, 'tsv')
+        with contextlib.redirect_stderr(io.StringIO()):
+            inv.cmd_export_tsv(argparse.Namespace(out=self.out, to=to))
+        rows = [ln.split('\t') for ln in open(os.path.join(to, 'functions.tsv'), encoding='utf-8').read().splitlines()]
+        head = rows[0]
+        self.assertEqual(head[-3:], ['status', 'doc', 'section'])
+        self.assertEqual([r[head.index('status')] for r in rows[1:]], ['understood', 'named-only', 'undocumented'])
+        joined = io_.load_table(self.out, 'functions')
+        self.assertEqual([(r['name'], r['status']) for r in joined],
+                         [('crmCksum', 'understood'), ('crmOther', 'named-only'), ('crmNever', 'undocumented')])
+
+
+if __name__ == '__main__':
+    unittest.main()

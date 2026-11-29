@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
-"""Measure what the workspace has covered, from the binaries.
+"""Measure what the workspace has covered, from the binaries and the pages.
 
-Usage: retools/tools/inventory.py [--repo DIR] [--config tools/config/inventory-config.json]
-                            [--out generated/inventory] [--no-coverage] [--jobs N]
+Usage: retools/tools/inventory.py checklist [--jobs N] [--force] [--update-root-manifest]
+       retools/tools/inventory.py status [--check] [--sibling NAME=PATH] [--skip-siblings] [--update-pins]
+       retools/tools/inventory.py key [--check]
+       retools/tools/inventory.py roles | export-tsv --to DIR
+       (all take [--repo DIR] [--config tools/config/inventory-config.json] [--out generated/inventory])
 
-Run it from the repository root with root/ populated (IRIX_FILES.md), inside
-the toolchain environment of AGENTS.md (MIPS objdump, dwarfdump, pyelftools).
+The inventory has two halves. `checklist` reads the binaries in root/ (inside
+the toolchain environment of AGENTS.md: MIPS objdump, dwarfdump, pyelftools)
+and writes the rows found in them, one JSON object per line: binaries,
+functions, mmio, tokens, ioctls, ucode and spec-registers. It is keyed by the
+root manifest, the config and this tool's code, and does nothing when the
+committed key matches. `status` grades those rows against the repository's
+pages and headers; it needs neither root/ nor the toolchain, only python3. It
+writes status/<table>.jsonl, summary.json, roles.json and families.jsonl, and
+rewrites the generated blocks of COVERAGE.md and README.md. `--check` compares
+instead of writing.
 
 The script is the same in every workspace. Everything that belongs to one
 graphics family -- which files are in scope and what role each plays, the
@@ -16,22 +27,11 @@ tables from a specification and the small-data sections (`gp_literals`) in which
 a linked kernel with no GOT keeps its address constants -- is in
 tools/config/inventory-config.json.
 
-It writes eight tables to generated/inventory/ and rewrites the block between the
-inventory markers in COVERAGE.md:
-
-  binaries.tsv        every file in scope, one row per distinct content
-  functions.tsv       one row per (binary, function symbol)
-  mmio.tsv            one row per register offset the code reaches
-  tokens.tsv          command tokens and constant words sent to the hardware
-  ioctls.tsv          one row per ioctl number handled or sent
-  ucode.tsv           microcode routines, labels and dispatch entries
-  spec-registers.tsv  registers listed by a specification or register table
-  summary.tsv         row counts per status, and unresolved access sites
-
-generated/inventory/README.md defines every column and status. The output is
-deterministic: the same inputs give byte-identical tables.
+generated/inventory/README.md defines every column and state. The output is
+deterministic: the same inputs give byte-identical files.
 """
 import argparse
+import ast
 import bisect
 import collections
 import difflib
@@ -47,7 +47,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 # Child tools and every sort must not depend on the caller's locale: text is read and written as UTF-8
@@ -57,6 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mips_xlate  # noqa: E402
 import _families  # noqa: E402
+import inventory_io  # noqa: E402
 from firmware_layout import firmware_segments  # noqa: E402,F401
 from _workspace import find_workspace, repo_arg  # noqa: E402
 from _layout import Layout, env_siblings  # noqa: E402
@@ -90,12 +90,6 @@ COLUMNS = {
     'ucode': ['program', 'kind', 'address', 'name', 'detail', 'status', 'doc', 'section'],
     'spec-registers': ['spec', 'table', 'page', 'window', 'offset', 'name', 'count', 'stride', 'width', 'rw',
                        'reached_in_code', 'status', 'doc', 'section'],
-    'families': ['binary', 'name', 'address', 'size', 'result', 'detail', 'doc', 'section'],
-    'summary': ['table', 'rows', 'out_of_scope', 'understood', 'understood_with_open', 'understood_distinct', 'templated', 'located', 'named_only',
-                'undocumented', 'no_software_dependency', 'pct_understood', 'pct_located_or_better',
-                'pct_mentioned', 'pct_done', 'unresolved_sites', 'truncated', 'audited_real_pct',
-                'audited_sample', 'audited_date', 'computes', 'reused', 'multi_unit', 'shared_address',
-                'address_unknown', 'input'],
 }
 TABLES = ('binaries', 'functions', 'mmio', 'tokens', 'ioctls', 'ucode', 'spec-registers')
 
@@ -954,104 +948,6 @@ def similar(a, b, cache):
     return cache[key]
 
 
-def load_siblings(cfg, given, tmp, problems, new_pins, skip=False, update=False):
-    """(roles, used, skipped): the role texts of the sibling workspaces' entries, {function name:
-    [masked role text]}, {name: commit} of the siblings that were read, and (name, why) of those that were
-    not. A sibling is a checkout named in the config's `siblings` ({name: path from this repository}) or
-    by --sibling NAME=PATH; a clone at .cache/siblings/NAME is the fallback for a run where ../NAME is not
-    visible. What is read is the sibling's documents as of the commit recorded for it in the sibling pin file, taken
-    from the commit and not from the working tree, so the result does not depend on what the checkout holds,
-    where it is, or the order the workspaces are regenerated in. A sibling that is absent, lacks its commit,
-    or is of this family (it would grade every entry as a copy of itself) is a problem, not a skip: only
-    --skip-siblings skips, and it says so in the tables."""
-    global REPO
-    spec = dict(cfg.get('siblings', {}))
-    spec.update(env_siblings())
-    spec.update(given)
-    roles, used, skipped = collections.defaultdict(list), {}, []
-    pins_rel = sibling_pins()
-    pins_path = os.path.join(REPO, pins_rel)
-    pins = json.load(open(pins_path, encoding='utf-8')) if os.path.isfile(pins_path) else {}
-    new_pins.update(pins)
-    for name in sorted(spec):
-        if skip:
-            skipped.append((name, 'skipped by --skip-siblings'))
-            continue
-        cands = [spec[name], os.path.join('.cache', 'siblings', name)]
-        found = next((c for c in cands if os.path.exists(os.path.join(REPO, c, '.git'))), None)
-        if found is None:
-            problems.append('sibling %s: no git checkout at %s (clone it into .cache/siblings/%s, which '
-                            'tools/setup-clone.sh does, or pass --sibling %s=PATH: tools/re-run mounts a PATH '
-                            'outside the workspace; --skip-siblings runs without the cross-workspace check)' %
-                            (name, ' or '.join(cands), name, name))
-            continue
-        src = os.path.normpath(os.path.join(REPO, found))
-        if update:
-            head = git(src, 'rev-parse', 'HEAD')
-            if head.returncode:
-                problems.append('sibling %s at %s: cannot read HEAD: %s' % (name, found, head.stderr.strip()))
-                continue
-            new_pins[name] = head.stdout.strip()
-        commit = new_pins.get(name)
-        if not commit:
-            problems.append('sibling %s: no commit recorded in %s (run with --update-pins)' % (name, pins_rel))
-            continue
-        if git(src, 'cat-file', '-e', commit + '^{commit}').returncode:
-            problems.append('sibling %s at %s does not have commit %s recorded in %s (fetch it: git -C %s fetch origin; '
-                            'or run with --update-pins to record the checkout\'s HEAD instead)' %
-                            (name, found, commit[:12], pins_rel, found))
-            continue
-        # a sibling's pinned commit may predate the move to tools/config/
-        cpaths = [CONFIG_DIR + '/inventory-config.json', OLD_CONFIG_DIR + '/inventory-config.json']
-        for cpath in cpaths:
-            shown = git(src, 'show', '%s:%s' % (commit, cpath))
-            if not shown.returncode:
-                break
-        else:
-            problems.append('sibling %s at %s has no %s at commit %s' % (name, found, ' or '.join(cpaths), commit[:12]))
-            continue
-        scfg = json.loads(shown.stdout)
-        if scfg.get('family') == cfg.get('family'):
-            problems.append('sibling %s at %s is of this workspace\'s own family (%s): the role check would '
-                            'compare the workspace with itself' % (name, found, cfg.get('family')))
-            continue
-        dest = os.path.join(tmp, 'sibling-' + name)
-        os.makedirs(dest)
-        tar = subprocess.run(['git', '-c', 'safe.directory=*', '-C', src, 'archive', '--format=tar', commit, '--',
-                              ':(glob)**/*.md', ':(glob)**/*.h', ':(glob)**/*.tsv', cpath],
-                             capture_output=True)
-        if tar.returncode:
-            problems.append('sibling %s: git archive failed: %s' % (name, tar.stderr.decode('utf-8', 'replace').strip()))
-            continue
-        with tarfile.open(fileobj=io.BytesIO(tar.stdout)) as tf:
-            tf.extractall(dest, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
-        sdocs = scfg['docs']
-        bad = [p for k in ('prose', 'headers', 'tables', 'dumps') for p in sdocs.get(k, [])
-               if not p.endswith(('.md', '.h', '.tsv'))]
-        if bad:
-            problems.append('sibling %s reads %s, which a sibling export (*.md, *.h, *.tsv) does not carry' %
-                            (name, ', '.join(bad)))
-            continue
-        problems += conflict_problems(dest, doc_files(scfg, dest), 'sibling %s' % name)
-        old, REPO = REPO, dest
-        try:
-            sib = DocIndex(scfg, None)
-        finally:
-            REPO = old
-        for e in sib.entries:
-            if e.text.lstrip().startswith('|'):
-                continue
-            sig = role_signature(e.text)
-            if sig:
-                for k in e.subj:
-                    if k[0] == 'id':
-                        roles[k[1]].append(sig)
-        used[name] = commit
-    if not spec:
-        skipped.append(('(none)', 'no sibling workspace configured'))
-    return roles, used, skipped
-
-
 def ambiguous(name):
     return len(name) <= 3 or re.fullmatch(r'[a-z]+', name) is not None
 
@@ -1102,14 +998,14 @@ class DocIndex:
         d = cfg['docs']
         index = set()
         for p in d.get('index', []):
-            index.update(self.expand(p))
+            index.update(expand(p))
         skip = set()
         for p in d.get('skip', []):
-            skip.update(self.expand(p))
+            skip.update(expand(p))
         seen = set()
         for kind, pats in (('md', d.get('prose', [])), ('h', d.get('headers', []))):
             for pat in pats:
-                for rel in self.expand(pat):
+                for rel in expand(pat):
                     if rel in seen or rel in skip:
                         continue
                     seen.add(rel)
@@ -1120,9 +1016,9 @@ class DocIndex:
                 self.read_md(rel, True)
         dumps = set()
         for p in d.get('dumps', []):
-            dumps.update(self.expand(p))
+            dumps.update(expand(p))
         for pat in d.get('tables', []):
-            for rel in self.expand(pat):
+            for rel in expand(pat):
                 if rel in seen or rel in skip or rel in dumps:
                     continue
                 seen.add(rel)
@@ -1161,14 +1057,6 @@ class DocIndex:
                 e.reused = True
                 report['reused'] += 1
         return report
-
-    @staticmethod
-    def expand(pat):
-        out = []
-        for p in sorted(glob.glob(os.path.join(REPO, pat), recursive=True)):
-            if os.path.isfile(p):
-                out.append(os.path.relpath(p, REPO))
-        return out
 
     def hit(self, file, line, ref, section, level, nsd, code, ctx, ent=None, path=''):
         self.order += 1
@@ -1224,7 +1112,7 @@ class DocIndex:
 
     def read_md(self, rel, index):
         lines = open(os.path.join(REPO, rel), encoding='utf-8', errors='replace').read().split('\n')
-        if rel.endswith('coverage.md'):
+        if rel.endswith('coverage.md') or any(inventory_io.README_BEGIN in ln for ln in lines):
             lines = strip_generated(lines)
         section, ref = '', rel
         fence = False
@@ -1556,6 +1444,12 @@ class DocIndex:
         return out
 
 
+def expand(pat):
+    """The files under the workspace that a glob names, as paths relative to it."""
+    return [os.path.relpath(p, REPO) for p in sorted(glob.glob(os.path.join(REPO, pat), recursive=True))
+            if os.path.isfile(p)]
+
+
 def in_files(f, files):
     return files is None or globs_match(f, files)
 
@@ -1563,23 +1457,18 @@ def in_files(f, files):
 def strip_generated(lines):
     out, skip = [], False
     for ln in lines:
-        if MARK_BEGIN in ln or any(p.search(ln) for p in OLD_MARKS):
+        if MARK_BEGIN in ln or inventory_io.README_BEGIN in ln or any(p.search(ln) for p in OLD_MARKS):
             skip = True
         if not skip:
             out.append(ln)
         else:
             out.append('')
-        if MARK_END in ln:
+        if MARK_END in ln or inventory_io.README_END in ln:
             skip = False
     return out
 
 
 # ===================================================================== inputs
-
-from _layout import CONFIG_DIR  # noqa: E402
-
-OLD_CONFIG_DIR = 'scripts'  # sibling pins in use still name commits from before the move to tools/config/
-
 
 def root_manifest(base=None):
     return Layout(base or REPO).root_manifest
@@ -3535,7 +3424,9 @@ def window_at(model, addr):
 
 def analyse_unit(args):
     """Symbols, register accesses, tokens and ioctls of one file in scope."""
-    cfg, imgs, tmpdir = args
+    cfg, imgs, tmpdir, repo = args
+    global REPO
+    REPO = repo     # a spawned worker re-imports this file and would otherwise find the workspace again
     model = Model(cfg)
     res = {'funcs': {}, 'finfo': {}, 'abi': {}, 'kind': {}, 'tables': []}
     work = tempfile.mkdtemp(dir=tmpdir)
@@ -3672,17 +3563,6 @@ def scrub_request_names(text):
     return pat.sub(lambda m: labels[m.group(1)], text)
 
 
-def tsv_cell(x):
-    return str(x).replace('\t', ' ').replace('\n', ' ')
-
-
-def write_tsv(path, table, rows):
-    with open(path, 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\t'.join(COLUMNS[table]) + '\n')
-        for r in rows:
-            f.write('\t'.join(tsv_cell(scrub_request_names(r.get(c, ''))) for c in COLUMNS[table]) + '\n')
-
-
 def short_list(items, k=6):
     items = sorted(items)
     s = ';'.join(items[:k])
@@ -3765,124 +3645,268 @@ def context_words(cfg, key):
     return cfg.get('docs', {}).get('context', {}).get(key)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--repo', metavar='DIR',
-                    help='the workspace to read and write (default: $RETOOLS_WORKSPACE, else the git '
-                         'work tree around the current directory, else the current directory)')
-    lay = Layout(REPO)
-    ap.add_argument('--config', default=os.path.join(REPO, lay.inventory_config),
-                    help='default: tools/config/inventory-config.json')
-    ap.add_argument('--out', default=os.path.join(REPO, lay.inventory_dir),
-                    help='default: generated/inventory')
-    ap.add_argument('--no-coverage', action='store_true')
-    ap.add_argument('--sibling', action='append', default=[], metavar='NAME=PATH',
-                    help='read the sibling workspace NAME from PATH instead of the config\'s path (the default is '
-                         'a clone in .cache/siblings/NAME)')
-    ap.add_argument('--skip-siblings', action='store_true',
-                    help='run without the cross-workspace role check; the tables say it was skipped')
-    ap.add_argument('--update-pins', action='store_true',
-                    help='record the HEAD of each sibling checkout in %s' % sibling_pins())
-    ap.add_argument('--update-root-manifest', action='store_true',
-                    help='rewrite %s from the files under root/' % root_manifest())
-    ap.add_argument('--jobs', type=int, default=min(16, os.cpu_count() or 1))
-    a = ap.parse_args()
-    a.sibling = dict(x.split('=', 1) for x in a.sibling)
-    os.chdir(REPO)
-    cfg = json.load(open(a.config, encoding='utf-8'))
-    os.makedirs(a.out, exist_ok=True)
-    tmp = tempfile.mkdtemp(prefix='inventory-')
+# ===================================================================== commands
+#
+# `checklist` reads the binaries (needs root/); `status` grades the committed rows against the pages.
+
+CHECKLIST_META = 'checklist.json'
+FAMILY_CHECK = 'families-check.jsonl'
+STATUS_DIR = 'status'
+# Config paths only the status step reads ('*' is any list item). A path here must not be read by the checklist.
+STATUS_ONLY_CONFIG = (('docs',), ('siblings',), ('family',), ('review_required',), ('ioctls', 'docs'),
+                      ('ioctls', 'min_decimal'), ('tokens', 'docs'), ('tokens', 'context'), ('tokens', 'value_match'),
+                      ('tokens', 'name_prefixes'), ('tokens', 'window'), ('windows', '*', 'docs'),
+                      ('windows', '*', 'regions', '*', 'docs'), ('bases', '*', 'why'))
+# Not hashed: the status renderer, and the file formats (a format change bumps inventory_io.KEY_SCHEMA).
+TOOL_EXCLUDE = ('inventory_grade.py', 'inventory_io.py')
+
+
+def json_safe(x):
+    if isinstance(x, (set, frozenset)):
+        return sorted(x)
+    if isinstance(x, tuple):
+        return [json_safe(v) for v in x]
+    return x
+
+
+def checklist_row(r):
+    """A row as committed: its columns and the `_` inputs the status step needs, without any status."""
+    return {k: scrub_json(json_safe(v)) for k, v in r.items() if k not in ('status', 'doc', 'section', '_out')}
+
+
+def scrub_json(x):
+    if isinstance(x, str):
+        return scrub_request_names(x)
+    if isinstance(x, list):
+        return [scrub_json(v) for v in x]
+    return x
+
+
+def tool_version(argv):
+    """The first line of a tool's `--version`, or None where it is not installed."""
     try:
-        for cmd in cfg.get('prepare', []):
-            r = subprocess.run([sys.executable if c == 'python3' else fmt(c, tmp) for c in cmd],
-                               capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
-                               env=dict(os.environ, PYTHONHASHSEED='0'))
-            if r.returncode:
-                sys.exit('inventory: prepare %s failed: %s' % (' '.join(cmd), r.stderr.strip()[-500:]))
-        build(cfg, a, tmp)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace')
+        return r.stdout.splitlines()[0].strip() if r.returncode == 0 and r.stdout else None
+    except OSError:
+        return None
 
 
-def build(cfg, a, tmp):
-    problems = []
-    files = doc_files(cfg, REPO)
-    problems += conflict_problems(REPO, files, 'this workspace')
-    manifest, new_manifest, nroot = root_check(cfg, files, a.update_root_manifest, problems)
-    pins = {}
-    siblings = load_siblings(cfg, a.sibling, tmp, problems, pins, a.skip_siblings, a.update_pins)
-    if problems:
-        sys.exit('inventory: refusing to write tables from inputs that are not what they should be:\n  ' +
-                 '\n  '.join(problems))
-    if new_manifest is not None:
-        with open(os.path.join(REPO, root_manifest()), 'w', encoding='utf-8', newline='\n') as f:
-            f.write(new_manifest)
-        manifest = hashlib.sha256(new_manifest.encode('utf-8')).hexdigest()
-    if a.update_pins:
-        with open(os.path.join(REPO, sibling_pins()), 'w', encoding='utf-8', newline='\n') as f:
-            json.dump(pins, f, indent=2, sort_keys=True)
-            f.write('\n')
-    docs = DocIndex(cfg, siblings)
-    if docs.family_problems:
-        sys.exit('inventory: refusing to write tables, a family entry is wrong:\n  ' + '\n  '.join(docs.family_problems))
-    sibrep = docs.sibling_report
-    inputs = [{'table': 'input root manifest', 'rows': nroot, 'input': manifest}]
-    inputs += [{'table': 'input sibling ' + n, 'input': c} for n, c in sorted(sibrep['commits'].items())]
-    inputs += [{'table': 'input sibling ' + n, 'input': 'skipped'} for n, why in sibrep['skipped']
-               if n != '(none)']
-    for name, why in sibrep['skipped']:
-        print('WARNING: cross-workspace role check skipped for %s: %s' % (name, why), file=sys.stderr)
-    imgs = scope(cfg)
-    print('%d distinct images in scope (%d byte-identical copies folded)' %
-          (len(imgs), sum(len(i['copies']) for i in imgs)), file=sys.stderr)
+def toolchain_version():
+    """What the binaries are read with: objdump, dwarfdump and pyelftools versions. None where objdump is not
+    installed, so a machine without the toolchain compares nothing."""
+    try:
+        objdump = tool_version([toolchain_objdump(), '--version'])
+    except SystemExit:
+        objdump = None
+    if objdump is None:
+        return None
+    dd = shutil.which(os.environ.get('DWARFDUMP', 'dwarfdump'))
+    try:
+        import elftools
+        pyelf = elftools.__version__
+    except ImportError:
+        pyelf = None
+    return '%s; dwarfdump %s; pyelftools %s' % (objdump, tool_version([dd, '--version']) if dd else None, pyelf)
+
+
+def module_file(name):
+    base = os.path.dirname(os.path.abspath(__file__))
+    for d in [''] + sorted(os.listdir(base)):
+        p = os.path.join(base, d, name + '.py')
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def imported_files(path, tools):
+    """The files under `tools` that `path` imports, from its syntax tree (so an import inside a function counts),
+    looked for beside the file and in tools/."""
+    with open(path, encoding='utf-8') as f:
+        tree = ast.parse(f.read())
+    names = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            names += [(a.name, 0) for a in n.names]
+        elif isinstance(n, ast.ImportFrom):
+            names += [(n.module or '', n.level)] + [((n.module + '.' if n.module else '') + a.name, n.level)
+                                                     for a in n.names]
+    here, found = os.path.dirname(path), set()
+    for name, level in names:
+        bases = [os.path.normpath(os.path.join(here, *(['..'] * (level - 1))))] if level else [here, tools]
+        for base in bases:
+            parts = name.split('.') if name else []
+            for k in range(1, len(parts) + 1):
+                stem = os.path.join(base, *parts[:k])
+                for cand in (stem + '.py', os.path.join(stem, '__init__.py')):
+                    if os.path.isfile(cand):
+                        found.add(os.path.realpath(cand))
+    return found
+
+
+def tool_files(cfg, tools=None, repo=None):
+    """[(label, path)] of the code and data a checklist is a function of: inventory.py, what it imports, the
+    config's prepare scripts and microcode modules, and the request-name labels. Not the grading or file formats."""
+    tools = os.path.realpath(tools or os.path.dirname(os.path.abspath(__file__)))
+    repo = os.path.realpath(repo or REPO)
+    todo = [(None, os.path.join(tools, 'inventory.py'))]
+    for cmd in cfg.get('prepare', []):
+        todo += [('prepare:' + arg, os.path.join(repo, arg)) for arg in cmd
+                 if arg.endswith('.py') and os.path.isfile(os.path.join(repo, arg))]
+    todo += [(None, module_file(src['module'])) for src in cfg.get('ucode', [])
+             if src.get('module') and module_file(src['module'])]
+    got, seen = {}, set()
+    while todo:
+        label, path = todo.pop()
+        path = os.path.realpath(path)
+        if label is None:
+            label = os.path.relpath(path, tools if path.startswith(tools + os.sep) else repo)
+        if (label, path) in seen or os.path.basename(path) in TOOL_EXCLUDE:
+            continue
+        seen.add((label, path))
+        got[label] = path
+        todo += [(None, p) for p in imported_files(path, tools)]
+    got['request-name-labels.tsv'] = os.path.join(tools, 'request-name-labels.tsv')
+    return sorted(got.items())
+
+
+def tool_digest(cfg, tools=None, repo=None):
+    h = hashlib.sha256()
+    for label, p in tool_files(cfg, tools, repo):
+        h.update(label.encode() + b'\0')
+        with open(p, 'rb') as f:
+            h.update(f.read())
+        h.update(b'\0')
+    return h.hexdigest()
+
+
+def repo_inputs(cfg):
+    """Repository files the config names outside root/ (a header or table a token, microcode or specification
+    source reads). They are checklist inputs, so a change to one changes the key."""
+    out = set()
+    for key, s in config_strings(cfg):
+        if key in ('file', 'path') and '{tmp}' not in s and not s.startswith(('root/', '{root}/')):
+            for p in glob.glob(os.path.join(REPO, s), recursive=True):
+                if os.path.isfile(p):
+                    out.add(os.path.relpath(p, REPO))
+    return sorted(out)
+
+
+def family_key(fam):
+    """What a family's byte check depends on: not its role text, so rewording one costs no rebuild."""
+    return hashlib.sha256(inventory_io.dumps(['f1', fam.binaries, fam.members, fam.value.hex(), fam.mask.hex(),
+                                              [[n, list(f)] for n, f in fam.fields]]).encode()).hexdigest()[:16]
+
+
+def scan_families(cfg):
+    """[(family, key)] of the family blocks in the prose pages, parsed without grading the role: what the
+    checklist verifies against the binaries. A block that does not parse is left for the status step."""
+    d = cfg['docs']
+    index = {r for p in d.get('index', []) for r in expand(p)}
+    skip = {r for p in d.get('skip', []) for r in expand(p)}
+    seen, out = set(), []
+    for pat in d.get('prose', []):
+        for rel in expand(pat):
+            if rel in seen or rel in skip or rel in index:
+                continue
+            seen.add(rel)
+            lines = open(os.path.join(REPO, rel), encoding='utf-8', errors='replace').read().split('\n')
+            for start, heading, body in _families.blocks(lines):
+                fam, _problems = _families.parse(body)
+                if fam is not None:
+                    out.append((fam, family_key(fam)))
+    return out
+
+
+def without_paths(x, paths):
+    """x without the entries at `paths` (tuples of keys; '*' stands for every item of a list)."""
+    if isinstance(x, dict):
+        return {k: without_paths(v, [p[1:] for p in paths if p[0] == k]) for k, v in x.items()
+                if not any(p == (k,) for p in paths)}
+    if isinstance(x, list):
+        return [without_paths(v, [p[1:] for p in paths if p[0] == '*']) for v in x]
+    return x
+
+
+def key_parts(cfg, fams, toolchain=True):
+    lay = Layout(REPO)
+    mpath = os.path.join(REPO, lay.root_manifest)
+    return {'schema': inventory_io.KEY_SCHEMA,
+            'manifest': file_sha256(mpath) if os.path.isfile(mpath) else '',
+            'config': inventory_io.sha256_text(inventory_io.dumps(without_paths(cfg, STATUS_ONLY_CONFIG))),
+            'inputs': inventory_io.sha256_text(inventory_io.dumps([[r, file_sha256(os.path.join(REPO, r))]
+                                                                  for r in repo_inputs(cfg)])),
+            'families': inventory_io.sha256_text(inventory_io.dumps(sorted(k for _f, k in fams))),
+            'tool': tool_digest(cfg),
+            'toolchain': toolchain_version() if toolchain else None}
+
+
+def read_checklist_meta(out):
+    p = os.path.join(out, CHECKLIST_META)
+    return inventory_io.read_json(p) if os.path.isfile(p) else None
+
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+
+def merge_unit(r, acc):
+    """Fold one worker's result into the running totals."""
+    acc['touch'] |= r['touch']
+    acc['funcs'].update(r['funcs'])
+    acc['finfo'].update(r['finfo'])
+    acc['abi'].update(r['abi'])
+    acc['kinds'].update(r['kind'])
+    mmio = acc['mmio']
+    for k, e in r['mmio'].items():
+        t = mmio.setdefault(k, {'acc': set(), 'sites': 0, 'funcs': set(), 'bins': set(), 'ev': set(), 'ex': None})
+        t['acc'] |= e['acc']
+        t['sites'] += e['sites']
+        t['funcs'] |= e['funcs']
+        t['bins'] |= e['bins']
+        t['ev'] |= e['ev']
+        t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
+    acc['unresolved'].update(r['unresolved'])
+    acc['sites'].update(r['sites'])
+    for k, e in r['tokens'].items():
+        t = acc['tokens'].setdefault(k, {'sites': 0, 'bins': set(), 'ex': None, 'src': set(),
+                                         'known_only': e['known_only']})
+        t['sites'] += e['sites']
+        t['bins'] |= e['bins']
+        t['src'] |= e['src']
+        t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
+    for k, e in r['ioctl'].items():
+        t = acc['ioctl'].setdefault(k, {'roles': set(), 'funcs': set(), 'bins': set(), 'ex': None})
+        t['roles'] |= e['roles']
+        t['funcs'] |= e['funcs']
+        t['bins'] |= e['bins']
+        t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
+    acc['tables'] += r['tables']
+
+
+def run_units(cfg, jobs_n, tmp, imgs):
+    """Analyse each unit and merge the results as they arrive. Workers are spawned, not forked: a forked worker
+    copies the parent's memory as it touches it, which put every worker at the parent's size."""
     units = collections.OrderedDict()
     for img in imgs:
         units.setdefault(img['path'], []).append(img)
-    meta = {i['label']: i for i in imgs}
-    jobs = [(cfg, [dict(i) for i in u], tmp) for u in units.values()]
+    jobs = [(cfg, [dict(i) for i in u], tmp, REPO) for u in units.values()]
     jobs.sort(key=lambda j: -sum(len(i['data']) for i in j[1]))
-    if a.jobs > 1:
-        with multiprocessing.get_context('fork').Pool(a.jobs) as pool:
-            results = pool.map(analyse_unit, jobs, chunksize=1)
+    acc = {'touch': set(), 'funcs': {}, 'finfo': {}, 'abi': {}, 'kinds': {}, 'mmio': {},
+           'unresolved': collections.Counter(), 'sites': collections.Counter(), 'tokens': {}, 'ioctl': {},
+           'tables': []}
+    if jobs_n > 1:
+        with multiprocessing.get_context('spawn').Pool(jobs_n, maxtasksperchild=4) as pool:
+            for r in pool.imap(analyse_unit, jobs, 1):
+                merge_unit(r, acc)
     else:
-        results = [analyse_unit(j) for j in jobs]
+        for j in jobs:
+            merge_unit(analyse_unit(j), acc)
+    return acc
 
-    funcs, finfo, abi, kinds = {}, {}, {}, {}
-    mmio, unresolved, sites, tokens_code, ioctl_code, tables = {}, collections.Counter(), collections.Counter(), {}, {}, []
-    touch = set()       # (binary, function) pairs that reach a register window, a token or an ioctl
-    for r in results:
-        touch |= r['touch']
-        funcs.update(r['funcs'])
-        finfo.update(r['finfo'])
-        abi.update(r['abi'])
-        kinds.update(r['kind'])
-        for k, e in r['mmio'].items():
-            t = mmio.setdefault(k, {'acc': set(), 'sites': 0, 'funcs': set(), 'bins': set(), 'ev': set(), 'ex': None})
-            t['acc'] |= e['acc']
-            t['sites'] += e['sites']
-            t['funcs'] |= e['funcs']
-            t['bins'] |= e['bins']
-            t['ev'] |= e['ev']
-            t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-        unresolved.update(r['unresolved'])
-        sites.update(r['sites'])
-        for k, e in r['tokens'].items():
-            t = tokens_code.setdefault(k, {'sites': 0, 'bins': set(), 'ex': None, 'src': set(),
-                                           'known_only': e['known_only']})
-            t['sites'] += e['sites']
-            t['bins'] |= e['bins']
-            t['src'] |= e['src']
-            t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-        for k, e in r['ioctl'].items():
-            t = ioctl_code.setdefault(k, {'roles': set(), 'funcs': set(), 'bins': set(), 'ex': None})
-            t['roles'] |= e['roles']
-            t['funcs'] |= e['funcs']
-            t['bins'] |= e['bins']
-            t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-        tables += r['tables']
 
-    out = {}
-    # ---------------------------------------------------------------- spec registers
+def spec_rows(cfg, tmp):
     spec = []
     for src in cfg.get('spec_registers', []):
         if src['type'] == 'rows':
@@ -3901,53 +3925,51 @@ def build(cfg, a, tmp):
                              'name': r[c['name']].strip(), 'count': 1, 'stride': 0,
                              'width': src.get('width', ''), 'rw': ''})
     spec.sort(key=lambda r: (r['spec'], r['window'], r['offset'], r['name']))
+    return spec
+
+
+def spec_span(r):
+    return max(1, int(r['count'] or 1)) * (int(r['stride'] or 0) or (8 if str(r['width']) == '64' else 4))
+
+
+def build_checklist(cfg, a, tmp):
+    """(tables, meta pieces, family results): every row the binaries and the config give, with no status."""
+    imgs = scope(cfg)
+    print('%d distinct images in scope (%d byte-identical copies folded)' %
+          (len(imgs), sum(len(i['copies']) for i in imgs)), file=sys.stderr)
+    meta = {i['label']: i for i in imgs}
+    acc = run_units(cfg, a.jobs, tmp, imgs)
+    funcs, finfo, abi, kinds = acc['funcs'], acc['finfo'], acc['abi'], acc['kinds']
+    mmio, unresolved, sites, tokens_code, ioctl_code, tables = (acc['mmio'], acc['unresolved'], acc['sites'],
+                                                                 acc['tokens'], acc['ioctl'], acc['tables'])
+    touch = acc['touch']
+    out = {}
+    # ---------------------------------------------------------------- spec registers
+    spec = spec_rows(cfg, tmp)
     spec_by_win = collections.defaultdict(list)
     for r in spec:
-        r['span'] = max(1, int(r['count'] or 1)) * (int(r['stride'] or 0) or (8 if str(r['width']) == '64' else 4))
+        r['span'] = spec_span(r)
         spec_by_win[r['window']].append(r)
 
     def spec_names(win, off):
         return [r for r in spec_by_win.get(win, []) if r['offset'] <= off < r['offset'] + r['span']]
 
-    def reg_name_status(r):
-        base = r['name'].split('[')[0]
-        names = {base, base.split('.')[-1], re.sub(r'\W+', '_', base)}
-        return docs.by_name(*sorted(n for n in names if n and IDENT.fullmatch(n)))
-
-    def offset_status(win, off, extra_names=()):
-        vals, absolute = window_forms(cfg, win, off)
-        files = window_files(cfg, win)
-        hits = docs.value_hits(vals, files, context_words(cfg, 'registers') or REG_CONTEXT, absolute=absolute,
-                               exclude=other_namespace(cfg, 'registers'))
-        st = docs.best(hits)
-        for r in spec_names(win, off):
-            st = best_of(st, reg_name_status(r))
-        if extra_names:
-            st = best_of(st, docs.by_name(*extra_names))
-        return st
-
-    # ---------------------------------------------------------------- mmio
     rows = []
     for (win, off), e in sorted(mmio.items()):
         names = [r['name'] for r in spec_names(win, off)]
-        row = {'window': win, 'offset': '0x%x' % off, 'name': ';'.join(sorted(set(names))),
-               'access': ','.join(sorted(e['acc'])), 'sites': e['sites'], 'binaries': len(e['bins']),
-               'functions': short_list(e['funcs']), 'evidence': ';'.join(sorted(e['ev'])), 'example': e['ex']}
-        put_status(row, offset_status(win, off))
-        rows.append(row)
+        rows.append({'window': win, 'offset': '0x%x' % off, 'name': ';'.join(sorted(set(names))),
+                     'access': ','.join(sorted(e['acc'])), 'sites': e['sites'], 'binaries': len(e['bins']),
+                     'functions': short_list(e['funcs']), 'evidence': ';'.join(sorted(e['ev'])), 'example': e['ex']})
     out['mmio'] = rows
     reached = collections.defaultdict(list)
     for (win, off) in mmio:
         reached[win].append(off)
-
     rows = []
     for r in spec:
-        st = best_of(reg_name_status(r), offset_status(r['window'], r['offset']))
         n = sum(1 for o in reached.get(r['window'], []) if r['offset'] <= o < r['offset'] + r['span'])
         row = {k: r[k] for k in ('spec', 'table', 'page', 'window', 'name', 'count', 'stride', 'width', 'rw')}
         row['offset'] = '0x%x' % r['offset']
         row['reached_in_code'] = n
-        put_status(row, st)
         rows.append(row)
     out['spec-registers'] = rows
 
@@ -4017,31 +4039,16 @@ def build(cfg, a, tmp):
     vw = tk.get('value_width', 8)
     for (kind, reg, w), e in sorted(toks.items(), key=lambda x: (x[0][0], -1 if x[0][1] is None else x[0][1], x[0][2])):
         names = sorted(set(e['names']))
-        alt = []
-        for n in names:
-            for p in tk.get('name_prefixes', []):
-                alt.append(p + n)
         detail = list(e['detail'])
         if kind == 'word':
             f = model.family(w)
             if f:
                 detail = [f['name']] + ['%s=0x%x' % (fl['name'], (w >> fl.get('shift', 0)) & num(fl['mask']))
                                         for fl in f.get('fields', [])] + detail
-        st = docs.by_name(*(names + alt))
-        if st[0] != 'understood':
-            files = tk.get('docs')
-            if reg is not None:
-                keys = {('hex', reg)} | {('id', r['name'].split('[')[0]) for r in spec_names(tk.get('window', ''), reg)}
-                st = best_of(st, docs.best(docs.pair_hits([w], keys, files)))
-            elif kind in tk.get('value_match', []):
-                ctx = tk.get('context', {}).get(kind) or REG_CONTEXT
-                st = best_of(st, docs.best(docs.value_hits([w], files, ctx, exclude=other_namespace(cfg, 'tokens'))))
-        row = {'kind': kind, 'value': ('0x%0' + str(tk.get('widths', {}).get(kind, vw)) + 'x') % w,
-               'name': ';'.join(names), 'register': '' if reg is None else '0x%x' % reg,
-               'detail': ' '.join(detail), 'sources': ','.join(sorted(e['src'])), 'sites': e['sites'],
-               'binaries': len(e['bins']), 'example': e['ex'] or ''}
-        put_status(row, st)
-        rows.append(row)
+        rows.append({'kind': kind, 'value': ('0x%0' + str(tk.get('widths', {}).get(kind, vw)) + 'x') % w,
+                     'name': ';'.join(names), 'register': '' if reg is None else '0x%x' % reg,
+                     'detail': ' '.join(detail), 'sources': ','.join(sorted(e['src'])), 'sites': e['sites'],
+                     'binaries': len(e['bins']), 'example': e['ex'] or '', '_names': names, '_w': w, '_reg': reg})
     out['tokens'] = rows
 
     # ---------------------------------------------------------------- ioctls
@@ -4081,21 +4088,12 @@ def build(cfg, a, tmp):
             for s in e['strip']:
                 if h.startswith(s):
                     names.append(h[len(s):])
-        st = docs.by_name(*names)
-        files = ic.get('docs')
-        ctx = context_words(cfg, 'ioctls') or IOCTL_CONTEXT
-        if number >= int(ic.get('min_decimal', 100)):
-            st = best_of(st, docs.best(docs.dec_hits([number], files, ctx)))
-        st = best_of(st, docs.best(docs.value_hits([number], files, ctx, absolute=())))
-        row = {'number': number, 'hex': '0x%x' % number, 'table': tname, 'handler': short_list(e['handlers'], 4),
-               'evidence': ','.join(sorted(e['ev'])), 'senders': short_list(e['senders'], 4),
-               'binaries': len(e['bins']), 'example': e['ex'] or ''}
-        put_status(row, st)
-        rows.append(row)
+        rows.append({'number': number, 'hex': '0x%x' % number, 'table': tname, 'handler': short_list(e['handlers'], 4),
+                     'evidence': ','.join(sorted(e['ev'])), 'senders': short_list(e['senders'], 4),
+                     'binaries': len(e['bins']), 'example': e['ex'] or '', '_names': names})
     out['ioctls'] = rows
 
     # ---------------------------------------------------------------- ucode
-    token_images = path_owners(imgs)     # path written in a document -> binaries it names
     rows = []
     labels = {}
     truncated = []
@@ -4142,61 +4140,270 @@ def build(cfg, a, tmp):
                              '_pointer': (src['program'], str(k), name, v == 0)})
         elif t == 'records':
             rows += record_routines(src)
-    for r in rows:
-        ptr = r.pop('_pointer', None)
-        if ptr is not None:
-            st = pointer_status(docs, *ptr)
-            r.pop('_names', None)
-            put_status(r, st)
-            continue
-        st = docs.best([h for n in r.pop('_names', []) if n for h in docs.name_hits(n)
-                        if not header_names_binary(h.ent, n, token_images, r['program'])])
-        rec = r.pop('_record', None)
-        if rec is not None and st[0] != 'understood':
-            st = best_of(st, record_status(docs, rec, cfg))
-        put_status(r, st)
     out['ucode'] = rows
 
     # ---------------------------------------------------------------- functions and binaries
-    # A name that several builds define with different code is understood in the build an entry
-    # cites. Builds whose code is the same (equal code_sha) share the credit; any other build is
-    # at most located. A name with one code in every build needs no citation. An entry whose header
-    # names one build and address credits that row and the rows whose code is identical to it (header_keeps).
-    name_rows = code_groups(funcs, out['ucode'])
-    cited = {}
-
-    rows = []
-    brows = []
+    rows, brows = [], []
     for img in imgs:
         lab = img['label']
         g = img['group']
         fl = funcs.get(lab, {})
-        at_address = collections.defaultdict(list)     # (section, address) -> the shared names there
-        for n in sorted(fl):
-            if n in finfo.get(lab, {}).get('shared_address', ()):
-                at_address[(fl[n][0], fl[n][1])].append(n)
+        fi = finfo.get(lab, {})
         for name in sorted(fl, key=lambda n: (fl[n][1] or 0, n)):
             sec, addr, size, srcs, csha = fl[name]
             unknown = addr is None      # code the symbol tables and debug information give no address for
             addr = 0 if addr is None else addr
-            row = {'binary': lab, 'role': g['role'], 'abi': abi.get(lab, '-'), 'elf_section': sec,
-                   'address': '0x%x' % addr, 'size': size or '', 'name': name, 'source': '+'.join(sorted(srcs)),
-                   'code_sha': csha}
-            grp = name_rows[name][lab]
-            # a name defined in several compilation units cannot be tied to one function by name: only an
-            # entry that cites an address inside this row's function credits it. Several names at one
-            # address are credited only by an entry that gives the binary and that exact address; it
-            # credits every name there, and a bare mention leaves the row at most named-only
-            fi = finfo.get(lab, {})
-            row['_multi'] = name in fi.get('multi_unit', ())
-            row['_shared'] = name in fi.get('shared_address', ())
-            row['_unknown'] = unknown
-            row['rejected'] = '+'.join(w for w, f in (('multi-unit', row['_multi']), ('shared-address', row['_shared']),
-                                                      ('address-unknown', unknown)) if f)
-            hits, demote = function_hits(docs, name, img, addr, size, funcs, name_rows, token_images, cited,
-                                         multi=row['_multi'], alias=at_address[(sec, addr)] if row['_shared'] else None)
-            put_status(row, function_status(docs, name, hits, demote))
-            rows.append(row)
+            multi, shared = name in fi.get('multi_unit', ()), name in fi.get('shared_address', ())
+            rows.append({'binary': lab, 'role': g['role'], 'abi': abi.get(lab, '-'), 'elf_section': sec,
+                         'address': '0x%x' % addr, 'size': size or '', 'name': name, 'source': '+'.join(sorted(srcs)),
+                         'code_sha': csha, '_multi': multi, '_shared': shared, '_unknown': unknown,
+                         'rejected': '+'.join(w for w, f in (('multi-unit', multi), ('shared-address', shared),
+                                                             ('address-unknown', unknown)) if f)})
+        unr = sum(v for (b, w), v in unresolved.items() if b == lab)
+        brows.append({'binary': lab, 'group': g['group'], 'role': g['role'], 'kind': kinds.get(lab, 'data'),
+                      'abi': abi.get(lab, '-'), 'bytes': meta[lab].get('size', ''), 'sha256': img['sha'][:16],
+                      'copies': ';'.join(img['copies']), 'functions': len(fl),
+                      'address_source': fi.get('address_source', ''), 'access_sites': sites.get(lab, 0),
+                      'unresolved_sites': unr, '_path': img['path'], '_member': img['member'],
+                      '_copies': list(img['copies'])})
+    scope_report, scope_problems = apply_scope(cfg, imgs, rows, touch)
+    if scope_problems:
+        sys.exit('inventory: refusing to write tables, the scope rules are wrong:\n  ' + '\n  '.join(scope_problems))
+    out['functions'] = rows
+    out['binaries'] = brows
+    total_unres = sum(unresolved.values())
+    by_win = collections.Counter()
+    for (b, w), v in unresolved.items():
+        by_win[w] += v
+    info = {'images': len(imgs), 'elf_images': sum(1 for i in imgs if kinds.get(i['label'], 'data') != 'data'),
+            'resolved_sites': sum(e['sites'] for e in mmio.values()), 'unresolved_sites': total_unres,
+            'unresolved_by_window': dict(sorted(by_win.items())), 'scope_report': scope_report,
+            'truncated': truncated}
+    return out, info, imgs, funcs
+
+
+def verify_families(fams, imgs, func_rows):
+    """The byte check of each family block against the function rows, as stored: [(key, row results)] and
+    {key: candidate count}."""
+    stored, counts = [], {}
+    by_key = {}
+    for fam, key in fams:
+        by_key.setdefault(key, fam)
+    for key, fam in sorted(by_key.items()):
+        results = _families.verify([fam], imgs, func_rows, elf_of)
+        counts[key] = len(results)
+        for r in results:
+            stored.append({'key': key, 'binary': r['row']['binary'], 'name': r['row']['name'], 'ok': r['ok'],
+                           'values': [list(kv) for kv in r['values'].items()], 'why': r['why']})
+    return stored, counts
+
+
+def cmd_checklist(a):
+    cfg = json.load(open(a.config, encoding='utf-8'))
+    os.makedirs(a.out, exist_ok=True)
+    problems = []
+    files = doc_files(cfg, REPO)
+    if a.update_root_manifest:
+        _h, text, _n = root_check(cfg, files, True, problems)
+        if problems:
+            sys.exit('inventory: cannot write the root manifest:\n  ' + '\n  '.join(problems))
+        write_text(os.path.join(REPO, root_manifest()), text)
+    fams = scan_families(cfg)
+    parts = key_parts(cfg, fams)
+    key = inventory_io.combine_key(parts)
+    old = read_checklist_meta(a.out)
+    if old and old.get('key') == key and not a.force and all(
+            os.path.isfile(os.path.join(a.out, t + '.jsonl')) for t in TABLES):
+        print('checklist is current (key %s): nothing to do' % key[:12], file=sys.stderr)
+        return
+    _h, _t, nroot = root_check(cfg, files, False, problems)
+    if problems:
+        sys.exit('inventory: refusing to write the checklist from inputs that are not what they should be:\n  ' +
+                 '\n  '.join(problems))
+    tmp = tempfile.mkdtemp(prefix='inventory-')
+    try:
+        for cmd in cfg.get('prepare', []):
+            r = subprocess.run([sys.executable if c == 'python3' else fmt(c, tmp) for c in cmd],
+                               capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
+                               env=dict(os.environ, PYTHONHASHSEED='0'))
+            if r.returncode:
+                sys.exit('inventory: prepare %s failed: %s' % (' '.join(cmd), r.stderr.strip()[-500:]))
+        out, info, imgs, funcs = build_checklist(cfg, a, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    check, counts = verify_families(fams, imgs, out['functions'])
+    texts = {t + '.jsonl': inventory_io.jsonl_text(checklist_row(r) for r in out[t]) for t in TABLES}
+    texts[FAMILY_CHECK] = inventory_io.jsonl_text(check)
+    meta = dict(info, schema=inventory_io.KEY_SCHEMA, key=key, parts=parts, root_files=nroot,
+                families=counts, rows={t: len(out[t]) for t in TABLES},
+                sha256={n: inventory_io.sha256_text(x) for n, x in texts.items()})
+    for n, text in texts.items():
+        write_text(os.path.join(a.out, n), text)
+    write_text(os.path.join(a.out, CHECKLIST_META), inventory_io.json_text(meta))
+    print('checklist written (key %s): %s' % (key[:12], ', '.join('%s %d' % (t, len(out[t])) for t in TABLES)),
+          file=sys.stderr)
+
+
+def cmd_key(a):
+    cfg = json.load(open(a.config, encoding='utf-8'))
+    parts = key_parts(cfg, scan_families(cfg))
+    key = inventory_io.combine_key(parts) if parts['toolchain'] is not None else None
+    old = read_checklist_meta(a.out)
+    stale = inventory_io.stale_parts((old or {}).get('parts', {}), parts) if old else sorted(parts)
+    if a.check:
+        if stale:
+            print('checklist is stale: %s differ from the committed key%s' % (', '.join(stale), ' (none committed)' if not old else ''))
+            return 1
+        print('checklist is current%s' % ('' if key else ' (toolchain not compared: no objdump here)'))
+        return 0
+    print(key or '(no objdump: key needs the toolchain)')
+    for k, v in sorted(parts.items()):
+        print('  %-10s %s' % (k, v if k == 'toolchain' or v is None or len(str(v)) <= 80 else str(v)[:16]))
+    return 0
+
+
+# ---------------------------------------------------------------------- status
+
+def load_checklist(a, problems):
+    meta = read_checklist_meta(a.out)
+    if meta is None:
+        problems.append('%s/%s is missing: run `inventory.py checklist` where root/ is available' %
+                        (os.path.relpath(a.out, REPO), CHECKLIST_META))
+        return None, {}
+    rows, sums = {}, meta.get('sha256', {})
+    for n in [t + '.jsonl' for t in TABLES] + [FAMILY_CHECK]:
+        p = os.path.join(a.out, n)
+        if not os.path.isfile(p):
+            problems.append('%s is missing: rebuild the checklist' % os.path.relpath(p, REPO))
+        elif sums.get(n) != file_sha256(p):
+            problems.append('%s is not the file checklist.json recorded (a merge may have mixed two checklists): '
+                            'rebuild the checklist' % os.path.relpath(p, REPO))
+        else:
+            rows[n[:-len('.jsonl')] if n != FAMILY_CHECK else 'families-check'] = inventory_io.read_jsonl(p)
+    return meta, rows
+
+
+def dangling_docs(cfg):
+    """Documents the config reads that are links into a missing root/: the status step cannot read them."""
+    out = []
+    d = cfg['docs']
+    for k in ('prose', 'headers', 'tables', 'index'):
+        for pat in d.get(k, []):
+            for p in glob.glob(os.path.join(REPO, pat), recursive=True):
+                if os.path.islink(p) and not os.path.exists(p):
+                    out.append(os.path.relpath(p, REPO))
+    return out
+
+
+def hydrate(cl_rows):
+    """The image and function tables the grader reads, rebuilt from the committed rows."""
+    imgs = []
+    for r in cl_rows['binaries']:
+        imgs.append({'label': r['binary'], 'path': r['_path'], 'member': r['_member'], 'copies': r['_copies']})
+    funcs = collections.defaultdict(dict)
+    for r in cl_rows['functions']:
+        r['_out'] = r['scope'] != 'in'
+        funcs[r['binary']][r['name']] = (r['elf_section'], None if r['_unknown'] else int(r['address'], 16),
+                                         r['size'] or None, (), r['code_sha'])
+    return imgs, funcs
+
+
+def grade_tables(cfg, docs, cl_rows, meta, fam_check):
+    """Give every checklist row its status from the documents. Returns the tables with statuses, the family
+    rows and the problems of the family entries."""
+    out = {t: cl_rows[t] for t in TABLES}
+    imgs, funcs = hydrate(cl_rows)
+    spec = []
+    for r in out['spec-registers']:
+        s = dict(r)
+        s['offset'] = num(r['offset'])
+        s['span'] = spec_span(r)
+        spec.append(s)
+    spec_by_win = collections.defaultdict(list)
+    for r in spec:
+        spec_by_win[r['window']].append(r)
+
+    def spec_names(win, off):
+        return [r for r in spec_by_win.get(win, []) if r['offset'] <= off < r['offset'] + r['span']]
+
+    def reg_name_status(r):
+        base = r['name'].split('[')[0]
+        names = {base, base.split('.')[-1], re.sub(r'\W+', '_', base)}
+        return docs.by_name(*sorted(n for n in names if n and IDENT.fullmatch(n)))
+
+    def offset_status(win, off, extra_names=()):
+        vals, absolute = window_forms(cfg, win, off)
+        files = window_files(cfg, win)
+        hits = docs.value_hits(vals, files, context_words(cfg, 'registers') or REG_CONTEXT, absolute=absolute,
+                               exclude=other_namespace(cfg, 'registers'))
+        st = docs.best(hits)
+        for r in spec_names(win, off):
+            st = best_of(st, reg_name_status(r))
+        if extra_names:
+            st = best_of(st, docs.by_name(*extra_names))
+        return st
+
+    for row in out['mmio']:
+        put_status(row, offset_status(row['window'], num(row['offset'])))
+    for row, r in zip(out['spec-registers'], spec):
+        put_status(row, best_of(reg_name_status(r), offset_status(r['window'], r['offset'])))
+
+    tk = cfg.get('tokens', {})
+    for row in out['tokens']:
+        names, w, reg, kind = row['_names'], row['_w'], row['_reg'], row['kind']
+        alt = [p + n for n in names for p in tk.get('name_prefixes', [])]
+        st = docs.by_name(*(names + alt))
+        if st[0] != 'understood':
+            files = tk.get('docs')
+            if reg is not None:
+                keys = {('hex', reg)} | {('id', r['name'].split('[')[0]) for r in spec_names(tk.get('window', ''), reg)}
+                st = best_of(st, docs.best(docs.pair_hits([w], keys, files)))
+            elif kind in tk.get('value_match', []):
+                ctx = tk.get('context', {}).get(kind) or REG_CONTEXT
+                st = best_of(st, docs.best(docs.value_hits([w], files, ctx, exclude=other_namespace(cfg, 'tokens'))))
+        put_status(row, st)
+
+    ic = cfg.get('ioctls', {})
+    for row in out['ioctls']:
+        number = row['number']
+        st = docs.by_name(*row['_names'])
+        files = ic.get('docs')
+        ctx = context_words(cfg, 'ioctls') or IOCTL_CONTEXT
+        if number >= int(ic.get('min_decimal', 100)):
+            st = best_of(st, docs.best(docs.dec_hits([number], files, ctx)))
+        st = best_of(st, docs.best(docs.value_hits([number], files, ctx, absolute=())))
+        put_status(row, st)
+
+    token_images = path_owners(imgs)     # path written in a document -> binaries it names
+    for r in out['ucode']:
+        ptr = r.get('_pointer')
+        if ptr is not None:
+            put_status(r, pointer_status(docs, *ptr))
+            continue
+        st = docs.best([h for n in r.get('_names', []) if n for h in docs.name_hits(n)
+                        if not header_names_binary(h.ent, n, token_images, r['program'])])
+        rec = r.get('_record')
+        if rec is not None and st[0] != 'understood':
+            st = best_of(st, record_status(docs, rec, cfg))
+        put_status(r, st)
+
+    name_rows = code_groups(funcs, out['ucode'])
+    cited = {}
+    by_label = {i['label']: i for i in imgs}
+    at_address = collections.defaultdict(list)     # (binary, section, address) -> the shared names there
+    for r in out['functions']:
+        if r['_shared']:
+            at_address[(r['binary'], r['elf_section'], int(r['address'], 16))].append(r['name'])
+    for r in out['functions']:
+        img = by_label[r['binary']]
+        sec, addr, size = r['elf_section'], int(r['address'], 16), r['size'] or None
+        hits, demote = function_hits(docs, r['name'], img, addr, size, funcs, name_rows, token_images, cited,
+                                     multi=r['_multi'],
+                                     alias=at_address[(r['binary'], sec, addr)] if r['_shared'] else None)
+        put_status(r, function_status(docs, r['name'], hits, demote))
+    for row in out['binaries']:
+        img = by_label[row['binary']]
+        lab = img['label']
         base = os.path.basename(img['path'])
         mine = set()
         for l in [lab] + img['copies']:
@@ -4206,41 +4413,248 @@ def build(cfg, a, tmp):
             path = PATH_PREFIX.sub('', path.strip('.,;:'))
             path = path[5:] if path.startswith('root/') else path
             return path in mine and token_images.get(path) == {lab}
-        st = docs.by_file([img['member'] or base] + ([base] if img['member'] else []), accept)
-        unr = sum(v for (b, w), v in unresolved.items() if b == lab)
-        row = {'binary': lab, 'group': g['group'], 'role': g['role'], 'kind': kinds.get(lab, 'data'),
-               'abi': abi.get(lab, '-'), 'bytes': meta[lab].get('size', ''), 'sha256': img['sha'][:16],
-               'copies': ';'.join(img['copies']), 'functions': len(fl),
-               'address_source': finfo.get(lab, {}).get('address_source', ''), 'access_sites': sites.get(lab, 0),
-               'unresolved_sites': unr}
-        put_status(row, st)
-        brows.append(row)
-    fam_results, fam_problems = credit_families(docs.families, imgs, rows)
-    if fam_problems:
-        sys.exit('inventory: refusing to write tables, a family entry is wrong:\n  ' + '\n  '.join(fam_problems))
-    scope_report, scope_problems = apply_scope(cfg, imgs, rows, touch)
-    if scope_problems:
-        sys.exit('inventory: refusing to write tables, the scope rules are wrong:\n  ' + '\n  '.join(scope_problems))
-    out['functions'] = rows
-    out['binaries'] = brows
+        put_status(row, docs.by_file([img['member'] or base] + ([base] if img['member'] else []), accept))
 
+    fam_results, fam_problems = credit_families(docs.families, out['functions'], fam_check, meta['families'])
+    return out, fam_results, fam_problems
+
+
+def credit_families(families, rows, fam_check, counts):
+    """Credit each function row that a family entry covers and whose bytes matched the family's pattern when
+    the checklist was built: the row is understood by that entry. Returns (results, problems)."""
+    by_row = {(r['binary'], r['name']): r for r in rows}
+    stored = collections.defaultdict(list)
+    for s in fam_check:
+        stored[s['key']].append(s)
+    results, problems = [], []
+    for fam in families:
+        key = family_key(fam)
+        if key not in counts:
+            problems.append('%s: the family block is new or changed since the checklist was built: rebuild it '
+                            '(its byte check reads the binaries)' % fam.where)
+            continue
+        mine = [{'family': fam, 'row': by_row[(s['binary'], s['name'])], 'ok': s['ok'], 'values': dict(s['values']),
+                 'why': s['why']} for s in stored.get(key, []) if (s['binary'], s['name']) in by_row]
+        if not mine:
+            problems.append('%s: the family matches no function of that size in its binaries' % fam.where)
+        elif not any(r['ok'] for r in mine):
+            problems.append('%s: none of its %d candidate functions has the pattern\'s bytes (%s: %s)'
+                            % (fam.where, len(mine), mine[0]['row']['name'], mine[0]['why']))
+        results += mine
+    for r in results:
+        row = r['row']
+        if r['ok'] and RANK[row['status']] < RANK['understood'] and row['status'] != 'no-software-dependency':
+            put_status(row, ('understood', r['family'].ref, r['family'].section, 'family ' + r['family'].ref))
+    return results, problems
+
+
+def own_roles(docs):
+    """{function name: [masked role text]} of this workspace's entries, for the siblings to compare against."""
+    roles = collections.defaultdict(set)
+    for e in docs.entries:
+        if e.text.lstrip().startswith('|'):
+            continue
+        sig = role_signature(e.text)
+        if sig:
+            for k in e.subj:
+                if k[0] == 'id':
+                    roles[k[1]].add(sig)
+    return {k: sorted(v) for k, v in sorted(roles.items())}
+
+
+def roles_file(cfg, docs):
+    return inventory_io.roles_text(cfg.get('family'), own_roles(docs))
+
+
+def load_sibling_roles(cfg, given, problems, new_pins, skip=False, update=False):
+    """(roles, used, skipped) as load_siblings gave them, from each sibling's committed roles.json at its
+    pinned commit, so no sibling page is read or parsed."""
+    spec = dict(cfg.get('siblings', {}))
+    spec.update(env_siblings())
+    spec.update(given)
+    roles, used, skipped = collections.defaultdict(list), {}, []
+    pins_rel = sibling_pins()
+    pins_path = os.path.join(REPO, pins_rel)
+    pins = json.load(open(pins_path, encoding='utf-8')) if os.path.isfile(pins_path) else {}
+    new_pins.update(pins)
+    for name in sorted(spec):
+        if skip:
+            skipped.append((name, 'skipped by --skip-siblings'))
+            continue
+        cands = [spec[name], os.path.join('.cache', 'siblings', name)]
+        found = next((c for c in cands if os.path.exists(os.path.join(REPO, c, '.git'))), None)
+        if found is None:
+            problems.append('sibling %s: no git checkout at %s (clone it into .cache/siblings/%s, or pass --sibling '
+                            '%s=PATH; --skip-siblings runs without the cross-workspace check)' %
+                            (name, ' or '.join(cands), name, name))
+            continue
+        src = os.path.normpath(os.path.join(REPO, found))
+        if update:
+            head = git(src, 'rev-parse', 'HEAD')
+            if head.returncode:
+                problems.append('sibling %s at %s: cannot read HEAD: %s' % (name, found, head.stderr.strip()))
+                continue
+            new_pins[name] = head.stdout.strip()
+        commit = new_pins.get(name)
+        if not commit:
+            problems.append('sibling %s: no commit recorded in %s (run with --update-pins)' % (name, pins_rel))
+            continue
+        if git(src, 'cat-file', '-e', commit + '^{commit}').returncode:
+            problems.append('sibling %s at %s: commit %s is not in the checkout (a shallow clone? fetch it, or '
+                            'move the pin)' % (name, found, commit[:12]))
+            continue
+        shown = git(src, 'show', '%s:%s/%s' % (commit, Layout(REPO).inventory_dir, ROLES_FILE))
+        if shown.returncode:
+            problems.append('sibling %s at %s: commit %s has no %s/%s (move the pin to a commit that ran the '
+                            'status step)' % (name, found, commit[:12], Layout(REPO).inventory_dir, ROLES_FILE))
+            continue
+        try:
+            sib = json.loads(shown.stdout)
+            sib_roles, sib_family = sib['roles'], sib.get('family')
+            if not all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in sib_roles.values()):
+                raise TypeError('roles')
+        except (ValueError, KeyError, TypeError, AttributeError):
+            problems.append('sibling %s at %s: %s/%s at commit %s is not a roles file ({"family", "roles": '
+                            '{function: [role text]}}): regenerate it with `inventory.py roles`' %
+                            (name, found, Layout(REPO).inventory_dir, ROLES_FILE, commit[:12]))
+            continue
+        if sib_family == cfg.get('family'):
+            problems.append('sibling %s at %s is of this workspace\'s own family (%s): the role check would '
+                            'compare the workspace with itself' % (name, found, cfg.get('family')))
+            continue
+        for k, v in sib_roles.items():
+            roles[k] += v
+        used[name] = commit
+    if not spec:
+        skipped.append(('(none)', 'no sibling workspace configured'))
+    return roles, used, skipped
+
+
+ROLES_FILE = 'roles.json'
+
+
+def cmd_status(a):
+    cfg = json.load(open(a.config, encoding='utf-8'))
+    problems = []
+    meta, cl_rows = load_checklist(a, problems)
+    if meta is not None:
+        fams = scan_families(cfg)
+        cur = key_parts(cfg, fams, toolchain=False)
+        stale = inventory_io.stale_parts(meta['parts'], cur)
+        if stale:
+            problems.append('the committed checklist is stale: %s changed since it was built (rebuild it with '
+                            '`inventory.py checklist` where root/ is available; `inventory.py key` says why)' %
+                            ', '.join(stale))
+    files = doc_files(cfg, REPO)
+    problems += conflict_problems(REPO, files, 'this workspace')
+    problems += ['%s links into root/, which is not here: the status step cannot read it' % p for p in dangling_docs(cfg)]
+    pins = {}
+    siblings = load_sibling_roles(cfg, a.sibling, problems, pins, a.skip_siblings, a.update_pins)
+    if problems:
+        sys.exit('inventory: refusing to write status from inputs that are not what they should be:\n  ' +
+                 '\n  '.join(problems))
+    writes = {}
+    if a.update_pins:
+        writes[sibling_pins()] = json.dumps(pins, indent=2, sort_keys=True) + '\n'
+    docs = DocIndex(cfg, siblings)
+    if docs.family_problems:
+        sys.exit('inventory: refusing to write status, a family entry is wrong:\n  ' + '\n  '.join(docs.family_problems))
+    sibrep = docs.sibling_report
+    mpath = os.path.join(REPO, root_manifest())
+    inputs = [{'table': 'input root manifest', 'rows': meta['root_files'], 'input': file_sha256(mpath)}]
+    inputs += [{'table': 'input sibling ' + n, 'input': c} for n, c in sorted(sibrep['commits'].items())]
+    inputs += [{'table': 'input sibling ' + n, 'input': 'skipped'} for n, why in sibrep['skipped'] if n != '(none)']
+    for name, why in sibrep['skipped']:
+        print('WARNING: cross-workspace role check skipped for %s: %s' % (name, why), file=sys.stderr)
+    out, fam_results, fam_problems = grade_tables(cfg, docs, cl_rows, meta, cl_rows['families-check'])
+    if fam_problems:
+        sys.exit('inventory: refusing to write status, a family entry is wrong:\n  ' + '\n  '.join(fam_problems))
+    srows, bin_rows = summarise(a, out, meta)
+    for r in srows:
+        print('%-28s %7s  out-of-scope %5s  done %6s (%5s%%)  partial %6s  to do %6s' %
+              (r['table'], r['rows'], r['out_of_scope'], r['done'], r['pct_done'], r['partial'], r['to_do']),
+              file=sys.stderr)
+    for t in meta['truncated']:
+        print('WARNING: table read in part, %s' % t, file=sys.stderr)
     for t in TABLES:
-        write_tsv(os.path.join(a.out, t + '.tsv'), t, out[t])
-    fam_path = os.path.join(a.out, 'families.tsv')
-    if docs.families:
-        write_tsv(fam_path, 'families', family_rows(fam_results))
-    elif os.path.exists(fam_path):
-        os.remove(fam_path)
-    # ---------------------------------------------------------------- summary
-    total_unres = sum(unresolved.values())
-    resolved_sites = sum(e['sites'] for e in mmio.values())
+        writes[os.path.join(os.path.relpath(a.out, REPO), STATUS_DIR, t + '.jsonl')] = inventory_io.jsonl_text(
+            {'row': i, 'state': inventory_io.STATE[r['status']], 'grade': r['status'], 'doc': r['doc'],
+             'section': r['section']} for i, r in enumerate(out[t]) if r['status'] != 'undocumented')
+    fam_path = os.path.join(os.path.relpath(a.out, REPO), 'families.jsonl')
+    writes[fam_path] = inventory_io.jsonl_text(family_rows(fam_results)) if docs.families else None
+    summary = {'schema': 1, 'checklist_key': meta['key'], 'inputs': inputs_json(inputs),
+               'tables': [row_json(r) for r in srows], 'functions_in': [row_json(r) for r in bin_rows]}
+    writes[os.path.join(os.path.relpath(a.out, REPO), 'summary.json')] = inventory_io.json_text(summary)
+    writes[os.path.join(os.path.relpath(a.out, REPO), ROLES_FILE)] = roles_file(cfg, docs)
+    if not a.no_coverage:
+        lay = Layout(REPO)
+        cpath = os.path.join(REPO, lay.coverage_file)
+        if os.path.exists(cpath):
+            writes[lay.coverage_file] = coverage_text(open(cpath, encoding='utf-8').read(), srows, meta, sibrep,
+                                                      inputs, (len(docs.families), fam_results))
+        rpath = os.path.join(REPO, 'README.md')
+        if os.path.exists(rpath):
+            writes['README.md'] = inventory_io.replace_block(
+                open(rpath, encoding='utf-8').read(),
+                inventory_io.readme_block([r for r in srows if r['table'] in TABLES], meta, sibrep),
+                inventory_io.README_BEGIN, inventory_io.README_END)
+    return apply_writes(a, writes)
+
+
+def apply_writes(a, writes):
+    """Write the outputs, or with --check compare them with the committed ones and report each that differs."""
+    bad = []
+    for rel, text in sorted(writes.items()):
+        path = os.path.join(REPO, rel)
+        if text is None:
+            if os.path.exists(path):
+                bad.append(rel + ' (should not exist)')
+                if not a.check:
+                    os.remove(path)
+            continue
+        have = open(path, encoding='utf-8').read() if os.path.exists(path) else None
+        if have != text:
+            bad.append(rel)
+            if not a.check:
+                write_text(path, text)
+    if a.check:
+        if bad:
+            print('generated status differs from the committed files: %s\nrun `retools/tools/inventory.py status` '
+                  'and commit the result' % ', '.join(bad))
+            return 1
+        print('status is current')
+    return 0
+
+
+def inputs_json(inputs):
+    d = {'siblings': {}}
+    for r in inputs:
+        if r['table'] == 'input root manifest':
+            d['root_manifest'] = {'sha256': r['input'], 'files': r['rows']}
+        else:
+            d['siblings'][r['table'][len('input sibling '):]] = r['input']
+    return d
+
+
+def row_json(r):
+    """A summary row as JSON: the three states first, then the finer grades behind them."""
+    keep = ('table', 'rows', 'out_of_scope', 'to_do', 'partial', 'done', 'pct_done', 'pct_partial_or_done',
+            'pct_mentioned', 'understood_with_open', 'understood_distinct', 'templated', 'reused', 'unresolved_sites',
+            'truncated', 'computes', 'multi_unit', 'shared_address', 'address_unknown', 'audited_real_pct',
+            'audited_sample', 'audited_date')
+    d = {k: r[k] for k in keep if k in r and r[k] != ''}
+    d['grades'] = {g: r[g.replace('-', '_')] for g in inventory_io.GRADES}
+    return d
+
+
+def summarise(a, out, meta):
     audits = read_audits(os.path.join(a.out, 'audits.tsv'))
     srows = []
     for t in TABLES:
-        srows.append(summary_row(t, out[t], total_unres if t == 'mmio' else '',
+        srows.append(summary_row(t, out[t], meta['unresolved_sites'] if t == 'mmio' else '',
                                  sum(1 for r in out[t] if r.get('_out'))))
         if t == 'ucode':
-            srows[-1]['truncated'] = '; '.join(truncated)
+            srows[-1]['truncated'] = '; '.join(meta['truncated'])
             srows[-1]['computes'] = sum(1 for r in out[t] if r['status'] == 'understood' and r.get('_computes'))
         if t == 'functions':
             best = {}
@@ -4256,29 +4670,77 @@ def build(cfg, a, tmp):
         au = audits.get(r['table'])
         if au:
             r['audited_real_pct'], r['audited_sample'], r['audited_date'] = au['pct'], au['n'], au['date']
-    for t in truncated:
-        print('WARNING: table read in part, %s' % t, file=sys.stderr)
-    # one row per binary that has functions, after the tables
     by_bin = collections.OrderedDict()
     for r in out['functions']:
         by_bin.setdefault(r['binary'], []).append(r)
     bin_rows = [summary_row('functions in ' + b, rs, '', sum(1 for r in rs if r.get('_out')))
                 for b, rs in by_bin.items()]
-    write_tsv(os.path.join(a.out, 'summary.tsv'), 'summary', srows + inputs + bin_rows)
-    for r in srows:
-        print('%-28s %7s  out-of-scope %5s  understood %6s (%5s%%, %s with open, %s distinct, %s templated)  '
-              'located-or-better %5s%%  mentioned %5s%%  nsd %5s' %
-              (r['table'], r['rows'], r['out_of_scope'], r['understood'], r['pct_understood'], r['understood_with_open'],
-               r['understood_distinct'], r['templated'], r['pct_located_or_better'], r['pct_mentioned'], r['no_software_dependency']),
-              file=sys.stderr)
-    by_win = collections.Counter()
-    for (b, w), v in unresolved.items():
-        by_win[w] += v
-    print('register access sites: %d resolved, %d unresolved (%s)' %
-          (resolved_sites, total_unres, ', '.join('%s %d' % kv for kv in sorted(by_win.items()))), file=sys.stderr)
-    if not a.no_coverage:
-        update_coverage(cfg, srows, imgs, kinds, resolved_sites, total_unres, by_win, sibrep, inputs, scope_report,
-                        (len(docs.families), fam_results))
+    return srows, bin_rows
+
+
+def cmd_roles(a):
+    cfg = json.load(open(a.config, encoding='utf-8'))
+    docs = DocIndex(cfg, None)
+    rel = os.path.join(os.path.relpath(a.out, REPO), ROLES_FILE)
+    return apply_writes(a, {rel: roles_file(cfg, docs)})
+
+
+def cmd_export_tsv(a):
+    """The legacy per-table TSVs from the committed checklist and status, for tools not yet moved to JSON."""
+    meta = read_checklist_meta(a.out)
+    if meta is None:
+        sys.exit('inventory: no checklist in %s' % a.out)
+    os.makedirs(a.to, exist_ok=True)
+    for t in TABLES:
+        rows = inventory_io.load_table(a.out, t)
+        write_text(os.path.join(a.to, t + '.tsv'), '\t'.join(COLUMNS[t]) + '\n' + ''.join(
+            '\t'.join(inventory_io.tsv_cell(r.get(c, '')) for c in COLUMNS[t]) + '\n' for r in rows))
+    print('wrote %s' % a.to, file=sys.stderr)
+    return 0
+
+
+def main():
+    lay = Layout(REPO)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--repo', metavar='DIR',
+                        help='the workspace to read and write (default: $RETOOLS_WORKSPACE, else the git '
+                             'work tree around the current directory, else the current directory)')
+    common.add_argument('--config', default=os.path.join(REPO, lay.inventory_config),
+                        help='default: tools/config/inventory-config.json')
+    common.add_argument('--out', default=os.path.join(REPO, lay.inventory_dir), help='default: generated/inventory')
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    c = sub.add_parser('checklist', parents=[common], help='read the binaries and write the checklist rows '
+                       '(skipped when the key matches; needs root/ and the toolchain)')
+    c.add_argument('--force', action='store_true', help='rebuild even when the key matches')
+    c.add_argument('--update-root-manifest', action='store_true',
+                   help='rewrite %s from the files under root/ first' % root_manifest())
+    c.add_argument('--jobs', type=int, default=min(16, os.cpu_count() or 1))
+    s = sub.add_parser('status', parents=[common], help='match the pages against the checklist and write the '
+                       'status (needs neither root/ nor the toolchain)')
+    s.add_argument('--check', action='store_true', help='write nothing; exit 1 if a committed output differs')
+    s.add_argument('--no-coverage', action='store_true', help='leave COVERAGE.md and README.md alone')
+    s.add_argument('--sibling', action='append', default=[], metavar='NAME=PATH',
+                   help='read the sibling workspace NAME from the checkout at PATH (default: the config\'s path, '
+                        'then .cache/siblings/NAME)')
+    s.add_argument('--skip-siblings', action='store_true',
+                   help='run without the cross-workspace role check; the outputs say it was skipped')
+    s.add_argument('--update-pins', action='store_true',
+                   help='record the HEAD of each sibling checkout in %s' % sibling_pins())
+    k = sub.add_parser('key', parents=[common], help='print the checklist key; --check compares it with the '
+                       'committed one (exit 1 when a rebuild is due)')
+    k.add_argument('--check', action='store_true')
+    sub.add_parser('roles', parents=[common], help='write only roles.json (what siblings read)').add_argument(
+        '--check', action='store_true')
+    e = sub.add_parser('export-tsv', parents=[common], help='write the legacy TSV tables from the committed rows')
+    e.add_argument('--to', required=True, metavar='DIR')
+    a = ap.parse_args()
+    if getattr(a, 'sibling', None) is not None:
+        a.sibling = dict(x.split('=', 1) for x in a.sibling)
+    os.chdir(REPO)
+    code = {'checklist': cmd_checklist, 'status': cmd_status, 'key': cmd_key, 'roles': cmd_roles,
+            'export-tsv': cmd_export_tsv}[a.cmd](a)
+    sys.exit(code or 0)
 
 
 REG_CONTEXT = ('register', 'offset', 'pio', 'window', 'fifo', 'port', 'status', 'flag', 'store', 'load',
@@ -4437,26 +4899,6 @@ def header_keeps(ent, name, img, addr, grp, owners, funcs, name_rows):
     if addr in addrs and img['label'] in cands:
         return True
     return grp in cited
-
-
-def credit_families(families, imgs, rows):
-    """Credit each function row that a family entry covers and whose bytes match the family's pattern: the
-    row is understood by that entry, a row that does not match keeps the status the documents gave it.
-    Returns (results of _families.verify, problems)."""
-    results = _families.verify(families, imgs, rows, elf_of)
-    problems = []
-    for fam in families:
-        mine = [r for r in results if r['family'] is fam]
-        if not mine:
-            problems.append('%s: the family matches no function of that size in its binaries' % fam.where)
-        elif not any(r['ok'] for r in mine):
-            problems.append('%s: none of its %d candidate functions has the pattern\'s bytes (%s: %s)'
-                            % (fam.where, len(mine), mine[0]['row']['name'], mine[0]['why']))
-    for r in results:
-        row = r['row']
-        if r['ok'] and RANK[row['status']] < RANK['understood'] and row['status'] != 'no-software-dependency':
-            put_status(row, ('understood', r['family'].ref, r['family'].section, 'family ' + r['family'].ref))
-    return results, problems
 
 
 def family_rows(results):
@@ -4619,49 +5061,48 @@ def summary_row(name, rows, unresolved, out_of_scope=0):
             'pct_understood': pct(c['understood']),
             'pct_located_or_better': pct(c['understood'] + c['located'] + nsd),
             'pct_mentioned': pct(n - c['undocumented']),
-            'pct_done': pct(c['understood'] + nsd), 'unresolved_sites': unresolved}
+            'pct_done': pct(c['understood'] + nsd), 'pct_partial_or_done': pct(c['understood'] + c['located'] + nsd),
+            'to_do': c['undocumented'] + c['named-only'], 'partial': c['located'], 'done': c['understood'] + nsd,
+            'unresolved_sites': unresolved}
 
 
-def update_coverage(cfg, srows, imgs, kind, resolved, unres, by_win, sib, inputs, scope_report=(), families=(0, ())):
+def coverage_text(text, srows, meta, sib, inputs, families=(0, ())):
+    """The coverage page with its generated block replaced: the three states per table, the scope rules, the
+    audits and the checks that ran."""
     lay = Layout(REPO)
-    path = os.path.join(REPO, lay.coverage_file)
-    if not os.path.exists(path):
-        return
     inv_dir = lay.inventory_dir
     inv_link = os.path.relpath(inv_dir, os.path.dirname(lay.coverage_file))
-    text = open(path, encoding='utf-8').read()
-    elf = sum(1 for i in imgs if kind.get(i['label'], 'data') != 'data')
     lines = [MARK_BEGIN, '## Measured coverage', '',
-             'Generated by `retools/tools/inventory.py` from %d distinct files in scope, %d of them ELF images. '
-             'The rows are in [%s/](%s/README.md), which defines every column and status. '
-             'The headline is the share **understood**: an entry that states a role and hardware effect, '
-             'labelled established or inferred, with a derivation specific to its subject. A mention alone '
-             '(named only) is not understanding, and an entry credits only its subject. A row is done when it '
-             'is understood or labelled as having no software dependency. "Distinct" counts the differently '
-             'worded entries behind the understood rows, so templated bulk shows.'
-             % (len(imgs), elf, inv_dir, inv_link), '',
-             '| Table | Rows | Out of scope | % understood | % located or better | % mentioned | Understood | '
-             'With open | Distinct | Located | No software dependency | Named only | Undocumented |',
-             '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+             'Generated by `retools/tools/inventory.py status` from the checklist of %d distinct files in scope, %d '
+             'of them ELF images (checklist key `%s`). The rows are in [%s/](%s/README.md), which defines every '
+             'column and state. A row is **Done** when an entry states a role and hardware effect, labelled '
+             'established or inferred, with a derivation specific to its subject, or says no shipped software '
+             'depends on it; **Partial** when an entry locates it but does not say what it does; **To do** when it '
+             'is only named, or not mentioned. A mention alone is not understanding, and an entry credits only its '
+             'subject. "Distinct" counts the differently worded entries behind the understood rows, so templated '
+             'bulk shows.' % (meta['images'], meta['elf_images'], meta['key'][:12], inv_dir, inv_link), '',
+             '| Table | Rows | Out of scope | % Done | % Partial or done | Done | Partial | To do | Understood | '
+             'No software dependency | With open | Distinct | Named only | Undocumented |',
+             '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for r in srows:
         link = r['table'] if r['table'] in TABLES else None
-        label = '[%s](%s/%s.tsv)' % (link, inv_link, link) if link else r['table']
-        lines.append('| %s | %d | %d | %s | %s | %s | %d | %d | %d | %d | %d | %d | %d |' % (
-            label, r['rows'], r['out_of_scope'], r['pct_understood'], r['pct_located_or_better'], r['pct_mentioned'],
-            r['understood'], r['understood_with_open'], r['understood_distinct'], r['located'], r['no_software_dependency'],
-            r['named_only'], r['undocumented']))
-    if scope_report:
-        total = sum(x['rows'] for x in scope_report)
+        label = '[%s](%s/%s.jsonl)' % (link, inv_link, link) if link else r['table']
+        lines.append('| %s | %d | %d | %s | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |' % (
+            label, r['rows'], r['out_of_scope'], r['pct_done'], r['pct_partial_or_done'], r['done'], r['partial'],
+            r['to_do'], r['understood'], r['no_software_dependency'], r['understood_with_open'],
+            r['understood_distinct'], r['named_only'], r['undocumented']))
+    if meta['scope_report']:
+        total = sum(x['rows'] for x in meta['scope_report'])
         every = next((r['rows'] + r['out_of_scope'] for r in srows if r['table'] == 'functions'), 0)
         lines += ['', '### Scope', '',
                   '%d of the %d function rows (%.1f%%) are out of scope: the rules of the config\'s `scope` list '
-                  'name them, one reason each, and `functions.tsv` marks them `out:<rule>` in `scope`. The rows, '
+                  'name them, one reason each, and `functions.jsonl` marks them `out:<rule>` in `scope`. The rows, '
                   'percentages and counts of every other column leave them out; the `Out of scope` column and '
                   'the table below keep the excluded rows in view. A function that reaches a register window, a '
                   'token or an ioctl cannot be excluded: the run fails.' %
                   (total, every, 100.0 * total / every if every else 0.0), '',
                   '| Rule | Binaries | Rows | Reason |', '|---:|---|---:|---|']
-        for x in scope_report:
+        for x in meta['scope_report']:
             lines.append('| %d | %s | %d | %s |' % (x['rule'], x['binaries'].replace('|', '\\|'), x['rows'],
                                                   x['reason'].replace('|', '\\|')))
     audited = [r for r in srows if r.get('audited_date')]
@@ -4676,7 +5117,7 @@ def update_coverage(cfg, srows, imgs, kind, resolved, unres, by_win, sib, inputs
             lines.append('| %s | %s%% | %s | %s |' % (r['table'], r['audited_real_pct'], r['audited_sample'],
                                                     r['audited_date']))
     checks = ['Cross-workspace role check: ' + (
-        'compared %d entries with the entries of %s for the same function and capped %d at located (the role '
+        'compared %d entries with the entries of %s for the same function and capped %d at Partial (the role '
         'text is the sibling\'s, at least %d%% alike, and states no offset, immediate value or callee address '
         'of its own build).' % (sib['compared'], ' and '.join(sib['siblings']), sib['reused'], round(100 * SIMILAR))
         if sib['siblings'] else 'skipped.')]
@@ -4684,15 +5125,15 @@ def update_coverage(cfg, srows, imgs, kind, resolved, unres, by_win, sib, inputs
         ok = sum(1 for r in families[1] if r['ok'])
         checks.append('Family entries: %d. %d candidate function rows match their entry\'s byte pattern and are '
                       'understood by it; %d do not and keep the status the documents give them '
-                      '([families.tsv](%s/families.tsv)).' % (families[0], ok, len(families[1]) - ok, inv_link))
+                      '([families.jsonl](%s/families.jsonl)).' % (families[0], ok, len(families[1]) - ok, inv_link))
     for name, why in sib['skipped']:
         checks.append('Skipped: sibling %s (%s). Rows are graded without it.' % (name, why))
-    checks.append('Inputs (also in [summary.tsv](%s/summary.tsv)): ' % inv_link + '; '.join(
+    checks.append('Inputs (also in [summary.json](%s/summary.json)): ' % inv_link + '; '.join(
         '%s %s' % (r['table'][6:], (r['input'][:16] + (', %d files' % r['rows'] if r.get('rows') else ''))
                    if r['table'] == 'input root manifest' else r['input'][:12]) for r in inputs) + '.')
     fr = next((r for r in srows if r['table'] == 'functions'), None)
     if fr is not None and fr.get('multi_unit') != '':
-        checks.append('Function rows rejected as ambiguous, at most named-only: %s whose name is defined in several '
+        checks.append('Function rows rejected as ambiguous, at most To do: %s whose name is defined in several '
                       'compilation units, %s whose address another name shares (a row can be in both).'
                       % (fr['multi_unit'], fr['shared_address']))
         if fr['address_unknown']:
@@ -4700,10 +5141,11 @@ def update_coverage(cfg, srows, imgs, kind, resolved, unres, by_win, sib, inputs
                           'code but neither the symbol tables nor the debug information give where, so they are '
                           'left out of every count above and are not open work.' % fr['address_unknown'])
     lines += ['', '\n\n'.join(checks)]
-    notes = [r for r in srows if r.get('truncated')]
-    for r in notes:
+    for r in [r for r in srows if r.get('truncated')]:
         lines += ['', 'Read in part: %s (%s).' % (r['table'], r['truncated'])]
+    unres, resolved = meta['unresolved_sites'], meta['resolved_sites']
     tot = resolved + unres
+    by_win = meta['unresolved_by_window']
     lines += ['',
               'Register access sites: %d found, %d resolved to an offset and %d (%s%%) unresolved, where the base '
               'is a known register window but the offset could not be traced.%s' % (
@@ -4714,12 +5156,9 @@ def update_coverage(cfg, srows, imgs, kind, resolved, unres, by_win, sib, inputs
     block = '\n'.join(lines)
     span = generated_span(text)
     if span:
-        text = text[:span[0]] + block + text[span[1]:]
-    else:
-        i = text.find('\n## ')
-        text = (text[:i] + '\n\n' + block + '\n' + text[i:]) if i >= 0 else text + '\n' + block + '\n'
-    with open(path, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(text)
+        return text[:span[0]] + block + text[span[1]:]
+    i = text.find('\n## ')
+    return (text[:i] + '\n\n' + block + '\n' + text[i:]) if i >= 0 else text + '\n' + block + '\n'
 
 
 if __name__ == '__main__':
