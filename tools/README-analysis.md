@@ -240,7 +240,7 @@ Every tool that names a workspace path asks `tools/_layout.py`.
 |---|---|
 | inventory config, root manifest, sibling pins, scope list | `tools/config/inventory-config.json`, `inventory-root.sha256`, `inventory-siblings.json`, `scope.json` |
 | binaries manifest (`map_binaries.py`) | `tools/config/binaries_manifest.json` |
-| inventory tables, `functions.tsv`, `audits.tsv` | `generated/inventory/` |
+| the checklist and status rows (`functions.jsonl`, `status/`), `summary.json`, `audits.tsv` | `generated/inventory/` |
 | coverage page | `COVERAGE.md` |
 | lists of what the repository holds (`irix-files.md`, binaries, firmware versions) | `references/` |
 | version and personality diffs, userland symbol tables | `generated/version-diffs/`, `generated/personality-diffs/`, `generated/userland-symbols/` |
@@ -363,9 +363,9 @@ The entry is a fenced block with the info string `family`, in a page the invento
   `review_required`, the role needs the `Reviewed: DATE` line.
 
 A candidate whose bytes match is understood, by the block's page and heading, and counts as one distinct
-entry. One that does not match keeps the status the documents give it, and `families.tsv` says which byte
+entry. One that does not match keeps the status the documents give it, and `families.jsonl` says which byte
 differs. A block with no candidate, none that matches, or a malformed one, stops the run.
-`generated/inventory/families.tsv` (binary, name, address, size, result, detail, doc, section) is written only
+`generated/inventory/families.jsonl` (binary, name, address, size, result, detail, doc, section) is written only
 when a page has a family block, and the coverage block says how many candidates matched.
 `grade_readings.py --check-doc` reports a malformed block of the page it lints. The cap on hand-written per-row prose is unchanged.
 

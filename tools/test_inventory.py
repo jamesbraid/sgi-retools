@@ -970,14 +970,9 @@ class RequestLabels(unittest.TestCase):
     """A vendor driver-request name in a function row is written as its label."""
 
     def test_functions_row_gets_the_label(self):
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d)
-        path = os.path.join(d, 'functions.tsv')
-        inv.write_tsv(path, 'functions', [{'binary': '6.5.30/unix.IP30', 'name': 'ODSY_SET_GC', 'address': '0x30'}])
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
-        self.assertIn('the set graphics-context Odyssey driver request', text)
-        self.assertNotIn('ODSY_SET_GC', text)
+        row = inv.checklist_row({'binary': '6.5.30/unix.IP30', 'name': 'ODSY_SET_GC', 'address': '0x30'})
+        self.assertIn('the set graphics-context Odyssey driver request', row['name'])
+        self.assertNotIn('ODSY_SET_GC', str(row))
 
 
 class DeviceModules(unittest.TestCase):
@@ -1271,7 +1266,9 @@ role: %s
                         bytes.fromhex('8c191050 03200008 00000001'))
         real, inv.elf_of = inv.elf_of, lambda data: FakeElf(text)
         try:
-            return inv.credit_families(docs.families, self.IMGS, rows)
+            # the byte check runs where the binaries are, the credit where the pages are
+            stored, counts = inv.verify_families([(f, inv.family_key(f)) for f in docs.families], self.IMGS, rows)
+            return inv.credit_families(docs.families, rows, stored, counts)
         finally:
             inv.elf_of = real
 
@@ -1464,7 +1461,7 @@ class LinuxL1Elf(unittest.TestCase):
         real = inv.run_objdump
         inv.run_objdump = lambda path: self.fail('the MIPS replay read an ARM image')
         try:
-            res = inv.analyse_unit((cfg, imgs, self.repo))
+            res = inv.analyse_unit((cfg, imgs, self.repo, self.repo))
         finally:
             inv.run_objdump = real
         label = imgs[0]['label']

@@ -1,0 +1,93 @@
+# Copy to .forgejo/workflows/re-inventory.yml in an RE repository (next to re-check.yml).
+#
+# status   every push and pull request, any runner, python3 only: the committed status must be what the pages
+#          and the committed checklist give, and the checklist must not be stale.
+# plan     says whether this change moves the checklist key.
+# checklist runs only when the key moved, on a runner that mounts the repository's binaries read-only:
+#          rebuilds the checklist from scratch and fails if it differs from the committed files.
+#
+# RETOOLS_READ_TOKEN must read retools and every sibling repository named in tools/config/inventory-siblings.json.
+# Replace REPO below with the repository's name (the directory under /re-roots).
+name: re-inventory
+on:
+  push:
+  pull_request:
+
+env:
+  REPO: crime
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:22-bookworm-slim
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3
+      - name: Check out the repository
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          submodules: false
+      - name: Fetch retools and the siblings at their pins
+        env:
+          TOKEN: ${{ secrets.RETOOLS_READ_TOKEN }}
+        run: |
+          auth="http.${{ github.server_url }}/.extraheader=Authorization: token $TOKEN"
+          git -c "$auth" submodule update --init --depth 1 retools
+          for pair in $(python3 -c "import json; print(' '.join('%s=%s' % kv for kv in json.load(open('tools/config/inventory-siblings.json')).items()))"); do
+            name=${pair%%=*}; sha=${pair#*=}
+            git init -q ".cache/siblings/$name"
+            git -C ".cache/siblings/$name" -c "$auth" fetch -q --depth=1 "${{ github.server_url }}/${{ github.repository_owner }}/$name.git" "$sha"
+          done
+      - name: The checklist key is current
+        run: python3 retools/tools/inventory.py key --check
+      - name: The committed status is what the pages give
+        run: python3 retools/tools/inventory.py status --check
+
+  plan:
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/library/node:22-bookworm-slim
+    outputs:
+      moved: ${{ steps.key.outputs.moved }}
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - name: Check out the repository
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          submodules: false
+      - name: Did this change move the checklist key?
+        id: key
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          case "$base" in ""|0000000000000000000000000000000000000000) base=$(git ls-remote origin refs/heads/main | cut -f1) ;; esac
+          git fetch -q --depth=1 origin "$base"
+          if git diff --quiet "$base" HEAD -- generated/inventory/checklist.json; then moved=false; else moved=true; fi
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+
+  checklist:
+    needs: plan
+    if: needs.plan.outputs.moved == 'true'
+    runs-on: re-inventory       # a runner whose image has the toolchain and that mounts /re-roots read-only
+    steps:
+      - name: Check out the repository and retools
+        env:
+          TOKEN: ${{ secrets.RETOOLS_READ_TOKEN }}
+        run: |
+          auth="http.${{ github.server_url }}/.extraheader=Authorization: token $TOKEN"
+          git -c "$auth" clone -q "${{ github.server_url }}/${{ github.repository }}.git" work
+          cd work
+          git checkout -q "${{ github.sha }}"
+          git -c "$auth" submodule update --init --depth 1 retools
+          ln -s "/re-roots/$REPO/root" root
+      - name: Rebuild the checklist and compare
+        run: |
+          cd work
+          python3 retools/tools/inventory.py checklist --force
+          # git diff ignores files the rebuild added: porcelain lists those too
+          test -z "$(git status --porcelain -- generated/inventory tools/config/inventory-root.sha256)"

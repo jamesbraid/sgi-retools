@@ -6,7 +6,8 @@
 #   retools/tools/re-run --syscalls KERNEL... [OPTIONS...]
 #   retools/tools/re-run --syssgi KERNEL... [OPTIONS...]
 #
-#   retools/tools/re-run python3 retools/tools/inventory.py
+#   retools/tools/re-run python3 retools/tools/inventory.py checklist     # needs root/
+#   retools/tools/re-run python3 retools/tools/inventory.py status        # no root/ needed
 #   retools/tools/re-run mips64-linux-gnuabi64-objdump -h root/unix
 #   retools/tools/re-run                       # a shell in the container
 #   retools/tools/re-run --ghidra analyzeHeadless /tmp/ghidra-projects p -import root/unix

@@ -11,7 +11,7 @@ There is no `evidence/` directory. File each page by what it is about:
   Code submodules stay under `references/code/`.
 - `generated/`: tool output that is regenerated and never hand-edited (`generated/inventory/`, diff tables, symbol
   tables, register output). Hand-kept audit tables sit in `generated/inventory/audits.tsv` by exception.
-- `COVERAGE.md` at the root: progress tallies. The inventory block in it is rewritten by `retools/tools/inventory.py`.
+- `COVERAGE.md` at the root: progress tallies. The inventory block in it is rewritten by `retools/tools/inventory.py status`.
 - `questions/`: open questions.
 
 `retools/tools/defs/ci-check` fails when an `evidence/` directory comes back.
