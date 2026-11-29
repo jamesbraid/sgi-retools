@@ -402,11 +402,6 @@ class Formats(unittest.TestCase):
         lines = ['# T', io_.README_BEGIN, '`crmCksum` listed here', io_.README_END, 'tail']
         self.assertEqual(grade.strip_generated(lines), ['# T', '', '', '', 'tail'])
 
-    def test_request_names_are_scrubbed_from_committed_rows(self):
-        row = inv.checklist_row({'name': 'x', '_names': ['ODSY_SET_GC'], 'status': 'understood', 'doc': 'd'})
-        self.assertNotIn('ODSY_SET_GC', json.dumps(row))
-        self.assertNotIn('status', row)
-
 
 class Workers(unittest.TestCase):
     def test_workers_are_spawned_not_forked(self):
@@ -503,8 +498,7 @@ class ToolDigest(unittest.TestCase):
                                       '    from other import thing\n    import inventory_grade\n',
                       'a.py': 'x = 1\n', 'pkg/__init__.py': '', 'pkg/mod.py': 'from . import sibling\n',
                       'pkg/sibling.py': 'y = 1\n', 'other.py': 'thing = 1\n', 'unrelated.py': 'z = 1\n',
-                      'inventory_io.py': 'w = 1\n', 'inventory_grade.py': 'v = 1\n',
-                      'request-name-labels.json': '{"A": "b"}\n'}
+                      'inventory_io.py': 'w = 1\n', 'inventory_grade.py': 'v = 1\n'}
         for rel, text in self.files.items():
             self.put(rel, text)
         self.repo = tempfile.mkdtemp()
@@ -525,8 +519,7 @@ class ToolDigest(unittest.TestCase):
 
     def test_every_imported_file_moves_the_digest_and_status_code_does_not(self):
         base = self.digest()
-        for rel in ('inventory.py', 'a.py', 'pkg/__init__.py', 'pkg/mod.py', 'pkg/sibling.py', 'other.py',
-                    'request-name-labels.json'):
+        for rel in ('inventory.py', 'a.py', 'pkg/__init__.py', 'pkg/mod.py', 'pkg/sibling.py', 'other.py'):
             self.put(rel, self.files[rel] + '# touched\n')
             self.assertNotEqual(self.digest(), base, rel)
             self.put(rel, self.files[rel])
@@ -549,7 +542,7 @@ class ToolDigest(unittest.TestCase):
     def test_the_real_closure_has_what_the_review_found_missing(self):
         labels = {lab for lab, _p in common.tool_files(self.repo, {})}
         for want in ('inventory.py', '_layout.py', '_workspace.py', 'facts.py', 'hostfacts.py', 'firmware_layout.py',
-                     'sysco/sysco_tables.py', 'prom/__init__.py', 'request-name-labels.json', 'toolchain.py'):
+                     'sysco/sysco_tables.py', 'prom/__init__.py', 'toolchain.py'):
             self.assertIn(want, labels)
         self.assertFalse({'inventory_io.py', 'inventory_grade.py'} & labels)
 

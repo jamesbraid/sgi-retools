@@ -67,7 +67,6 @@ def layout():
     return Layout(REPO)
 
 
-import inventory  # noqa: E402  (the request-name labels live with it)
 import inventory_io  # noqa: E402
 
 RELEASE = None
@@ -171,7 +170,7 @@ def panics(path):
 
 
 def write(out, name, header, rows):
-    text = inventory_io.jsonl_text({h: inventory.scrub_json(x) for h, x in zip(header, r)} for r in rows)
+    text = inventory_io.jsonl_text(dict(zip(header, r)) for r in rows)
     with open(os.path.join(out, name), 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
     print('%s: %d rows' % (name, len(rows)))
@@ -263,8 +262,7 @@ def generate(out, coverage_path=None):
         for n, size, members in structs(k):
             st.append((lab, n, size, members, 'in' if spre.match(n) else 'out', 'documented' if n in pages else 'undocumented'))
         for fn, addr, callee, n in panics(k):
-            # functions.jsonl carries the prose label of a request name, so look the row up under that label.
-            pn.append((lab, fn, addr, callee, n, fscope.get((lab, inventory.scrub_request_names(fn)), 'out'),
+            pn.append((lab, fn, addr, callee, n, fscope.get((lab, fn), 'out'),
                        'documented' if fn in known else 'undocumented'))
     write(out, 'syscalls.jsonl', ['binary', 'table', 'number', 'index', 'handler', 'nargs', 'flags', 'arg_table',
                                 'scope', 'status'], sc)
