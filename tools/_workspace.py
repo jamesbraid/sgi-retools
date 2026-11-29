@@ -8,6 +8,7 @@ current directory, the current directory itself.
 A tool's own data and sibling scripts stay relative to its __file__; only the workspace comes from here.
 tools/re-run does the same in shell and passes the result into the container.
 """
+import glob
 import os
 import subprocess
 
@@ -35,3 +36,9 @@ def repo_arg(argv):
         if a.startswith('--repo='):
             return a.split('=', 1)[1]
     return None
+
+
+def expand(repo, pat):
+    """The files under the workspace that a glob names, as paths relative to it."""
+    return [os.path.relpath(p, repo) for p in sorted(glob.glob(os.path.join(repo, pat), recursive=True))
+            if os.path.isfile(p)]

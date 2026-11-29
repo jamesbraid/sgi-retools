@@ -40,7 +40,7 @@ The key is a sha256 of these parts, which `checklist.json` records beside it so 
 | `config` | `tools/config/inventory-config.json` without the settings only the status step reads: `docs`, `siblings`, `family`, `review_required`, the page lists and matching rules of `tokens` and `ioctls`, the page lists of windows and regions, and each base's `why`. `STATUS_ONLY_CONFIG` lists them, and a test checks the list against the code |
 | `inputs` | repository files the config names outside `root/` (a header or table a token or microcode source reads) |
 | `families` | the byte-check keys of the family blocks in the pages |
-| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.tsv`. Not the status renderer or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
+| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.tsv`. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
 | `toolchain` | the first line of `objdump --version` and of `dwarfdump --version`, and the pyelftools version |
 
 A rebuild is due when `inventory.py key --check` exits 1. In practice that means: a new IRIX file or a changed
@@ -51,6 +51,15 @@ objdump, so it compares every part except `toolchain`; `key --check` on a machin
 The build is deterministic: the same key gives the same files from any clone.
 
 "Current" means the committed key matches, so `root/` is not compared with the manifest until the manifest moves: `checklist` skips on a matching key before it checks `root/`. The status step reads `checklist.json` and verifies each table against its recorded sha256, so a merge that mixed two checklists with equal row counts is refused.
+
+## Code layout
+
+`inventory.py` is the command line and the checklist (scope, ELF and objdump reading, the units, the key). The grading
+rules, `DocIndex`, the summaries and the status commands are in `inventory_grade.py`, which `inventory.py` imports
+only for `status`, `roles` and `export-tsv`. What both halves use (the key, the config helpers, the small file
+helpers) is in `inventory_common.py`, and the family blocks are scanned in `_families.py`. `inventory_grade.py` is
+outside the key, so a grading change never forces a checklist rebuild. The common module is inside it, because the
+checklist runs that code.
 
 ## Files, in `generated/inventory/`
 
@@ -203,7 +212,5 @@ Add this to each RE repository's AGENTS.md, under its workflow section:
 
 - Only crime was migrated (as a spike branch, not for merge). kona's status was run without committing.
 - The consumer tools above still read the TSVs.
-- `DocIndex` and the grading rules live in `inventory.py`, so a grading edit changes the `tool` part and forces a
-  rebuild that needs binaries. Moving them into their own module would remove that.
 - No per-file cache of the page parse; status is 95 s on crime and 226 s on kona.
 - The `re-inventory` runner, its image and the binaries store are not created.
