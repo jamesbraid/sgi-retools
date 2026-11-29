@@ -36,6 +36,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, TOOLS)
 from _workspace import find_workspace  # noqa: E402
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 REPO = find_workspace()
 LAY = Layout(REPO)
 ROOT = os.path.join(REPO, 'root')
@@ -87,11 +88,9 @@ def tsv_read(path):
     return [dict(zip(head, ln.split('\t'))) for ln in lines[1:] if ln.strip()]
 
 
-def tsv_write(name, cols, rows):
-    with open(os.path.join(OUT, name + '.tsv'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('\t'.join(cols) + '\n')
-        for r in rows:
-            f.write('\t'.join(str(r.get(c, '')).replace('\t', ' ').replace('\n', ' ') for c in cols) + '\n')
+def jsonl_write(name, cols, rows):
+    with open(os.path.join(OUT, name + '.jsonl'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(inventory_io.jsonl_text({c: r.get(c, '') for c in cols} for r in rows))
 
 
 # ------------------------------------------------------------------ documents
@@ -598,7 +597,7 @@ def update_coverage(summary, images, pkgs):
              '| Table | Rows | Understood | Located | Undocumented | % understood | % located or better |',
              '|---|---:|---:|---:|---:|---:|---:|']
     for s in summary:
-        lines.append('| [%s](%s/%s.tsv) | %d | %d | %d | %d | %s | %s |' % (
+        lines.append('| [%s](%s/%s.jsonl) | %d | %d | %d | %d | %s | %s |' % (
             s['table'], inv_link, s['table'], s['rows'], s['understood'], s['located'], s['undocumented'],
             s['pct_understood'], s['pct_located_or_better']))
     lines += ['', 'All understood rows are for L1 1.44.0 package 1 (Origin 300). The function table lists candidate entries '
@@ -623,15 +622,15 @@ def main():
             r['status'], r['doc'] = 'understood', L1_DIR + '/packages.tsv'
     bodymap = bodies(pkgs)
     reqs, ios, prots = curated(bodymap)
-    tsv_write('images', ['path', 'release', 'kind', 'arch', 'version', 'bytes', 'sha256', 'copies', 'detail', 'status', 'doc'], images)
-    tsv_write('packages', ['key', 'release', 'index', 'offset', 'length', 'sha256', 'family', 'label', 'version', 'build_stamp',
-                           'detail', 'status', 'doc'], pkgs)
-    tsv_write('firmware-functions', ['image', 'address', 'evidence', 'name', 'grade', 'status', 'doc'], funcs)
-    tsv_write('arm-linux-files', ['package', 'path', 'type', 'mode', 'bytes', 'sha256', 'target'], files)
-    tsv_write('request-codes', ['image', 'task', 'code', 'handler', 'name', 'grade', 'handler_in_body', 'note', 'status', 'doc'], reqs)
-    tsv_write('io-registers', ['image', 'device', 'window_base', 'offset', 'width_bits', 'name', 'access', 'grade', 'evidence',
-                               'status', 'doc'], ios)
-    tsv_write('protocols', ['image', 'protocol', 'element', 'value', 'grade', 'evidence', 'byte_check', 'status', 'doc'], prots)
+    jsonl_write('images', ['path', 'release', 'kind', 'arch', 'version', 'bytes', 'sha256', 'copies', 'detail', 'status', 'doc'], images)
+    jsonl_write('packages', ['key', 'release', 'index', 'offset', 'length', 'sha256', 'family', 'label', 'version', 'build_stamp',
+                             'detail', 'status', 'doc'], pkgs)
+    jsonl_write('firmware-functions', ['image', 'address', 'evidence', 'name', 'grade', 'status', 'doc'], funcs)
+    jsonl_write('arm-linux-files', ['package', 'path', 'type', 'mode', 'bytes', 'sha256', 'target'], files)
+    jsonl_write('request-codes', ['image', 'task', 'code', 'handler', 'name', 'grade', 'handler_in_body', 'note', 'status', 'doc'], reqs)
+    jsonl_write('io-registers', ['image', 'device', 'window_base', 'offset', 'width_bits', 'name', 'access', 'grade', 'evidence',
+                                 'status', 'doc'], ios)
+    jsonl_write('protocols', ['image', 'protocol', 'element', 'value', 'grade', 'evidence', 'byte_check', 'status', 'doc'], prots)
     summary = []
     for name, rows in (('images', images), ('packages', pkgs), ('firmware-functions', funcs), ('request-codes', reqs),
                        ('io-registers', ios), ('protocols', prots)):
@@ -641,8 +640,8 @@ def main():
                         'undocumented': c['undocumented'],
                         'pct_understood': '%.1f' % (100.0 * c['understood'] / n) if n else '0.0',
                         'pct_located_or_better': '%.1f' % (100.0 * (c['understood'] + c['located']) / n) if n else '0.0'})
-    tsv_write('firmware-summary', ['table', 'rows', 'understood', 'located', 'undocumented', 'pct_understood',
-                                   'pct_located_or_better'], summary)
+    jsonl_write('firmware-summary', ['table', 'rows', 'understood', 'located', 'undocumented', 'pct_understood',
+                                     'pct_located_or_better'], summary)
     update_coverage(summary, images, pkgs)
     for r in reqs:
         if r['handler_in_body'] != 'yes':

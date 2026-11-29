@@ -180,6 +180,8 @@ A script of the repository's own that reads `functions.tsv`, `binaries.tsv`, `mm
 `kudzu/os_tables.py` writes its kernel tables (`syscalls`, `structs`, `panics`, `selectors`, `formats`, `scope`,
 `summary-os`) as JSONL too. `scope` and `status` are columns of each row, with no `status/` file beside it, so
 read them with `inventory_io.read_jsonl`: `read_table` would replace `status` with `undocumented`.
+`sysco/sysco_tables.py` does the same for `images`, `packages`, `firmware-functions`, `arm-linux-files`,
+`request-codes`, `io-registers`, `protocols` and `firmware-summary`.
 
 ## AGENTS.md changes
 
