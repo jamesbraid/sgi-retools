@@ -135,8 +135,8 @@ page index and nothing else large.
   `inventory.py checklist --force` and fails if `git status --porcelain` lists anything under `generated/inventory/` or the root manifest, which also catches a file the rebuild added. It verifies the committed rebuild; an
   author still rebuilds locally and commits.
 
-That runner does not exist yet. The runner findings (no runner job container can mount a host path today; a
-user-scoped runner with `valid_volumes` and `job_options` is the route) are in the spike report of 2026-11-28.
+That runner does not exist yet. No job container can mount a host path today; the route is a user-scoped
+runner with `valid_volumes` and `job_options`.
 The image behind the label needs the toolchain, git and python3, and no JavaScript actions, so the template
 uses plain `git`. Until the runner exists the `checklist` job queues forever, so enable it only after.
 
