@@ -11,7 +11,7 @@ arm1.u
     14 register/pixel), counted independently from ucode/icu_map.tsv.
 kernel objects
   - every host-interface register access the inventory lists
-    (docs/inventory/mmio.tsv, window hip, from the objdump-based scan) is
+    (generated/inventory/mmio.jsonl, window hip, from the objdump-based scan) is
     named by KonaTypes in the same function at the same window offset.
     Functions the inventory elides as "+N more" are not checked.
 Exits 1 on any mismatch.
@@ -22,6 +22,7 @@ import re
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', '..', '..', 'tools'))
 import _layout  # noqa: E402
+import inventory_io  # noqa: E402
 from _layout import sw  # noqa: E402
 
 D = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else '.cache/kona-types')
@@ -78,11 +79,11 @@ for r in tsv(os.path.join(D, 'kernel.dump')):
     if r[0] == 'F':
         funcs.add(r[2])
 checked = 0
-for r in tsv(_layout.of().inventory_dir + '/mmio.tsv'):
-    if r[0] != 'hip':
+for r in inventory_io.read_table(os.path.join(_layout.of().inventory_dir, 'mmio.jsonl')):
+    if r['window'] != 'hip':
         continue
-    off = int(r[1], 16)
-    for f in r[6].split(';'):
+    off = int(r['offset'], 16)
+    for f in r['functions'].split(';'):
         if f.startswith('+'):
             continue
         if f not in funcs:
@@ -90,7 +91,7 @@ for r in tsv(_layout.of().inventory_dir + '/mmio.tsv'):
             continue
         checked += 1
         if (f, off) not in named:
-            fail(f'kernel: {f} reaches 0x{off:x} ({r[2]}) in mmio.tsv, not named by KonaTypes')
+            fail(f'kernel: {f} reaches 0x{off:x} ({r['name']}) in mmio.jsonl, not named by KonaTypes')
 print(f'kernel: {len(named)} (function, register) pairs named; {checked} inventory pairs checked')
 print('FAILURES:', bad)
 sys.exit(1 if bad else 0)

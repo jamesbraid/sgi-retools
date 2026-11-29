@@ -11,7 +11,7 @@ system ASIC belongs to the work. A function is in scope when
 Every other object is excluded whole under one of four reasons. Run from the repository root after
 `python3 retools/tools/inventory.py` has written evidence/inventory/, then run inventory.py again. `--check` fails when
 the config is stale against the census, which is how a new census site cannot fall out of scope unnoticed.
-`--slices PATH` writes the in-scope functions of functions.tsv in four slices, one per build (the
+`--slices PATH` writes the in-scope functions of functions.jsonl in four slices, one per build (the
 standalone programs go with IP32).
 """
 import collections
@@ -25,6 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _workspace import find_workspace  # noqa: E402
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 REPO = find_workspace()
 LAYOUT = Layout(REPO)
 CFG = os.path.join(REPO, LAYOUT.inventory_config)
@@ -142,7 +143,7 @@ def globs(chosen, labels, spare):
 def build():
     inv = os.path.join(REPO, LAYOUT.inventory_dir)
     funcs, spans = collections.defaultdict(set), collections.defaultdict(list)
-    for r in tsv(os.path.join(inv, 'functions.tsv')):
+    for r in inventory_io.read_table(os.path.join(inv, 'functions.jsonl')):
         funcs[r['binary']].add(r['name'])
         if r['size'] and int(r['address'], 16):
             spans[r['binary']].append((int(r['address'], 16), int(r['size']), r['name']))
@@ -183,9 +184,9 @@ def build():
 
 
 def slices(path):
-    """The rows functions.tsv marks `in`, grouped by binary."""
+    """The rows functions.jsonl marks `in`, grouped by binary."""
     keep = collections.defaultdict(list)
-    for r in tsv(FUNCTIONS):
+    for r in inventory_io.read_table(FUNCTIONS):
         if r['scope'] == 'in':
             keep[r['binary']].append(r['name'])
     rows = [(b, sorted(ns)) for b, ns in sorted(keep.items())]
@@ -213,10 +214,10 @@ def main():
     if '--check' in sys.argv:
         if cfg.get('scope') != rules:
             sys.exit('gen_scope: the scope list in %s is stale; run retools/tools/chips/gen_scope.py' % CFG)
-        scoped = {(r['binary'], r['name']): r['scope'] for r in tsv(FUNCTIONS)}
+        scoped = {(r['binary'], r['name']): r['scope'] for r in inventory_io.read_table(FUNCTIONS)}
         bad = sorted((b, n) for b, ns in cen.items() for n in ns if scoped.get((b, n)) != 'in')
         if bad:
-            sys.exit('gen_scope: census access-site routines out of scope or missing from functions.tsv: %s' % bad[:10])
+            sys.exit('gen_scope: census access-site routines out of scope or missing from functions.jsonl: %s' % bad[:10])
         return
     if '--slices' in sys.argv:
         slices(sys.argv[sys.argv.index('--slices') + 1])

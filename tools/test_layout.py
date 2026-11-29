@@ -60,13 +60,13 @@ class ConfigTest(LayoutTest):
 
 class EvidenceTest(LayoutTest):
     def test_subject_layout(self):
-        for n in ("generated/inventory/functions.tsv", "COVERAGE.md", "software/kernel/ip27/readings/IP27-unix.md",
+        for n in ("generated/inventory/functions.jsonl", "COVERAGE.md", "software/kernel/ip27/readings/IP27-unix.md",
                   "devices/bridge/readings/IP27-pcibr.o.md"):
             self.touch(n)
         lay = self.lay()
         self.assertEqual(lay.inventory_dir, "generated/inventory")
-        self.assertEqual(lay.functions_table, "generated/inventory/functions.tsv")
-        self.assertEqual(lay.audits_file, "generated/inventory/audits.tsv")
+        self.assertEqual(lay.functions_table, "generated/inventory/functions.jsonl")
+        self.assertEqual(lay.audits_file, "generated/inventory/audits.jsonl")
         self.assertEqual(lay.coverage_file, "COVERAGE.md")
         self.assertEqual(lay.reference("irix-files.md"), "references/irix-files.md")
         self.assertEqual(lay.reading_pages(), ["devices/bridge/readings/IP27-pcibr.o.md",

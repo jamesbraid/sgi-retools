@@ -240,7 +240,7 @@ Every tool that names a workspace path asks `tools/_layout.py`.
 |---|---|
 | inventory config, root manifest, sibling pins, scope list | `tools/config/inventory-config.json`, `inventory-root.sha256`, `inventory-siblings.json`, `scope.json` |
 | binaries manifest (`map_binaries.py`) | `tools/config/binaries_manifest.json` |
-| the checklist and status rows (`functions.jsonl`, `status/`), `summary.json`, `audits.tsv` | `generated/inventory/` |
+| the checklist and status rows (`functions.jsonl`, `status/`), `summary.json`, `audits.jsonl` | `generated/inventory/` |
 | coverage page | `COVERAGE.md` |
 | lists of what the repository holds (`irix-files.md`, binaries, firmware versions) | `references/` |
 | version and personality diffs, userland symbol tables | `generated/version-diffs/`, `generated/personality-diffs/`, `generated/userland-symbols/` |
@@ -304,7 +304,7 @@ a bullet and as a paragraph of its own under a heading.
 
 lints one file the way the inventory reads it and exits 1 when it reports anything. For each entry that will
 not credit its routine it prints the line and the reason: no routine named, a heading with no address or no
-binary, no citation, too few role words or items, a header that is not a row of `generated/inventory/functions.tsv`
+binary, no citation, too few role words or items, a header that is not a row of `generated/inventory/functions.jsonl`
 (`--inventory PATH` selects another table), or a bare file name that cannot pick between builds. Entries
 held at located by their own wording are listed as notes and do not change the exit status.
 
@@ -356,7 +356,7 @@ The entry is a fenced block with the info string `family`, in a page the invento
   sentence per member.
 - `binaries` and `members` may not include a glob of wildcards alone.
 - `field: NAME = u|s 8|16|32|64 be|le @OFFSET [& MASK]` reads a value out of a matching member's bytes, and
-  `families.tsv` records it. `varies` has to name every field.
+  `families.jsonl` records it. `varies` has to name every field.
 - `shape`, `varies` and `role` are prose. `role` is graded like any entry (a label, a cited address and
   enough items), so a role that cites nothing is refused, and one that the grader caps at located (a
   `Role (from name):` sentence, a closing `Unverified.`) is refused. On a page the config lists in
@@ -378,7 +378,7 @@ adds a mechanical check of what each entry claims. It renders the routine's fact
 of the prose with fixed patterns, and reports every claim the facts contradict, with the rule and the
 reason. It reports a contradiction, never a missing detail, and it skips a claim it cannot place on one
 call, branch or access. It needs `root/`; the size of a routine the header does not give comes from
-`generated/inventory/functions.tsv`. PowerPC and ColdFire (m68k) firmware entries are rendered too, from the segment
+`generated/inventory/functions.jsonl`. PowerPC and ColdFire (m68k) firmware entries are rendered too, from the segment
 the config's `layout` group cuts out of the container (the same `firmware_layout.py` the inventory uses); the
 architecture comes from the entry's `Architecture:` line or, without one, the table's `abi` column. PowerPC
 passes arguments in r3-r10, so `arg-slot`, `arg-register` and their cited forms read `r4 = 0x10` and

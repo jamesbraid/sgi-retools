@@ -1,8 +1,12 @@
 exec(open("su1.py").read().split("\nif __name__")[0])
-import csv
+import os,sys
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..'))
+import inventory_io
+from _workspace import find_workspace
+FUNCTIONS=os.path.join(find_workspace(),'generated','inventory','functions.jsonl')
 syms={}
-for row in csv.reader(open('../../docs/inventory/functions.tsv'),delimiter='\t'):
-    if row and row[0].endswith('crm.so') and row[4].startswith('0x'): syms[int(row[4],16)]=row[6]
+for row in inventory_io.read_table(FUNCTIONS):
+    if row['binary'].endswith('crm.so') and row['address'].startswith('0x'): syms[int(row['address'],16)]=row['name']
 SITES={0x4c2590:[0x4c2854],0x4c4d20:[0x4c4db8,0x4c4ea4],0x4c5c10:[0x4c5ca4,0x4c5db4,0x4c61a4],0x4871a0:[0x4872fc],0x482f00:[0x483060],0x4e6f20:[0x4e6fac],0x4e7e20:[0x4e7ea0],0x4e4a30:[]}
 def probe(fn,bpp,rect):
     rng=random.Random(5); seen=collections.OrderedDict()

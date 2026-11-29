@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 from attrib_roundtrip import RoundTrip, CTX, ALLOC, STUB, TAB  # noqa: E402
 from mips_shim import install  # noqa: E402
 
-INVENTORY = os.path.join(REPO, 'docs/inventory/functions.tsv')
+INVENTORY = os.path.join(REPO, 'generated/inventory/functions.jsonl')
 LIBRARY = os.path.join(REPO, 'root/builds/6.5.30-media/usr/gfx/arch/IP30ODSY32/libGLcore.so')
 ROUTINE = 0xd9bd800
 OUT = 0x30100000

@@ -2,6 +2,7 @@
 """Tests for the shared facts-only reading grader."""
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -11,6 +12,11 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fact_check
 import grade_readings as grade
+
+
+def write_table(path, rows):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.writelines(json.dumps(r) + "\n" for r in rows)
 
 
 class EntryLayouts(unittest.TestCase):
@@ -392,12 +398,9 @@ class CheckDoc(unittest.TestCase):
                           else "") + text)
         path = None
         if table:
-            path = os.path.join(directory, "functions.tsv")
+            path = os.path.join(directory, "functions.jsonl")
             rows = rows or [(self.BINARY, "0x1f80", "aa"), (self.OTHER, "0x1fe0", "bb")]
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("binary\taddress\tname\tcode_sha\n")
-                for binary, address, code in rows:
-                    handle.write("%s\t%s\tfsio_mount\t%s\n" % (binary, address, code))
+            write_table(path, [{"binary": b, "address": a, "name": "fsio_mount", "code_sha": c} for b, a, c in rows])
         out = io.StringIO()
         problems = grade.check_doc(doc, path, out, review=review, routines=routines)
         return problems, out.getvalue()
@@ -569,6 +572,21 @@ class CheckDoc(unittest.TestCase):
         self.assertEqual(problems, 1)
         self.assertIn("no row of the functions table", out)
 
+    def test_check_doc_reads_the_rows_of_a_functions_jsonl(self):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, directory)
+        doc = os.path.join(directory, "b000.md")
+        table = os.path.join(directory, "functions.jsonl")
+        with open(table, "w", encoding="utf-8") as handle:
+            handle.write('{"_multi":false,"address":"0x1f80","binary":"%s","code_sha":"aa","name":"fsio_mount","size":8}\n'
+                         % self.BINARY)
+        for address, want in (("0x1f80", 0), ("0x1f84", 1)):
+            with open(doc, "w", encoding="utf-8") as handle:
+                handle.write("# Readings\n\n- `fsio_mount` in `%s` at %s\n  **Inferred.** %s\n"
+                             % (self.BINARY, address, self.ROLE))
+            out = io.StringIO()
+            self.assertEqual(grade.check_doc(doc, table, out), want, out.getvalue())
+
     def test_a_bare_file_name_over_builds_with_different_code_is_reported(self):
         problems, out = self.lint("- `fsio_mount` in `fsdrv.o` at 0x1f80\n  **Inferred.** %s\n" % self.ROLE,
                                   rows=[(self.BINARY, "0x1f80", "aa"), (self.OTHER, "0x1f80", "bb")])
@@ -592,7 +610,7 @@ class CheckDoc(unittest.TestCase):
         with open(doc, "w", encoding="utf-8") as handle:
             handle.write("### `fsio_mount` at 0x1f80\n\n%s\n" % self.ROLE)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(grade.main([doc, "--check-doc", "--inventory", os.path.join(directory, "none.tsv")]), 1)
+            self.assertEqual(grade.main([doc, "--check-doc", "--inventory", os.path.join(directory, "none.jsonl")]), 1)
 
 
 class CheckFacts(unittest.TestCase):
@@ -617,9 +635,8 @@ class CheckFacts(unittest.TestCase):
             handle.write("# Readings\n\n" + text)
         path = None
         if table:
-            path = os.path.join(self.directory, "functions.tsv")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("binary\tabi\taddress\tsize\tname\n" + table)
+            path = os.path.join(self.directory, "functions.jsonl")
+            write_table(path, [dict(zip(("binary", "abi", "address", "size", "name"), table))])
         out = io.StringIO()
         with mock.patch.object(fact_check, "sheet_for", return_value=sheet or self.sheet()) as patched:
             reported = grade.check_facts(self.doc, self.root, path, out)
@@ -656,11 +673,11 @@ class CheckFacts(unittest.TestCase):
         self.assertEqual(reported, 0, out)
 
     def test_the_size_comes_from_the_functions_table_when_the_header_has_none(self):
-        _r, _out, patched = self.run_facts(self.ENTRY, table="lib.so\tn32\t0x10\t52\tr\n")
+        _r, _out, patched = self.run_facts(self.ENTRY, table=("lib.so", "n32", "0x10", 52, "r"))
         self.assertEqual(patched.call_args.args, (os.path.join(self.root, "lib.so"), None, "0x10", 52))
 
     def test_an_entry_the_table_says_is_not_mips_nor_firmware_with_facts_is_skipped(self):
-        reported, out, patched = self.run_facts(self.ENTRY, table="lib.so\tarm\t0x10\t52\tr\n")
+        reported, out, patched = self.run_facts(self.ENTRY, table=("lib.so", "arm", "0x10", 52, "r"))
         self.assertEqual(reported, 0)
         patched.assert_not_called()
         self.assertIn("checked=0 not-mips=1", out)
@@ -799,7 +816,7 @@ class ReviewPack(unittest.TestCase):
             handle.write("# Readings\n\n" + self.GOOD)
         out = io.StringIO()
         with mock.patch.object(fact_check, "sheet_for", return_value=self.sheet()), contextlib.redirect_stdout(out):
-            code = grade.main([self.doc, "--review-pack", self.out, "--root", self.root, "--inventory", "none.tsv"])
+            code = grade.main([self.doc, "--review-pack", self.out, "--root", self.root, "--inventory", "none.jsonl"])
         self.assertEqual(code, 0)
         self.assertIn("1 entries written", out.getvalue())
         self.assertTrue(os.path.isfile(self.out))
@@ -825,12 +842,10 @@ class FirmwareFacts(unittest.TestCase):
     PPC_ENTRY = ("- `p` in `%s` at 0xfe000000\n  **Inferred.** It calls the routine at 0xfe00000c only when r3 is %s.\n\n")
     CF_ENTRY = ("- `c` in `%s` at 0xffe00008\n  **Inferred.** It calls the routine at 0xffe00016 only when the word at "
                 "0x10000014 is %s.\n\n")
-    TABLE = ("binary\tabi\taddress\tsize\tname\n"
-             "fw/l2.bin(flash)\tppc32\t0xfe000000\t32\tp\n"
-             "fw/l1.bin(l1#0)\tcoldfire\t0xffe00008\t30\tc\n")
+    TABLE = [{"binary": "fw/l2.bin(flash)", "abi": "ppc32", "address": "0xfe000000", "size": 32, "name": "p"},
+             {"binary": "fw/l1.bin(l1#0)", "abi": "coldfire", "address": "0xffe00008", "size": 30, "name": "c"}]
 
     def setUp(self):
-        import json
         import test_firmware_layout as fl
         self.directory = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, self.directory)
@@ -841,9 +856,8 @@ class FirmwareFacts(unittest.TestCase):
         with open(os.path.join(self.directory, "tools", "config", "inventory-config.json"), "w") as handle:
             json.dump(fl.CONFIG, handle)
         self.doc = os.path.join(self.directory, "b.md")
-        self.table = os.path.join(self.directory, "functions.tsv")
-        with open(self.table, "w") as handle:
-            handle.write(self.TABLE)
+        self.table = os.path.join(self.directory, "functions.jsonl")
+        write_table(self.table, self.TABLE)
         self.out = os.path.join(self.directory, "pack.md")
 
     def facts(self, text, strict=False):

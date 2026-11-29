@@ -99,13 +99,36 @@ def tsv_cell(x):
     return str(x).replace('\t', ' ').replace('\n', ' ')
 
 
+def _join_status(rows, status):
+    for i, r in enumerate(rows):
+        s = status.get(i)
+        r['status'], r['doc'], r['section'] = (s['grade'], s['doc'], s['section']) if s else ('undocumented', '', '')
+    return rows
+
+
 def load_table(out_dir, table):
     """The rows of one table with the status columns the old TSVs had, joined from the committed checklist and
     status. For tools that still read `status`, `doc` and `section` per row."""
     rows = read_jsonl(os.path.join(out_dir, table + '.jsonl'))
     sp = os.path.join(out_dir, 'status', table + '.jsonl')
-    status = {s['row']: s for s in read_jsonl(sp)} if os.path.isfile(sp) else {}
+    return _join_status(rows, {s['row']: s for s in read_jsonl(sp)} if os.path.isfile(sp) else {})
+
+
+def table_rows(table_text, status_text=''):
+    """The rows of one table with `status`, `doc` and `section` joined from its status file, every cell a
+    string and the checklist's `_` inputs left out. Takes text, so a file at a git revision works too."""
+    rows = [json.loads(ln) for ln in table_text.splitlines() if ln.strip()]
+    status = {s['row']: s for s in (json.loads(ln) for ln in status_text.splitlines() if ln.strip())}
     for i, r in enumerate(rows):
         s = status.get(i)
         r['status'], r['doc'], r['section'] = (s['grade'], s['doc'], s['section']) if s else ('undocumented', '', '')
-    return rows
+    return [{k: v if isinstance(v, str) else str(v) for k, v in r.items() if not k.startswith('_')} for r in rows]
+
+
+def read_table(path):
+    """table_rows of `<table>.jsonl` and the `status/<table>.jsonl` beside it."""
+    def text(p):
+        with open(p, encoding='utf-8') as f:
+            return f.read()
+    sp = os.path.join(os.path.dirname(path), 'status', os.path.basename(path))
+    return table_rows(text(path), text(sp) if os.path.isfile(sp) else '')

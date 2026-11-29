@@ -40,7 +40,7 @@ The key is a sha256 of these parts, which `checklist.json` records beside it so 
 | `config` | `tools/config/inventory-config.json` without the settings only the status step reads: `docs`, `siblings`, `family`, `review_required`, the page lists and matching rules of `tokens` and `ioctls`, the page lists of windows and regions, and each base's `why`. `STATUS_ONLY_CONFIG` lists them, and a test checks the list against the code |
 | `inputs` | repository files the config names outside `root/` (a header or table a token or microcode source reads) |
 | `families` | the byte-check keys of the family blocks in the pages |
-| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.tsv`. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
+| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.json`. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
 | `toolchain` | the first line of `objdump --version` and of `dwarfdump --version`, and the pyelftools version |
 
 A rebuild is due when `inventory.py key --check` exits 1. In practice that means: a new IRIX file or a changed
@@ -68,16 +68,16 @@ Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is ge
 | File | Written by | Content |
 |---|---|---|
 | `checklist.json` | checklist | key and its parts, row counts, the sha256 of each table and of `families-check.jsonl`, images in scope, register access sites, scope rules report |
-| `<table>.jsonl` (7 tables) | checklist | one row per line: the old TSV columns minus `status`, `doc`, `section`, plus the `_` inputs the status step needs |
+| `<table>.jsonl` (7 tables) | checklist | one row per line: the table's columns, plus the `_` inputs the status step needs |
 | `families-check.jsonl` | checklist | byte-check result of each family block against each candidate function |
 | `status/<table>.jsonl` | status | `{row, state, grade, doc, section}` for each row the pages mention; a row absent here is To do and undocumented. `row` is the 0-based line in `<table>.jsonl` |
-| `families.jsonl` | status | one row per family member, as `families.tsv` was |
+| `families.jsonl` | status | one row per family member |
 | `summary.json` | status | per table: rows, out of scope, `to_do`, `partial`, `done`, percentages, and the finer `grades` behind the states |
 | `roles.json` | status | for siblings: function name to the masked role text of this repository's entries, one function per line |
-| `audits.tsv` | by hand | independent audits, unchanged |
+| `audits.jsonl` | by hand | one object per independent audit: `table`, `date`, `sample`, `real`, `shallow`, `wrong` (counts), `note`. `real` is the sampled rows that held up, `shallow` true but not derived, `wrong` contradicted. The latest date per table is the one `summary.json` and `COVERAGE.md` show |
 
 JSON is written with sorted keys and no spaces, one row per line, so a diff shows the rows that changed. Vendor
-driver-request names are replaced by their prose labels in every cell, as they were in the TSVs.
+driver-request names are replaced by their prose labels (`tools/request-name-labels.json`) in every cell.
 
 ## States
 
@@ -166,17 +166,16 @@ For each RE repository, in order:
    alone. Land it. Do this in every sibling first: a pin needs a commit that has the file.
 2. Run `inventory.py status --update-pins` to move the pins to those commits. Run `inventory.py checklist
    --update-root-manifest` only if the manifest is stale. Then run the checklist, then `status`.
-3. Check parity: `inventory.py export-tsv --to <dir>` against the old TSVs, then `git rm` the TSVs (keep
-   `audits.tsv`). Change `.gitattributes` to mark `*.jsonl` and `*.json` in `generated/inventory/` `-merge`.
+3. Check parity: `inventory.py export-tsv --to <dir>` against the old TSVs, then `git rm` the TSVs and run
+   `retools/tools/audits_to_jsonl.py` to turn `audits.tsv` into `audits.jsonl` (delete the script once every
+   repository has). Change `.gitattributes` to mark `*.jsonl` and `*.json` in `generated/inventory/` `-merge`.
 4. Copy the CI template, add the AGENTS.md text below, update `generated/inventory/README.md` to the three
    states and the new file list.
 
-Tools that still read `functions.tsv`, `binaries.tsv`, `mmio.tsv`, `ioctls.tsv` or `tokens.tsv` need one change
-each, to `inventory_io.load_table(out_dir, table)`, which returns the old row dicts with `status`, `doc` and
-`section` joined in: `reading_round.py`, `grade_readings.py`, `facts.py`, `chips/gen_scope.py`,
-`kudzu/os_tables.py`, `kudzu/gen-scope.py`, `kona/changebasis_n64_matrix.py`, `kona/build_equivalence.py`,
-`voyager/register_table.py`, `ghidra/types/kona-types/tests/check.py`. Until each is moved, `export-tsv` gives it
-the old files.
+A script of the repository's own that reads `functions.tsv`, `binaries.tsv`, `mmio.tsv`, `ioctls.tsv` or
+`tokens.tsv` moves to `inventory_io.read_table(path)` on the `.jsonl` file. It returns string cells with `status`,
+`doc` and `section` joined in. The scripts under `tools/` in retools already do. Until a script moves,
+`export-tsv` gives it the old files.
 
 The per-repository scripts under `tools/odsy/` and `tools/crime/crm_exec/` that read `docs/inventory/` were
 already stale and are not part of this.

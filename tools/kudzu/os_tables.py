@@ -10,7 +10,7 @@ with that release's rows alone.
 
 --check generates the tables and the docs/coverage.md block into a scratch directory and compares them with the
 committed files, exits 1 and names each file that differs, and changes nothing in the repository. The status
-columns read docs/*.md and the scope columns read docs/inventory/functions.tsv and binaries.tsv, so a docs
+columns read docs/*.md and the scope columns read generated/inventory/functions.jsonl and binaries.jsonl, so a docs
 change or a new scope group makes the committed tables stale until they are regenerated.
 
 Run it from the repository root with root/ populated, inside the toolchain container
@@ -40,7 +40,7 @@ retools/tools/inventory.py. Nothing here is hand-edited, and the output is deter
   formats.tsv   the container and section kinds the kernel images use.
 
 Each row has a `scope` column: `in` or `out`, from scripts/scope.json (a function row takes the scope
-tools/inventory.py gave that function in docs/inventory/functions.tsv; a structure row takes it from the
+tools/inventory.py gave that function in generated/inventory/functions.jsonl; a structure row takes it from the
 structure_prefixes list). Status is `documented` when the name appears in backticks in a docs/*.md page, else
 `undocumented`; a structure row uses its field-table page instead (see structs.tsv above).
 """
@@ -68,6 +68,7 @@ def layout():
 
 
 import inventory  # noqa: E402  (the request-name labels live with it)
+import inventory_io  # noqa: E402
 
 RELEASE = None
 PANIC_CALLEES = ('panic', 'cmn_err', 'assfail', 'nopanicdebugger',
@@ -180,16 +181,9 @@ def write(out, name, header, rows):
 def function_scopes():
     """{(binary, name): 'in' | 'out'} from the shared inventory's functions table."""
     p = os.path.join(REPO, layout().functions_table)
-    sc = {}
     if not os.path.exists(p):
-        sys.exit('run retools/tools/inventory.py first: %s is missing' % layout().functions_table)
-    with open(p, encoding='utf-8') as f:
-        head = f.readline().rstrip('\n').split('\t')
-        b, n, c = head.index('binary'), head.index('name'), head.index('scope')
-        for ln in f:
-            r = ln.rstrip('\n').split('\t')
-            sc[(r[b], r[n])] = 'in' if r[c] == 'in' else 'out'
-    return sc
+        sys.exit('run retools/tools/inventory.py checklist first: %s is missing' % layout().functions_table)
+    return {(r['binary'], r['name']): 'in' if r['scope'] == 'in' else 'out' for r in inventory_io.read_table(p)}
 
 
 def formats(paths):
@@ -210,21 +204,13 @@ def scope_report(out, scope):
     """scope.tsv: the in-scope rule of each binary group with its binary and function counts."""
     base = os.path.join(REPO, layout().inventory_dir)
     group_of, nbin = {}, collections.Counter()
-    with open(os.path.join(base, 'binaries.tsv'), encoding='utf-8') as f:
-        head = f.readline().rstrip('\n').split('\t')
-        b, g = head.index('binary'), head.index('group')
-        for ln in f:
-            r = ln.rstrip('\n').split('\t')
-            group_of[r[b]] = r[g]
-            nbin[r[g]] += 1
+    for r in inventory_io.read_table(os.path.join(base, 'binaries.jsonl')):
+        group_of[r['binary']] = r['group']
+        nbin[r['group']] += 1
     fin, fout = collections.Counter(), collections.Counter()
-    with open(os.path.join(base, 'functions.tsv'), encoding='utf-8') as f:
-        head = f.readline().rstrip('\n').split('\t')
-        b, c = head.index('binary'), head.index('scope')
-        for ln in f:
-            r = ln.rstrip('\n').split('\t')
-            grp = group_of.get(r[b], group_of.get(r[b].split('(')[0], ''))
-            (fin if r[c] == 'in' else fout)[grp] += 1
+    for r in inventory_io.read_table(os.path.join(base, 'functions.jsonl')):
+        grp = group_of.get(r['binary'], group_of.get(r['binary'].split('(')[0], ''))
+        (fin if r['scope'] == 'in' else fout)[grp] += 1
     rows = [(g['group'], g['scope'], nbin[g['group']], fin[g['group']], fout[g['group']], g['reason'])
             for g in scope['groups']]
     write(out, 'scope.tsv', ['group', 'scope', 'binaries', 'functions_in', 'functions_out', 'reason'], rows)
@@ -280,7 +266,7 @@ def generate(out, coverage_path=None):
         for n, size, members in structs(k):
             st.append((lab, n, size, members, 'in' if spre.match(n) else 'out', 'documented' if n in pages else 'undocumented'))
         for fn, addr, callee, n in panics(k):
-            # functions.tsv carries the prose label of a request name, so look the row up under that label.
+            # functions.jsonl carries the prose label of a request name, so look the row up under that label.
             pn.append((lab, fn, addr, callee, n, fscope.get((lab, inventory.scrub_request_names(fn)), 'out'),
                        'documented' if fn in known else 'undocumented'))
     write(out, 'syscalls.tsv', ['binary', 'table', 'number', 'index', 'handler', 'nargs', 'flags', 'arg_table',

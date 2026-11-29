@@ -40,6 +40,7 @@ import sys
 # The workspace comes from the current directory (tools/_workspace.py), not from this file's path.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 from _workspace import find_workspace  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,21 +67,19 @@ DRIVER_DOCS = tuple('software/opengl/' + name for name in ('libglcore-driver-fun
 def n32_scope():
     """Names of the N32 routines that the driver chapters already explain."""
     out = set()
-    with open(os.path.join(ROOT, LAYOUT.functions_table), newline='') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            if r['binary'] == BUILDS['n32'] and r['status'] == 'understood' and \
-                    r['doc'].split('#')[0] in DRIVER_DOCS:
-                out.add(r['name'])
+    for r in inventory_io.read_table(os.path.join(ROOT, LAYOUT.functions_table)):
+        if r['binary'] == BUILDS['n32'] and r['status'] == 'understood' and \
+                r['doc'].split('#')[0] in DRIVER_DOCS:
+            out.add(r['name'])
     return out
 
 
 def load_functions(path):
     """name -> (address, size) for names unique in the binary and not rejected."""
     rows = []
-    with open(os.path.join(ROOT, LAYOUT.functions_table), newline='') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            if r['binary'] == path:
-                rows.append(r)
+    for r in inventory_io.read_table(os.path.join(ROOT, LAYOUT.functions_table)):
+        if r['binary'] == path:
+            rows.append(r)
     counts = {}
     for r in rows:
         counts[r['name']] = counts.get(r['name'], 0) + 1

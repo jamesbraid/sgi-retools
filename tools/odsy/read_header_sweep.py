@@ -108,7 +108,7 @@ def mode_record(rgba, dbl, depth, sizes=(0, 0, 0, 0), index_bits=0, lvl=0):
 
 def main():
     path = sys.argv[1]
-    inv = os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv')
+    inv = os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl')
     r = Run(path, inv)
 
     def describe(name, rec):
