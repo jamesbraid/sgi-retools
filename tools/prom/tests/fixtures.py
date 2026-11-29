@@ -139,6 +139,76 @@ def jksw(payloads, loader=b'LOADER-' * 40, **pad):
     return (head + table).ljust(0x320, b'\0') + blob
 
 
+def bpe_block(data):
+    """One byte-pair block: replace the most frequent pair with an unused byte code, repeat, then write the pair
+    table (runs of pair entries; a count byte over 127 skips codes and is followed by one entry), the size and the data."""
+    used, data, pair = set(data), bytearray(data), {}
+    while True:
+        free = [c for c in range(256) if c not in used and c not in pair]
+        counts = {}
+        for a, b in zip(data, data[1:]):
+            counts[a, b] = counts.get((a, b), 0) + 1
+        best = max(counts, key=counts.get, default=None)
+        if not free or best is None or counts[best] < 3:
+            break
+        pair[free[0]] = best
+        out, i = bytearray(), 0
+        while i < len(data):
+            if i + 1 < len(data) and (data[i], data[i + 1]) == best:
+                out.append(free[0])
+                i += 2
+            else:
+                out.append(data[i])
+                i += 1
+        data = out
+
+    def entry(c):
+        return bytes(pair[c]) if c in pair else bytes([c])
+    table, i = bytearray(), 0
+    while i < 256:
+        if i in pair:
+            n = 1
+            while i + n < 256 and i + n in pair and n < 128:
+                n += 1
+            table.append(n - 1)
+            for c in range(i, i + n):
+                table += entry(c)
+            i += n
+        else:
+            skip = min(next((c for c in range(i, 256) if c in pair), 256) - i, 128)
+            table.append(127 + skip)
+            i += skip
+            if i < 256:
+                table += entry(i)
+                i += 1
+    return bytes(table) + struct.pack('>H', len(data)) + bytes(data)
+
+
+def bpe(data, block=3000):
+    """Byte-pair packed stream: data in blocks of at most block bytes."""
+    return b''.join(bpe_block(data[i:i + block]) for i in range(0, len(data), block))
+
+
+def visws_flash(modules, prefix=b'', entry=0x01100000, slack=0):
+    """A Visual Workstation flash: a 0x70-byte header (SHDR, length, firm, count, entry, version, sum word, 16-byte
+    section entries {type, source, destination, length}) and the modules. modules is a list of (type, destination,
+    bytes, or for type 2 a length); at most five. slack adds that many zero bytes after each packed module. 3 and 4 are packed, 2 is zero-filled, 1 is copied."""
+    top, body, table = 0xfff80000, b'', b''
+    for kind, dst, data in modules:
+        src = 0x70 + len(body)
+        if kind == 2:
+            table += struct.pack('<IIII', 2, 0, dst, data)
+            continue
+        stored = bpe(data) if kind in (3, 4) else data
+        table += struct.pack('<IIII', kind, top + src, dst, len(data))
+        body += stored + b'\0' * (-len(stored) % 4 + (slack if kind in (3, 4) else 0))
+    head = b'SHDR' + struct.pack('<I', len(body)) + b'firm' + struct.pack('<III', 0x01010400 | len(modules), 0, entry)
+    head += b'1005' + b'\0\0\0\0' + table.ljust(0x50, b'\0')
+    flash = head + body
+    flash = flash[:0x1c] + struct.pack('<I', -sum(struct.unpack('<%dI' % (len(flash) // 4), flash)) & 0xffffffff) + flash[0x20:]
+    return prefix + flash + b'\xff' * (-len(flash) % 0x100)
+
+
 def promgen64(segments):
     """segments: [(name, bytes, load, gzip?)] in a promgen64 container with the magic at 0x40."""
     head = bytearray(0x1000)

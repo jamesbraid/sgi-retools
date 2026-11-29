@@ -38,7 +38,7 @@
       "properties": {
         "name": {"type": "string"}, "id": {"$ref": "#/$defs/hex_or_null"}, "parent": {"type": ["string", "null"]},
         "offset": {"$ref": "#/$defs/hex"}, "stored_length": {"$ref": "#/$defs/hex"},
-        "compression": {"enum": ["none", "gzip", "compress"]}, "length": {"$ref": "#/$defs/hex"},
+        "compression": {"enum": ["none", "gzip", "compress", "bpe"]}, "length": {"$ref": "#/$defs/hex"},
         "sha256": {"$ref": "#/$defs/sha256"}, "format": {"enum": ["flat", "elf"]},
         "load": {"$ref": "#/$defs/hex_or_null"}, "entry": {"$ref": "#/$defs/hex_or_null"},
         "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}},
