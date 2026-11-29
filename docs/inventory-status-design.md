@@ -103,6 +103,19 @@ a pinned commit with no `roles.json`, is an error. `--skip-siblings` still skips
 `roles.json` depends only on the repository's own pages, so the pins cannot form a cycle. `inventory.py roles`
 writes it alone, which is how a repository gets its first one.
 
+## Page cache
+
+A page's parse depends only on its text, its path, the grader's code, whether it is an index page and whether it
+needs review. `status` keeps one pickled record per page under `.cache/inventory-pages/` (not committed): the
+page's entries, family blocks and their problems, and every name, file, number and definition hit in the order
+they were made. A record is named by a hash of the page's kind and path and holds the key it was made for: a hash of
+the page text as the parser reads it (generated blocks blanked), the path, the two flags and the sources of
+`inventory_grade.py`, `_families.py`, `inventory_common.py` and `inventory_io.py`. A changed page overwrites its
+own record, so the directory holds at most one per page. Every page, cached or not, goes through the same replay
+into the index, which numbers the hits as it appends them, so a warm run and a cold run write the same files. A record
+that cannot be read, or a directory that cannot be written, is skipped and costs only time. The template cap and the
+sibling role check read every page's entries and are not cached.
+
 ## Memory
 
 Workers are spawned, not forked, and the checklist build does not parse pages, so no worker inherits page
@@ -135,6 +148,7 @@ Pinned toolchain image, host load average about 115, so times are indicative.
 |---|---|---|
 | crime, checklist (16 workers, includes container start) | 577 s, one command | 18 s |
 | crime, status, no `root/`, siblings from `roles.json` | included above | 95 s, peak 0.83 GB |
+| crime, status with the page cache: cold, then warm (host load 125 to 330) | | 106 to 120 s, then 24 to 34 s |
 | kona, checklist (16 workers, 8 GiB cap) | killed at 8 GiB, exit 137 | 18 s, peak 2.9 GB, no OOM |
 | kona, status, no `root/` | never finished | 226 s, peak 2.0 GB |
 
@@ -142,7 +156,7 @@ Parity, crime: the seven tables exported back to TSV with `inventory.py export-t
 committed ones, `families.jsonl` matches `families.tsv` row for row, and all 60 `summary` rows (tables and
 per-binary) agree grade by grade. kona: all 108 summary rows agree with the committed `summary.tsv`.
 
-Status time is now the repository's own page parse, serial and pure Python. A per-file cache is the next saving.
+Status time is now the repository's own page parse, serial and pure Python; the page cache above is what removes it on a second run.
 
 ## Migration from the TSV tables
 
@@ -212,5 +226,4 @@ Add this to each RE repository's AGENTS.md, under its workflow section:
 
 - Only crime was migrated (as a spike branch, not for merge). kona's status was run without committing.
 - The consumer tools above still read the TSVs.
-- No per-file cache of the page parse; status is 95 s on crime and 226 s on kona.
 - The `re-inventory` runner, its image and the binaries store are not created.

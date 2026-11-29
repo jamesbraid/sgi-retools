@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -599,6 +600,99 @@ class StatusOnlyConfig(unittest.TestCase):
                                    "        w.get('docs')\n    return tk.get('docs') or []\n"))
         self.assertEqual(self.reads(defs, ['f']), {('tokens',), ('tokens', 'docs'), ('windows',),
                                                    ('windows', '*', 'docs')})
+
+
+class PageCache(Workspace):
+    """The per-page parse records under .cache/inventory-pages."""
+
+    def setUp(self):
+        super().setUp()
+        self.write('software/k/two.md', '# Two\n\n- `crmNever` is mentioned here and nothing more.\n')
+        self.cache = os.path.join(self.repo, '.cache/inventory-pages')
+
+    def outputs(self):
+        got = {}
+        for top in ('generated/inventory', 'COVERAGE.md', 'README.md'):
+            base = os.path.join(self.repo, top)
+            paths = [base] if os.path.isfile(base) else [os.path.join(d, f) for d, _s, fs in os.walk(base) for f in fs]
+            for p in paths:
+                if 'jsonl' in p and os.sep + 'status' + os.sep not in p and 'families' not in p:
+                    continue        # the checklist inputs
+                with open(p, encoding='utf-8') as f:
+                    got[os.path.relpath(p, self.repo)] = f.read()
+        return got
+
+    def parsed(self, **kw):
+        """The pages the status step parsed, not replayed from the cache."""
+        real, seen = grade.DocIndex.read_md, []
+        with mock.patch.object(grade.DocIndex, 'read_md', lambda me, rel, index: seen.append(rel) or real(me, rel, index)):
+            self.status(**kw)
+        return sorted(seen)
+
+    def test_warm_output_equals_cold_output(self):
+        self.assertEqual(len(self.parsed()), 4)
+        self.status()           # COVERAGE.md holds the block the first run wrote, so it is a new page
+        cold = self.outputs()
+        self.assertEqual(len(os.listdir(self.cache)), 4)
+        self.assertEqual(self.parsed(), [])
+        self.assertEqual(self.outputs(), cold)
+        shutil.rmtree(self.cache)
+        self.status()
+        self.assertEqual(self.outputs(), cold)
+
+    def test_editing_one_page_parses_only_that_page(self):
+        self.status()
+        self.status()
+        self.write('software/k/two.md', '# Two\n\n- `crmNever` is mentioned here, still nothing more.\n')
+        self.assertEqual(self.parsed(), ['software/k/two.md'])
+        self.assertEqual(len(os.listdir(self.cache)), 4, 'the new record replaces the old one')
+
+    def test_editing_the_grader_invalidates_every_record(self):
+        self.status()
+        self.status()
+        with mock.patch.object(grade, '_GRADER_VERSION', 'another grader'):
+            self.assertEqual(len(self.parsed()), 4)
+        self.assertEqual(len(self.parsed()), 4, 'the records of the other grader are not read back')
+
+    def test_the_key_names_the_page_its_path_and_how_it_is_read(self):
+        k = grade.page_key('md', 'a.md', False, False, b'x')
+        for other in (('md', 'b.md', False, False, b'x'), ('md', 'a.md', True, False, b'x'),
+                      ('md', 'a.md', False, True, b'x'), ('md', 'a.md', False, False, b'y'),
+                      ('h', 'a.md', False, False, b'x')):
+            self.assertNotEqual(grade.page_key(*other), k, other)
+
+    def test_a_cache_that_cannot_be_written_or_read_changes_nothing(self):
+        self.status()
+        want = self.outputs()
+        shutil.rmtree(self.cache)
+        os.makedirs(os.path.dirname(self.cache), exist_ok=True)
+        with open(self.cache, 'w') as f:        # a file where the directory should be
+            f.write('x')
+        self.status()
+        self.assertEqual(self.outputs(), want)
+        os.remove(self.cache)
+        os.makedirs(self.cache)
+        for n in ('0' * 64 + '.pkl',):
+            with open(os.path.join(self.cache, n), 'wb') as f:
+                f.write(b'not a pickle')
+        self.assertEqual(len(self.parsed()), 4)
+        self.assertEqual(self.outputs(), want)
+        with open(os.path.join(self.cache, os.listdir(self.cache)[0]), 'wb') as f:
+            f.write(b'\x80truncated')
+        self.status()
+        self.assertEqual(self.outputs(), want)
+
+
+class RoleHedgeGuard(unittest.TestCase):
+    def test_the_per_name_pattern_is_built_only_when_the_text_says_what(self):
+        subj = frozenset({('id', 'crmFoo')})
+        with mock.patch.object(grade.re, 'search', wraps=grade.re.search) as search:
+            self.assertIsNone(grade.role_hedge('It copies the block.', subj))
+            self.assertEqual(search.call_count, 0)
+            m = grade.role_hedge('What `crmFoo` does is not shown.', subj)
+            self.assertIsNotNone(m)
+            self.assertEqual(search.call_count, 1)
+
 
 
 class ExportTsv(Workspace):

@@ -5,8 +5,10 @@ import collections
 import difflib
 import fnmatch
 import glob
+import hashlib
 import json
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -181,7 +183,7 @@ def role_hedge(text, subj=frozenset()):
     if m:
         return m
     names = sorted({re.escape(k[1]) for k in subj if k[0] == 'id'}, key=len, reverse=True)
-    if names:
+    if names and 'what' in text.lower():
         return re.search(r"\bwhat\s+`?(?:" + '|'.join(names) + r")`?\s+(?:does|is\s+for)\s+(?:is|remains|stays)\s+"
                          + _NOT_SHOWN + r"\b", text, re.I)
     return None
@@ -913,10 +915,64 @@ class Hit:
         return 'located' if self.templated() or self.reused() else self.raw()
 
 
+_GRADER_VERSION = None
+
+
+def grader_version():
+    """A hash of the code a page's parse result is a function of."""
+    global _GRADER_VERSION
+    if _GRADER_VERSION is None:
+        h = hashlib.sha256()
+        for name in ('inventory_grade.py', '_families.py', 'inventory_common.py', 'inventory_io.py'):
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), 'rb') as f:
+                h.update(f.read() + b'\0')
+        _GRADER_VERSION = h.hexdigest()
+    return _GRADER_VERSION
+
+
+def page_key(kind, rel, index, needs_review, data):
+    h = hashlib.sha256()
+    for part in (grader_version(), kind, rel, str(index), str(needs_review)):
+        h.update(part.encode() + b'\0')
+    h.update(data)
+    return h.hexdigest()
+
+
+def load_record(path, key):
+    """The cached parse of a page, or None when there is none, it is for other input or it cannot be read."""
+    if path is None:
+        return None
+    try:
+        with open(path, 'rb') as f:
+            got_key, rec = pickle.load(f)
+    except Exception:
+        return None
+    return rec if got_key == key else None
+
+
+def store_record(path, key, rec):
+    """Write the record beside the others, replacing the page's older one. A cache that cannot be written is
+    skipped: it only makes the next run slower."""
+    if path is None:
+        return
+    tmp = '%s.%d.tmp' % (path, os.getpid())
+    try:
+        blob = pickle.dumps((key, rec), pickle.HIGHEST_PROTOCOL)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, 'wb') as f:
+            f.write(blob)
+        os.replace(tmp, path)
+    except (OSError, pickle.PickleError, RecursionError):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 class DocIndex:
     """Where the repository's own text mentions each name and number."""
 
-    def __init__(self, repo, cfg, siblings=None):
+    def __init__(self, repo, cfg, siblings=None, cache=None):
         self.names = collections.defaultdict(list)
         self.files = collections.defaultdict(list)
         self.hexes = collections.defaultdict(list)     # value -> [(hit, plus)]
@@ -928,6 +984,7 @@ class DocIndex:
         self.entry_log = []                            # (file, first line, folded kind, subject, entry) of each, for lint
         self.repo = repo
         self.cfg = cfg
+        self.cache = cache                             # directory of per-page parse records, or None
         d = cfg['docs']
         index = set()
         for p in d.get('index', []):
@@ -942,11 +999,11 @@ class DocIndex:
                     if rel in seen or rel in skip:
                         continue
                     seen.add(rel)
-                    (self.read_md if kind == 'md' else self.read_header)(rel, rel in index)
+                    self.read_page(kind, rel, rel in index)
         for rel in sorted(index):
             if rel not in seen and rel not in skip and os.path.isfile(os.path.join(self.repo, rel)):
                 seen.add(rel)
-                self.read_md(rel, True)
+                self.read_page('md', rel, True)
         dumps = set()
         for p in d.get('dumps', []):
             dumps.update(expand(self.repo, p))
@@ -955,9 +1012,57 @@ class DocIndex:
                 if rel in seen or rel in skip or rel in dumps:
                     continue
                 seen.add(rel)
-                self.read_table(rel)
+                self.read_page('table', rel, False)
         self.cap_entries()
         self.sibling_report = self.check_siblings(siblings)
+
+    def read_page(self, kind, rel, index):
+        """Add one page. What parsing a page gives depends only on the page, its path, the grader's code, `index`
+        and whether it needs review, so the result is cached per page and replayed here in file order."""
+        if kind == 'md':
+            with open(os.path.join(self.repo, rel), encoding='utf-8', errors='replace') as f:
+                data = '\n'.join(md_lines(rel, f.read())).encode()      # the text the parser sees
+        else:
+            with open(os.path.join(self.repo, rel), 'rb') as f:
+                data = f.read()
+        key = page_key(kind, rel, index, review_required(self.cfg, rel), data)
+        path = os.path.join(self.cache, hashlib.sha256((kind + ' ' + rel).encode()).hexdigest() + '.pkl') \
+            if self.cache else None
+        rec = load_record(path, key)
+        if rec is None:
+            page = DocIndex(self.repo, {'docs': {}, 'review_required': self.cfg.get('review_required', [])})
+            if kind == 'table':
+                page.read_table(rel)
+            else:
+                (page.read_md if kind == 'md' else page.read_header)(rel, index)
+            rec = page.record()
+            store_record(path, key, rec)
+        self.replay(rec)
+
+    def record(self):
+        """What parsing one page left in this (scratch) index, hits flattened in the order they were made."""
+        hits = ([('names', k, None, h) for k, hs in self.names.items() for h in hs]
+                + [('files', k, None, h) for k, hs in self.files.items() for h in hs]
+                + [('hexes', k, plus, h) for k, hs in self.hexes.items() for h, plus in hs]
+                + [('decs', k, None, h) for k, hs in self.decs.items() for h in hs]
+                + [('defs', k, None, h) for k, hs in self.defs.items() for h in hs])
+        hits.sort(key=lambda e: e[3].order)
+        return {'hits': hits, 'n': self.order, 'entries': self.entries, 'entry_log': self.entry_log,
+                'families': self.families, 'family_problems': self.family_problems}
+
+    def replay(self, rec):
+        """Append a page's record: its hits take the next order numbers, as if the page had been parsed here."""
+        base, renumbered = self.order, set()
+        for name, k, plus, h in rec['hits']:
+            if id(h) not in renumbered:
+                renumbered.add(id(h))
+                h.order += base
+            getattr(self, name)[k].append(h if plus is None else (h, plus))
+        self.order = base + rec['n']
+        self.entries += rec['entries']
+        self.entry_log += rec['entry_log']
+        self.families += rec['families']
+        self.family_problems += rec['family_problems']
 
     def cap_entries(self):
         """Mark each entry that shares too many sentences with the others as templated."""
@@ -1044,9 +1149,7 @@ class DocIndex:
             self.decs[v].append(hit(('dec', v), True, dctx))
 
     def read_md(self, rel, index):
-        lines = open(os.path.join(self.repo, rel), encoding='utf-8', errors='replace').read().split('\n')
-        if rel.endswith('coverage.md') or any(inventory_io.README_BEGIN in ln for ln in lines):
-            lines = strip_generated(lines)
+        lines = md_lines(rel, open(os.path.join(self.repo, rel), encoding='utf-8', errors='replace').read())
         section, ref = '', rel
         fence = False
         # paragraphs carry the "no shipped software" label to every line in them
@@ -1379,6 +1482,14 @@ class DocIndex:
 
 def in_files(f, files):
     return files is None or globs_match(f, files)
+
+
+def md_lines(rel, text):
+    """The lines of a prose page as the parser reads them: a generated block is blanked."""
+    lines = text.split('\n')
+    if rel.endswith('coverage.md') or any(inventory_io.README_BEGIN in ln for ln in lines):
+        lines = strip_generated(lines)
+    return lines
 
 
 def strip_generated(lines):
@@ -1776,6 +1887,7 @@ def load_sibling_roles(repo, cfg, given, problems, new_pins, skip=False, update=
 
 
 ROLES_FILE = 'roles.json'
+PAGE_CACHE = '.cache/inventory-pages'
 
 
 def cmd_status(repo, a):
@@ -1801,7 +1913,7 @@ def cmd_status(repo, a):
     writes = {}
     if a.update_pins:
         writes[sibling_pins(repo)] = json.dumps(pins, indent=2, sort_keys=True) + '\n'
-    docs = DocIndex(repo, cfg, siblings)
+    docs = DocIndex(repo, cfg, siblings, os.path.join(repo, PAGE_CACHE))
     if docs.family_problems:
         sys.exit('inventory: refusing to write status, a family entry is wrong:\n  ' + '\n  '.join(docs.family_problems))
     sibrep = docs.sibling_report
@@ -1925,7 +2037,7 @@ def summarise(a, out, meta):
 
 def cmd_roles(repo, a):
     cfg = json.load(open(a.config, encoding='utf-8'))
-    docs = DocIndex(repo, cfg, None)
+    docs = DocIndex(repo, cfg, None, os.path.join(repo, PAGE_CACHE))
     rel = os.path.join(os.path.relpath(a.out, repo), ROLES_FILE)
     return apply_writes(repo, a, {rel: roles_file(cfg, docs)})
 
