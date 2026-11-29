@@ -1,0 +1,209 @@
+# Inventory status in every RE repository
+
+Each RE repository carries its own always-current status: how many of the functions, register offsets, tokens,
+ioctls, microcode routines and binaries its binaries contain have a written, graded explanation. There is no
+central overview job. sgi-retools stays a shared library; `tools/inventory.py` is the only tool.
+
+## Why it changed
+
+One inventory run took about ten minutes on crime and never finished on kona. A profile of crime (host load
+near 150) put 67% of the serial time in parsing the sibling repositories' pages, 16% in parsing the repository's
+own pages and 16% in the binaries. kona was killed by the 8 GiB container cap at both 16 and 6 workers, because
+forked workers each grew to the size of a parent that had already parsed every page (about 1.9 GB each).
+
+The binaries change a few times a year. The pages change on every commit. So the work is split along that line.
+
+## Two halves
+
+**Checklist.** The rows found in the binaries and the config: `binaries`, `functions`, `mmio`, `tokens`,
+`ioctls`, `ucode`, `spec-registers`. It needs `root/` and the toolchain container. It runs
+`inventory.py checklist` and does nothing when the committed key matches.
+
+**Status.** The checklist rows matched against the repository's pages and headers. It runs
+`inventory.py status`, needs python3 only (no `root/`, no objdump, no pyelftools), and rewrites the status
+files, `summary.json`, `roles.json`, and the generated blocks of `COVERAGE.md` and `README.md`. It refuses to run
+if the committed checklist key is stale. `status --check` writes nothing and exits 1 if any committed output
+differs.
+
+A family block in a page (a byte pattern that credits many identical routines) needs function bytes. The
+checklist therefore stores each family's byte-check result in `families-check.jsonl`, keyed by a hash of the
+family's pattern, fields and globs. Rewording a family's role text costs no rebuild. Adding a family or editing
+its pattern changes the key, and the status step says so.
+
+## The key and when a rebuild happens
+
+The key is a sha256 of these parts, which `checklist.json` records beside it so a mismatch can name the part:
+
+| Part | What it covers |
+|---|---|
+| `manifest` | `tools/config/inventory-root.sha256`, the pinned hash of every binary read |
+| `config` | `tools/config/inventory-config.json` without the settings only the status step reads: `docs`, `siblings`, `family`, `review_required`, the page lists and matching rules of `tokens` and `ioctls`, the page lists of windows and regions, and each base's `why`. `STATUS_ONLY_CONFIG` lists them, and a test checks the list against the code |
+| `inputs` | repository files the config names outside `root/` (a header or table a token or microcode source reads) |
+| `families` | the byte-check keys of the family blocks in the pages |
+| `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.tsv`. Not the status renderer or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
+| `toolchain` | the first line of `objdump --version` and of `dwarfdump --version`, and the pyelftools version |
+
+A rebuild is due when `inventory.py key --check` exits 1. In practice that means: a new IRIX file or a changed
+binary (the manifest), an edit to the config or to a header a token source reads, a new or edited family block,
+or a retools bump that touches `inventory.py`. Page edits never change the key. The status step cannot run
+objdump, so it compares every part except `toolchain`; `key --check` on a machine with the toolchain compares all.
+
+The build is deterministic: the same key gives the same files from any clone.
+
+"Current" means the committed key matches, so `root/` is not compared with the manifest until the manifest moves: `checklist` skips on a matching key before it checks `root/`. The status step reads `checklist.json` and verifies each table against its recorded sha256, so a merge that mixed two checklists with equal row counts is refused.
+
+## Files, in `generated/inventory/`
+
+Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is generated and committed.
+
+| File | Written by | Content |
+|---|---|---|
+| `checklist.json` | checklist | key and its parts, row counts, the sha256 of each table and of `families-check.jsonl`, images in scope, register access sites, scope rules report |
+| `<table>.jsonl` (7 tables) | checklist | one row per line: the old TSV columns minus `status`, `doc`, `section`, plus the `_` inputs the status step needs |
+| `families-check.jsonl` | checklist | byte-check result of each family block against each candidate function |
+| `status/<table>.jsonl` | status | `{row, state, grade, doc, section}` for each row the pages mention; a row absent here is To do and undocumented. `row` is the 0-based line in `<table>.jsonl` |
+| `families.jsonl` | status | one row per family member, as `families.tsv` was |
+| `summary.json` | status | per table: rows, out of scope, `to_do`, `partial`, `done`, percentages, and the finer `grades` behind the states |
+| `roles.json` | status | for siblings: function name to the masked role text of this repository's entries, one function per line |
+| `audits.tsv` | by hand | independent audits, unchanged |
+
+JSON is written with sorted keys and no spaces, one row per line, so a diff shows the rows that changed. Vendor
+driver-request names are replaced by their prose labels in every cell, as they were in the TSVs.
+
+## States
+
+| State | Today's grades | One line |
+|---|---|---|
+| To do | undocumented, named only | no entry explains it, or an entry only mentions it |
+| Partial | located | an entry cites where it is but not what it does |
+| Done | understood, no software dependency | an entry states a role and effect with a derivation of its own, or says no shipped software depends on it |
+
+The rules for each grade are unchanged. The finer grade stays in `status/*.jsonl` and `summary.json` because
+audits and reading rounds still use it (a named-only row is a better next target than an undocumented one).
+
+## Siblings through roles.json
+
+The copied-description rule caps an entry at Partial when its role text is, or is at least 90% like, the text of
+a same-named function in a sibling repository. Each repository's status step writes `roles.json`: for every
+entry whose subject is a function name, the masked role clause (the same `role_signature` the check always
+used). The status step reads each sibling's `roles.json` at the commit pinned in
+`tools/config/inventory-siblings.json`, with `git show <commit>:generated/inventory/roles.json`. No sibling page
+is read or parsed, and the result does not depend on the sibling's working tree. A sibling of the same family, or
+a pinned commit with no `roles.json`, is an error. `--skip-siblings` still skips and says so in the outputs.
+
+`roles.json` depends only on the repository's own pages, so the pins cannot form a cycle. `inventory.py roles`
+writes it alone, which is how a repository gets its first one.
+
+## Memory
+
+Workers are spawned, not forked, and the checklist build does not parse pages, so no worker inherits page
+state. Results are merged as each worker finishes instead of being held as a list. The status step holds one
+page index and nothing else large.
+
+## CI
+
+`tools/templates/re-inventory.yml` is the template for each repository's `.forgejo/workflows/re-inventory.yml`.
+
+- **status** runs on every push and pull request on any runner. It fetches retools and the siblings at their
+  pins, runs `key --check` (fails if the checklist is stale) and `status --check` (fails if a committed output
+  differs from what the pages give).
+- **plan** says whether the push moved `generated/inventory/checklist.json` against its base.
+- **checklist** runs only when the key moved, on a runner labelled `re-inventory` with
+  `/storage/nvme/origami/re-roots/<repo>/` mounted read-only at `/re-roots/<repo>/`. It links `root`, runs
+  `inventory.py checklist --force` and fails if `git status --porcelain` lists anything under `generated/inventory/` or the root manifest, which also catches a file the rebuild added. It verifies the committed rebuild; an
+  author still rebuilds locally and commits.
+
+That runner does not exist yet. The runner findings (no runner job container can mount a host path today; a
+user-scoped runner with `valid_volumes` and `job_options` is the route) are in the spike report of 2026-11-28.
+The image behind the label needs the toolchain, git and python3, and no JavaScript actions, so the template
+uses plain `git`. Until the runner exists the `checklist` job queues forever, so enable it only after.
+
+## Measured
+
+Pinned toolchain image, host load average about 115, so times are indicative.
+
+| | Old tool | New |
+|---|---|---|
+| crime, checklist (16 workers, includes container start) | 577 s, one command | 18 s |
+| crime, status, no `root/`, siblings from `roles.json` | included above | 95 s, peak 0.83 GB |
+| kona, checklist (16 workers, 8 GiB cap) | killed at 8 GiB, exit 137 | 18 s, peak 2.9 GB, no OOM |
+| kona, status, no `root/` | never finished | 226 s, peak 2.0 GB |
+
+Parity, crime: the seven tables exported back to TSV with `inventory.py export-tsv` are byte-identical to the
+committed ones, `families.jsonl` matches `families.tsv` row for row, and all 60 `summary` rows (tables and
+per-binary) agree grade by grade. kona: all 108 summary rows agree with the committed `summary.tsv`.
+
+Status time is now the repository's own page parse, serial and pure Python. A per-file cache is the next saving.
+
+## Migration from the TSV tables
+
+For each RE repository, in order:
+
+1. Bump retools to a commit with this change. Run `inventory.py roles` and commit `generated/inventory/roles.json`
+   alone. Land it. Do this in every sibling first: a pin needs a commit that has the file.
+2. Run `inventory.py status --update-pins` to move the pins to those commits. Run `inventory.py checklist
+   --update-root-manifest` only if the manifest is stale. Then run the checklist, then `status`.
+3. Check parity: `inventory.py export-tsv --to <dir>` against the old TSVs, then `git rm` the TSVs (keep
+   `audits.tsv`). Change `.gitattributes` to mark `*.jsonl` and `*.json` in `generated/inventory/` `-merge`.
+4. Copy the CI template, add the AGENTS.md text below, update `generated/inventory/README.md` to the three
+   states and the new file list.
+
+Tools that still read `functions.tsv`, `binaries.tsv`, `mmio.tsv`, `ioctls.tsv` or `tokens.tsv` need one change
+each, to `inventory_io.load_table(out_dir, table)`, which returns the old row dicts with `status`, `doc` and
+`section` joined in: `reading_round.py`, `grade_readings.py`, `facts.py`, `chips/gen_scope.py`,
+`kudzu/os_tables.py`, `kudzu/gen-scope.py`, `kona/changebasis_n64_matrix.py`, `kona/build_equivalence.py`,
+`voyager/register_table.py`, `ghidra/types/kona-types/tests/check.py`. Until each is moved, `export-tsv` gives it
+the old files.
+
+The per-repository scripts under `tools/odsy/` and `tools/crime/crm_exec/` that read `docs/inventory/` were
+already stale and are not part of this.
+
+## AGENTS.md changes
+
+Add this to each RE repository's AGENTS.md, under its workflow section:
+
+```
+## Inventory status
+
+- Never edit anything under `generated/inventory/`, nor the `inventory:` and `re-status:` blocks of
+  `COVERAGE.md` and `README.md`. They are generated. Fix the page or header, then regenerate.
+- Before pushing a change to a page or header, run `retools/tools/re-run python3 retools/tools/inventory.py
+  status` (no `root/` needed) and commit what it changes in the same commit as the page.
+- Rebuild the checklist with `retools/tools/re-run python3 retools/tools/inventory.py checklist` (needs
+  `root/`) only when `inventory.py key --check` says it is stale: you changed the binaries, the inventory
+  config, a header or table the config names, a family block's pattern, or retools' `inventory.py`.
+  Commit the rebuilt files with that change.
+- To do: no entry explains the row, or an entry only names it. Partial: an entry says where it is but not
+  what it does. Done: an entry states its role and effect with a derivation of its own, or says no shipped
+  software depends on it.
+- The README block is produced by `inventory.py status` from `generated/inventory/summary.json`, between
+  `<!-- re-status:begin -->` and `<!-- re-status:end -->`. If a README has no markers, status inserts them after
+  the first paragraph.
+- When CI fails the status check: run `inventory.py status` locally and commit the result. If it says the
+  checklist is stale, run `inventory.py key` to see which part changed and rebuild the checklist. If a sibling
+  pin has no `roles.json`, run `inventory.py status --update-pins` after the sibling has landed one. Never
+  rebase around a generated file: take either side and regenerate.
+```
+
+## Names for James to confirm
+
+- Commands: `inventory.py checklist`, `status`, `key`, `roles`, `export-tsv`; `inventory_io.py` and
+  `inventory_io.load_table`.
+- Files: `checklist.json`, `<table>.jsonl`, `families-check.jsonl`, `families.jsonl`, `status/<table>.jsonl`,
+  `summary.json`, `roles.json`.
+- JSON keys and strings: `to_do`, `partial`, `done`, `pct_partial_or_done`; states written "To do", "Partial", "Done".
+- README markers `<!-- re-status:begin -->` / `<!-- re-status:end -->`, and a README block in every repository.
+- Workflow `re-inventory` with jobs `status`, `plan`, `checklist`; runner label `re-inventory`; mount
+  `/re-roots/<repo>/` read-only. A read token for the siblings as well as retools (`RETOOLS_READ_TOKEN` is only
+  known to read retools).
+- Whether `roles.json` should hold every entry with a function subject (it does now, as the old check did) or
+  only entries that reach Done.
+
+## Not done
+
+- Only crime was migrated (as a spike branch, not for merge). kona's status was run without committing.
+- The consumer tools above still read the TSVs.
+- `DocIndex` and the grading rules live in `inventory.py`, so a grading edit changes the `tool` part and forces a
+  rebuild that needs binaries. Moving them into their own module would remove that.
+- No per-file cache of the page parse; status is 95 s on crime and 226 s on kona.
+- The `re-inventory` runner, its image and the binaries store are not created.
