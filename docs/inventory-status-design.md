@@ -131,7 +131,7 @@ page index and nothing else large.
   differs from what the pages give).
 - **plan** says whether the push moved `generated/inventory/checklist.json` against its base.
 - **checklist** runs only when the key moved, on a runner labelled `re-inventory` with
-  `/storage/nvme/origami/re-roots/<repo>/` mounted read-only at `/re-roots/<repo>/`. It links `root`, runs
+  the repository's prepared root mounted read-only at `/re-roots/<repo>/`. It links `root`, runs
   `inventory.py checklist --force` and fails if `git status --porcelain` lists anything under `generated/inventory/` or the root manifest, which also catches a file the rebuild added. It verifies the committed rebuild; an
   author still rebuilds locally and commits.
 
