@@ -295,16 +295,63 @@ class Siblings(Workspace):
             self.status(skip_siblings=False, update_pins=True)
         self.assertIn('own family', str(ex.exception))
 
-    def test_a_pin_without_roles_json_says_how_to_move_it(self):
-        path, _head = self.sibling({})
+    def test_a_same_family_pin_without_roles_json_is_skipped_not_refused(self):
+        path, _head = self.sibling({}, family='crime')
+        self.drop_roles(path)
+        self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
+        self.assertIn('skipped sib: no roles.json at', self.read('README.md'))
+
+    def drop_roles(self, path):
         os.remove(os.path.join(path, 'generated/inventory/roles.json'))
         with open(os.path.join(path, 'other.txt'), 'w') as f:
             f.write('x')
         git('add', '-A', cwd=path)
         git('commit', '-q', '-m', 'drop roles', cwd=path)
-        with self.assertRaises(SystemExit) as ex:
+
+    def test_a_pin_without_roles_json_is_skipped_by_name(self):
+        path, _head = self.sibling({})
+        self.drop_roles(path)
+        self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
+        pin = json.loads(self.read('tools/config/inventory-siblings.json'))['sib']
+        self.assertIn('cross-workspace check: skipped sib: no roles.json at ' + pin[:12], self.read('README.md'))
+        self.assertIn('Skipped: sibling sib (no roles.json at %s)' % pin[:12], self.read('COVERAGE.md'))
+        self.assertEqual(json.loads(self.read('generated/inventory/summary.json'))['inputs']['siblings'],
+                         {'sib': 'skipped'})
+        self.assertEqual(self.status(skip_siblings=False, check=True)[0], 0)
+
+    def test_moving_the_pin_to_a_commit_with_roles_json_turns_the_check_on(self):
+        path, _head = self.sibling({})
+        self.drop_roles(path)
+        self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
+        self.assertEqual(self.summary()['functions']['reused'], 0)
+        with open(os.path.join(path, 'generated/inventory/roles.json'), 'w') as f:
+            f.write(io_.roles_text('odsy', {'crmCksum': [grade.role_signature(ROLE)]}))
+        git('add', '-A', cwd=path)
+        git('commit', '-q', '-m', 'roles', cwd=path)
+        head = subprocess.run(['git', '-C', path, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.status(skip_siblings=False)[0], 0)
+        self.assertEqual(self.summary()['functions']['reused'], 0, 'the old pin stays skipped until it moves')
+        self.assertEqual(self.status(skip_siblings=False, update_pins=True)[0], 0)
+        self.assertEqual(json.loads(self.read('tools/config/inventory-siblings.json'))['sib'], head)
+        self.assertEqual(self.summary()['functions']['reused'], 1)
+        self.assertIn('sib ' + head[:12], self.read('README.md'))
+
+    def test_a_git_failure_listing_the_pin_is_an_error(self):
+        self.sibling({})
+        real = grade.git
+
+        def failing(path, *args):
+            if args[:1] == ('ls-tree',):
+                return subprocess.CompletedProcess(args, 128, '', 'fatal: simulated failure')
+            return real(path, *args)
+
+        with mock.patch.object(grade, 'git', failing), self.assertRaises(SystemExit) as ex:
             self.status(skip_siblings=False, update_pins=True)
-        self.assertIn('no generated/inventory/roles.json', str(ex.exception))
+        self.assertIn('cannot list generated/inventory/roles.json at commit', str(ex.exception))
+
+    def test_skip_siblings_names_each_skipped_sibling_in_the_readme(self):
+        self.assertEqual(self.status()[0], 0)
+        self.assertIn('cross-workspace check: skipped sib: skipped by --skip-siblings.', self.read('README.md'))
 
     def test_a_malformed_roles_json_is_a_problem_not_a_crash(self):
         for text in ('not json', '[]', '{"family":"odsy"}', '{"family":"odsy","roles":{"f":"text"}}',

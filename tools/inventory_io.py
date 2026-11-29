@@ -89,9 +89,10 @@ def readme_block(srows, meta, sib):
     for r in srows:
         lines.append('| %s | %d | %d | %d | %d | %s |' % (r['table'], r['rows'], r['to_do'], r['partial'], r['done'],
                                                        r['pct_done']))
+    checked = ['%s %s' % (n, c[:12]) for n, c in sorted(sib['commits'].items())]
+    checked += ['skipped %s: %s' % (n, why) for n, why in sib['skipped'] if n != '(none)']
     lines += ['', 'Checklist key `%s` (%d files in scope); cross-workspace check: %s.' % (
-        meta['key'][:12], meta['images'], ', '.join('%s %s' % (n, c[:12]) for n, c in sorted(sib['commits'].items()))
-        if sib['commits'] else 'skipped'), README_END]
+        meta['key'][:12], meta['images'], ', '.join(checked) or 'skipped'), README_END]
     return '\n'.join(lines)
 
 
