@@ -26,11 +26,23 @@ on:
 
 jobs:
   toolchain:
-    runs-on: ubuntu-latest
+    # The docker runner label: the projects runners have no docker socket. The label's default job image has
+    # no docker CLI, so the job names its own.
+    runs-on: ${{ vars.RE_DOCKER_RUNNER }}
     timeout-minutes: 45
+    container:
+      image: docker.io/library/docker:29.8.0-cli
     steps:
+      # No JS actions: the runner injects a glibc node for them, which does not run in this alpine image.
       - name: Check out the repository
-        uses: https://code.forgejo.org/actions/checkout@v4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          apk add --no-cache git >/dev/null
+          git init -q .
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Build the toolchain image
         run: docker build -q -t re-toolchain:ci -f tools/Containerfile .
       - name: Run the m2c extractor tests in it
@@ -42,3 +54,23 @@ jobs:
           docker start -a "$cid" || status=$?
           docker rm -f "$cid" >/dev/null
           exit $status
+      # origami-re-ci runs the inventory checklist in this image and pulls it by the tag re-run computes, the
+      # first 12 hex digits of the Containerfile's sha256. Only main publishes, so a branch cannot replace what the
+      # runner uses, and an existing tag is left alone: a rebuild is not byte-identical and the runner would keep
+      # whichever copy it pulled first. Packages belong to their namespace owner, so the push uses jamesb-ci-bot's
+      # token.
+      - name: Publish the image under its Containerfile hash
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
+        run: |
+          set -eu
+          image=${GITHUB_SERVER_URL#https://}/jamesb-ci-bot/re-toolchain:$(sha256sum tools/Containerfile | cut -c1-12)
+          printf '%s' "$REGISTRY_TOKEN" | docker login ${GITHUB_SERVER_URL#https://} -u jamesb-ci-bot --password-stdin
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "$image already published"
+          else
+            docker tag re-toolchain:ci "$image"
+            docker push "$image"
+          fi
+          docker logout ${GITHUB_SERVER_URL#https://}
