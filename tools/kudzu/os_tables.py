@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kernel tables the shared inventory does not measure: system calls, kernel structures and panic sites.
 
-Usage: retools/tools/kudzu/os_tables.py [--out docs/inventory] [--release 6.5.30] [--check]
+Usage: retools/tools/kudzu/os_tables.py [--out generated/inventory] [--release 6.5.30] [--check]
 
 --release limits the tables to the kernels of one release under root/. Without it every root/<release>/unix.IP*
 is read, so a release whose kernels are not yet documented adds rows the docs do not describe. The committed
@@ -14,35 +14,35 @@ columns read docs/*.md and the scope columns read generated/inventory/functions.
 change or a new scope group makes the committed tables stale until they are regenerated.
 
 Run it from the repository root with root/ populated, inside the toolchain container
-(retools/tools/re-run python3 retools/tools/kudzu/os_tables.py). It writes three tab-separated tables beside the output of
+(retools/tools/re-run python3 retools/tools/kudzu/os_tables.py). It writes JSONL tables, one row per line, beside the output of
 retools/tools/inventory.py. Nothing here is hand-edited, and the output is deterministic.
 
-  syscalls.tsv  one row per entry of each system call table (`sysent` and `irix5_64_sysent`) per kernel
-                image, from tools/syscall_table.py: the table, the entry index, the call number, the
-                handler symbol the entry's function pointer resolves to, the argument-count byte and the
-                raw flag bytes of the entry. The layout (three doublewords per entry: counts and flags,
-                handler, argument-size table) is confirmed against the dispatcher's loads by the extractor.
-  structs.tsv   one row per named structure in a kernel image's DWARF: byte size and member count. Only the
-                kernel images (root/*/unix.*) are read. The DWARF also names the files that declare each
-                structure; they are not written down, because the paths are the layout of a source tree.
-                Status is `documented` when docs/structs/<name>.md exists: retools/tools/kudzu/struct_fields.py writes that
-                page only after two kernels agree on the layout.
-  panics.tsv    one row per calling function and callee in {panic, cmn_err, assfail, nopanicdebugger, printf, sync_printf,
-                dri_printf, icmn_err, icmn_err_tag, cmn_err_tag} found
-                in the linked kernels' text by decoding jal targets: the function, its address and the
-                number of call sites. Message strings are not recovered here (retools/tools/kudzu/panic_sites.py reads them).
+  syscalls.jsonl  one row per entry of each system call table (`sysent` and `irix5_64_sysent`) per kernel
+                  image, from tools/syscall_table.py: the table, the entry index, the call number, the
+                  handler symbol the entry's function pointer resolves to, the argument-count byte and the
+                  raw flag bytes of the entry. The layout (three doublewords per entry: counts and flags,
+                  handler, argument-size table) is confirmed against the dispatcher's loads by the extractor.
+  structs.jsonl   one row per named structure in a kernel image's DWARF: byte size and member count. Only the
+                  kernel images (root/*/unix.*) are read. The DWARF also names the files that declare each
+                  structure; they are not written down, because the paths are the layout of a source tree.
+                  Status is `documented` when docs/structs/<name>.md exists: retools/tools/kudzu/struct_fields.py writes that
+                  page only after two kernels agree on the layout.
+  panics.jsonl    one row per calling function and callee in {panic, cmn_err, assfail, nopanicdebugger, printf, sync_printf,
+                  dri_printf, icmn_err, icmn_err_tag, cmn_err_tag} found
+                  in the linked kernels' text by decoding jal targets: the function, its address and the
+                  number of call sites. Message strings are not recovered here (retools/tools/kudzu/panic_sites.py reads them).
 
-  selectors.tsv one row per `syssgi` selector that reaches code of its own, per kernel image, from
-                tools/syssgi_selectors.py: the jump table or compare tree it came from, the selector, the
-                code address it reaches and the first routine that code calls (`first_call`, a heuristic:
-                blank when the block branches first). `shared` marks targets that several selectors reach.
-                Other selector functions (`sysmp` and the like) are not generated yet.
-  formats.tsv   the container and section kinds the kernel images use.
+  selectors.jsonl one row per `syssgi` selector that reaches code of its own, per kernel image, from
+                  tools/syssgi_selectors.py: the jump table or compare tree it came from, the selector, the
+                  code address it reaches and the first routine that code calls (`first_call`, a heuristic:
+                  blank when the block branches first). `shared` marks targets that several selectors reach.
+                  Other selector functions (`sysmp` and the like) are not generated yet.
+  formats.jsonl   the container and section kinds the kernel images use.
 
 Each row has a `scope` column: `in` or `out`, from scripts/scope.json (a function row takes the scope
 tools/inventory.py gave that function in generated/inventory/functions.jsonl; a structure row takes it from the
 structure_prefixes list). Status is `documented` when the name appears in backticks in a docs/*.md page, else
-`undocumented`; a structure row uses its field-table page instead (see structs.tsv above).
+`undocumented`; a structure row uses its field-table page instead (see structs.jsonl above).
 """
 import glob
 import io
@@ -171,10 +171,9 @@ def panics(path):
 
 
 def write(out, name, header, rows):
-    with open(os.path.join(out, name), 'w', encoding='utf-8') as f:
-        f.write('\t'.join(header) + '\n')
-        for r in rows:
-            f.write('\t'.join(str(inventory.scrub_request_names(x)) for x in r) + '\n')
+    text = inventory_io.jsonl_text({h: inventory.scrub_json(x) for h, x in zip(header, r)} for r in rows)
+    with open(os.path.join(out, name), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
     print('%s: %d rows' % (name, len(rows)))
 
 
@@ -201,7 +200,7 @@ def formats(paths):
 
 
 def scope_report(out, scope):
-    """scope.tsv: the in-scope rule of each binary group with its binary and function counts."""
+    """scope.jsonl: the in-scope rule of each binary group with its binary and function counts."""
     base = os.path.join(REPO, layout().inventory_dir)
     group_of, nbin = {}, collections.Counter()
     for r in inventory_io.read_table(os.path.join(base, 'binaries.jsonl')):
@@ -213,21 +212,19 @@ def scope_report(out, scope):
         (fin if r['scope'] == 'in' else fout)[grp] += 1
     rows = [(g['group'], g['scope'], nbin[g['group']], fin[g['group']], fout[g['group']], g['reason'])
             for g in scope['groups']]
-    write(out, 'scope.tsv', ['group', 'scope', 'binaries', 'functions_in', 'functions_out', 'reason'], rows)
+    write(out, 'scope.jsonl', ['group', 'scope', 'binaries', 'functions_in', 'functions_out', 'reason'], rows)
     return rows
 
 
 def coverage_block(out, scope_rows, path=None):
     """Rewrite the os-inventory block of docs/coverage.md (or of a copy of it at path)."""
-    def tsv(name):
-        with open(os.path.join(out, name), encoding='utf-8') as f:
-            return [ln.rstrip('\n').split('\t') for ln in f][1:]
     inv = os.path.relpath(layout().inventory_dir, os.path.dirname(layout().coverage_file)).replace(os.sep, '/')
     lines = ['<!-- os-inventory:begin -->', '## Kernel tables (generated by retools/tools/kudzu/os_tables.py)', '',
-             'Rows in scope are the ones the finish line counts; rows out of scope are listed and not yet counted. Scope rules: [scope.tsv](%s/scope.tsv).' % inv, '',
+             'Rows in scope are the ones the finish line counts; rows out of scope are listed and not yet counted. Scope rules: [scope.jsonl](%s/scope.jsonl).' % inv, '',
              '| Table | In scope | Out of scope | Documented | Undocumented |', '|---|---:|---:|---:|---:|']
-    for r in tsv('summary-os.tsv'):
-        lines.append('| [%s](%s/%s.tsv) | %s | %s | %s | %s |' % (r[0], inv, r[0], r[1], r[2], r[3], r[4]))
+    for r in inventory_io.read_jsonl(os.path.join(out, 'summary-os.jsonl')):
+        lines.append('| [%s](%s/%s.jsonl) | %s | %s | %s | %s |' % (
+            r['table'], inv, r['table'], r['in_scope'], r['out_of_scope'], r['documented'], r['undocumented']))
     lines += ['', '| Binary group | Scope | Binaries | Functions in | Functions out |', '|---|---|---:|---:|---:|']
     for g, sc, nb, fi, fo, _ in scope_rows:
         lines.append('| %s | %s | %d | %d | %d |' % (g, sc, nb, fi, fo))
@@ -269,24 +266,20 @@ def generate(out, coverage_path=None):
             # functions.jsonl carries the prose label of a request name, so look the row up under that label.
             pn.append((lab, fn, addr, callee, n, fscope.get((lab, inventory.scrub_request_names(fn)), 'out'),
                        'documented' if fn in known else 'undocumented'))
-    write(out, 'syscalls.tsv', ['binary', 'table', 'number', 'index', 'handler', 'nargs', 'flags', 'arg_table',
+    write(out, 'syscalls.jsonl', ['binary', 'table', 'number', 'index', 'handler', 'nargs', 'flags', 'arg_table',
                                 'scope', 'status'], sc)
-    write(out, 'structs.tsv', ['binary', 'name', 'bytes', 'members', 'scope', 'status'], st)
-    write(out, 'panics.tsv', ['binary', 'function', 'address', 'callee', 'sites', 'scope', 'status'], pn)
-    write(out, 'selectors.tsv', ['binary', 'group', 'selector', 'target', 'first_call', 'shared', 'scope', 'status'], se)
+    write(out, 'structs.jsonl', ['binary', 'name', 'bytes', 'members', 'scope', 'status'], st)
+    write(out, 'panics.jsonl', ['binary', 'function', 'address', 'callee', 'sites', 'scope', 'status'], pn)
+    write(out, 'selectors.jsonl', ['binary', 'group', 'selector', 'target', 'first_call', 'shared', 'scope', 'status'], se)
     fm = [(k, n, d, c, ex, 'in', 'documented' if n in known else 'undocumented') for k, n, d, c, ex in formats(kernels())]
-    write(out, 'formats.tsv', ['kind', 'name', 'detail', 'binaries', 'example', 'scope', 'status'], fm)
+    write(out, 'formats.jsonl', ['kind', 'name', 'detail', 'binaries', 'example', 'scope', 'status'], fm)
     rows = []
-    for t, hdr in (('syscalls', 'scope'), ('structs', 'scope'), ('panics', 'scope'), ('selectors', 'scope'), ('formats', 'scope')):
-        with open(os.path.join(out, t + '.tsv'), encoding='utf-8') as f:
-            heads = f.readline().rstrip('\n').split('\t')
-            data = [ln.rstrip('\n').split('\t') for ln in f]
-        si, ti = heads.index('scope'), heads.index('status')
-        c = collections.Counter((r[si], r[ti]) for r in data)
-        inn = [r for r in data if r[si] == 'in']
-        rows.append((t, len(inn), len(data) - len(inn), sum(1 for r in inn if r[ti] == 'documented'),
-                     sum(1 for r in inn if r[ti] == 'undocumented')))
-    write(out, 'summary-os.tsv', ['table', 'in_scope', 'out_of_scope', 'documented', 'undocumented'], rows)
+    for t in ('syscalls', 'structs', 'panics', 'selectors', 'formats'):
+        data = inventory_io.read_jsonl(os.path.join(out, t + '.jsonl'))
+        inn = [r for r in data if r['scope'] == 'in']
+        rows.append((t, len(inn), len(data) - len(inn), sum(1 for r in inn if r['status'] == 'documented'),
+                     sum(1 for r in inn if r['status'] == 'undocumented')))
+    write(out, 'summary-os.jsonl', ['table', 'in_scope', 'out_of_scope', 'documented', 'undocumented'], rows)
     coverage_block(out, scope_report(out, scope), coverage_path)
 
 
