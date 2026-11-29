@@ -42,7 +42,7 @@ jobs:
             git -C ".cache/siblings/$name" -c "$auth" fetch -q --depth=1 "${{ github.server_url }}/${{ github.repository_owner }}/$name.git" "$sha"
           done
       - name: The checklist key is current
-        run: python3 retools/tools/inventory.py key --check
+        run: python3 retools/tools/inventory.py checklist --check
       - name: The committed status is what the pages give
         run: python3 retools/tools/inventory.py status --check
 

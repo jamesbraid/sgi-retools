@@ -95,25 +95,6 @@ def readme_block(srows, meta, sib):
     return '\n'.join(lines)
 
 
-def tsv_cell(x):
-    return str(x).replace('\t', ' ').replace('\n', ' ')
-
-
-def _join_status(rows, status):
-    for i, r in enumerate(rows):
-        s = status.get(i)
-        r['status'], r['doc'], r['section'] = (s['grade'], s['doc'], s['section']) if s else ('undocumented', '', '')
-    return rows
-
-
-def load_table(out_dir, table):
-    """The rows of one table with the status columns the old TSVs had, joined from the committed checklist and
-    status. For tools that still read `status`, `doc` and `section` per row."""
-    rows = read_jsonl(os.path.join(out_dir, table + '.jsonl'))
-    sp = os.path.join(out_dir, 'status', table + '.jsonl')
-    return _join_status(rows, {s['row']: s for s in read_jsonl(sp)} if os.path.isfile(sp) else {})
-
-
 def table_rows(table_text, status_text=''):
     """The rows of one table with `status`, `doc` and `section` joined from its status file, every cell a
     string and the checklist's `_` inputs left out. Takes text, so a file at a git revision works too."""

@@ -186,13 +186,20 @@ class StatusStep(Workspace):
         self.assertNotIn('git diff --exit-code', text)
         self.assertIn('git status --porcelain -- generated/inventory', text)
 
-    def test_key_check_names_what_changed(self):
+    def test_checklist_check_names_what_changed_and_needs_no_root(self):
+        self.assertFalse(os.path.exists(os.path.join(self.repo, 'root')))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(inv.cmd_key(self.args(check=True)), 0)
+            self.assertEqual(inv.cmd_checklist(self.args(check=True)), 0)
             self.cfg['windows'] = [{'name': 'RE', 'lo': '0x0', 'hi': '0x10'}]
             self.write('tools/config/inventory-config.json', json.dumps(self.cfg))
-            self.assertEqual(inv.cmd_key(self.args(check=True)), 1)
+            self.assertEqual(inv.cmd_checklist(self.args(check=True)), 1)
         self.assertIn('config', out.getvalue())
+
+    def test_checklist_check_with_no_committed_checklist_is_stale(self):
+        os.remove(os.path.join(self.out, 'checklist.json'))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(inv.cmd_checklist(self.args(check=True)), 1)
+        self.assertIn('none committed', out.getvalue())
 
 
 class KeyParts(Workspace):
@@ -578,8 +585,8 @@ class StatusOnlyConfig(unittest.TestCase):
         for name in ('inventory.py', 'inventory_common.py', 'inventory_grade.py', '_families.py', '_workspace.py'):
             with open(os.path.join(HERE, name), encoding='utf-8') as f:
                 defs.update(self.defs(ast.parse(f.read())))
-        checklist = self.reachable(defs, ['cmd_checklist', 'cmd_key', 'analyse_unit'])
-        grading = self.reachable(defs, ['cmd_status', 'cmd_roles', 'cmd_export_tsv'])
+        checklist = self.reachable(defs, ['cmd_checklist', 'analyse_unit'])
+        grading = self.reachable(defs, ['cmd_status'])
         return self.reads(defs, checklist), self.reads(defs, grading)
 
     def test_the_checklist_reads_no_status_only_path(self):
@@ -693,21 +700,6 @@ class RoleHedgeGuard(unittest.TestCase):
             self.assertIsNotNone(m)
             self.assertEqual(search.call_count, 1)
 
-
-
-class ExportTsv(Workspace):
-    def test_the_legacy_tables_come_back_with_their_status_columns(self):
-        self.status()
-        to = os.path.join(self.repo, 'tsv')
-        with contextlib.redirect_stderr(io.StringIO()):
-            grade.cmd_export_tsv(argparse.Namespace(out=self.out, to=to))
-        rows = [ln.split('\t') for ln in open(os.path.join(to, 'functions.tsv'), encoding='utf-8').read().splitlines()]
-        head = rows[0]
-        self.assertEqual(head[-3:], ['status', 'doc', 'section'])
-        self.assertEqual([r[head.index('status')] for r in rows[1:]], ['understood', 'named-only', 'undocumented'])
-        joined = io_.load_table(self.out, 'functions')
-        self.assertEqual([(r['name'], r['status']) for r in joined],
-                         [('crmCksum', 'understood'), ('crmOther', 'named-only'), ('crmNever', 'undocumented')])
 
 
 class ReadTable(Workspace):
