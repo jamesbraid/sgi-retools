@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Measure what the workspace has covered, from the binaries and the pages.
 
-Usage: retools/tools/inventory.py checklist [--jobs N] [--force] [--update-root-manifest]
+Usage: retools/tools/inventory.py checklist [--check] [--jobs N] [--force] [--update-root-manifest]
        retools/tools/inventory.py status [--check] [--sibling NAME=PATH] [--skip-siblings] [--update-pins]
-       retools/tools/inventory.py key [--check]
-       retools/tools/inventory.py roles | export-tsv --to DIR
-       (all take [--repo DIR] [--config tools/config/inventory-config.json] [--out generated/inventory])
+       (both take [--repo DIR] [--config tools/config/inventory-config.json] [--out generated/inventory])
 
 The inventory has two halves. `checklist` reads the binaries in root/ (inside
 the toolchain environment of AGENTS.md: MIPS objdump, dwarfdump, pyelftools)
 and writes the rows found in them, one JSON object per line: binaries,
 functions, mmio, tokens, ioctls, ucode and spec-registers. It is keyed by the
 root manifest, the config and this tool's code, and does nothing when the
-committed key matches. `status` grades those rows against the repository's
+committed key matches; `checklist --check` says whether it is current and
+needs no root/. `status` grades those rows against the repository's
 pages and headers; it needs neither root/ nor the toolchain, only python3. It
 writes status/<table>.jsonl, summary.json, roles.json and families.jsonl, and
 rewrites the generated blocks of COVERAGE.md and README.md. `--check` compares
@@ -27,8 +26,7 @@ tables from a specification and the small-data sections (`gp_literals`) in which
 a linked kernel with no GOT keeps its address constants -- is in
 tools/config/inventory-config.json.
 
-The grading half is in inventory_grade.py, which is loaded only for `status`, `roles` and `export-tsv` and is not
-part of the checklist key.
+The grading half is in inventory_grade.py, which is loaded only for `status` and is not part of the checklist key.
 
 generated/inventory/README.md defines every column and state. The output is
 deterministic: the same inputs give byte-identical files.
@@ -2462,6 +2460,8 @@ def verify_families(fams, imgs, func_rows):
 
 def cmd_checklist(a):
     cfg = json.load(open(a.config, encoding='utf-8'))
+    if a.check:
+        return check_checklist(a, cfg)
     os.makedirs(a.out, exist_ok=True)
     problems = []
     files = doc_files(cfg, REPO)
@@ -2506,21 +2506,16 @@ def cmd_checklist(a):
           file=sys.stderr)
 
 
-def cmd_key(a):
-    cfg = json.load(open(a.config, encoding='utf-8'))
+def check_checklist(a, cfg):
+    """Exit status 1 when a rebuild is due. Needs no root/; a part it cannot compute here (the toolchain
+    versions without objdump) is not compared."""
     parts = key_parts(REPO, cfg, scan_families(REPO, cfg))
-    key = inventory_io.combine_key(parts) if parts['toolchain'] is not None else None
     old = read_checklist_meta(a.out)
     stale = inventory_io.stale_parts((old or {}).get('parts', {}), parts) if old else sorted(parts)
-    if a.check:
-        if stale:
-            print('checklist is stale: %s differ from the committed key%s' % (', '.join(stale), ' (none committed)' if not old else ''))
-            return 1
-        print('checklist is current%s' % ('' if key else ' (toolchain not compared: no objdump here)'))
-        return 0
-    print(key or '(no objdump: key needs the toolchain)')
-    for k, v in sorted(parts.items()):
-        print('  %-10s %s' % (k, v if k == 'toolchain' or v is None or len(str(v)) <= 80 else str(v)[:16]))
+    if stale:
+        print('checklist is stale: %s differ from the committed key%s' % (', '.join(stale), '' if old else ' (none committed)'))
+        return 1
+    print('checklist is current%s' % ('' if parts['toolchain'] is not None else ' (toolchain not compared: no objdump here)'))
     return 0
 
 
@@ -2600,6 +2595,7 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('checklist', parents=[common], help='read the binaries and write the checklist rows '
                        '(skipped when the key matches; needs root/ and the toolchain)')
+    c.add_argument('--check', action='store_true', help='write nothing; exit 1 if a rebuild is due (needs no root/)')
     c.add_argument('--force', action='store_true', help='rebuild even when the key matches')
     c.add_argument('--update-root-manifest', action='store_true',
                    help='rewrite %s from the files under root/ first' % root_manifest(REPO))
@@ -2615,23 +2611,15 @@ def main():
                    help='run without the cross-workspace role check; the outputs say it was skipped')
     s.add_argument('--update-pins', action='store_true',
                    help='record the HEAD of each sibling checkout in %s' % sibling_pins(REPO))
-    k = sub.add_parser('key', parents=[common], help='print the checklist key; --check compares it with the '
-                       'committed one (exit 1 when a rebuild is due)')
-    k.add_argument('--check', action='store_true')
-    sub.add_parser('roles', parents=[common], help='write only roles.json (what siblings read)').add_argument(
-        '--check', action='store_true')
-    e = sub.add_parser('export-tsv', parents=[common], help='write the legacy TSV tables from the committed rows')
-    e.add_argument('--to', required=True, metavar='DIR')
     a = ap.parse_args()
     if getattr(a, 'sibling', None) is not None:
         a.sibling = dict(x.split('=', 1) for x in a.sibling)
     os.chdir(REPO)
-    if a.cmd in ('checklist', 'key'):
-        code = {'checklist': cmd_checklist, 'key': cmd_key}[a.cmd](a)
+    if a.cmd == 'checklist':
+        code = cmd_checklist(a)
     else:
         import inventory_grade
-        code = {'status': lambda: inventory_grade.cmd_status(REPO, a), 'roles': lambda: inventory_grade.cmd_roles(REPO, a),
-                'export-tsv': lambda: inventory_grade.cmd_export_tsv(a)}[a.cmd]()
+        code = inventory_grade.cmd_status(REPO, a)
     sys.exit(code or 0)
 
 

@@ -16,8 +16,9 @@ The binaries change a few times a year. The pages change on every commit. So the
 ## Two halves
 
 **Checklist.** The rows found in the binaries and the config: `binaries`, `functions`, `mmio`, `tokens`,
-`ioctls`, `ucode`, `spec-registers`. It needs `root/` and the toolchain container. It runs
-`inventory.py checklist` and does nothing when the committed key matches.
+`ioctls`, `ucode`, `spec-registers`. It needs `root/` and the toolchain container. `inventory.py checklist`
+builds it and does nothing when the committed key matches. `checklist --check` says whether the committed
+checklist is current, needs no `root/`, and writes nothing.
 
 **Status.** The checklist rows matched against the repository's pages and headers. It runs
 `inventory.py status`, needs python3 only (no `root/`, no objdump, no pyelftools), and rewrites the status
@@ -43,10 +44,10 @@ The key is a sha256 of these parts, which `checklist.json` records beside it so 
 | `tool` | `inventory.py` and every file under `tools/` it imports, found from the import statements (including those inside functions), plus the config's prepare scripts, the microcode modules it names and `request-name-labels.json`. Not the grading code (`inventory_grade.py`) or `inventory_io.py`: a change to a file format bumps the key's schema number instead |
 | `toolchain` | the first line of `objdump --version` and of `dwarfdump --version`, and the pyelftools version |
 
-A rebuild is due when `inventory.py key --check` exits 1. In practice that means: a new IRIX file or a changed
+A rebuild is due when `inventory.py checklist --check` exits 1. In practice that means: a new IRIX file or a changed
 binary (the manifest), an edit to the config or to a header a token source reads, a new or edited family block,
 or a retools bump that touches `inventory.py`. Page edits never change the key. The status step cannot run
-objdump, so it compares every part except `toolchain`; `key --check` on a machine with the toolchain compares all.
+objdump, so it compares every part except `toolchain`; `checklist --check` on a machine with the toolchain compares all.
 
 The build is deterministic: the same key gives the same files from any clone.
 
@@ -56,7 +57,7 @@ The build is deterministic: the same key gives the same files from any clone.
 
 `inventory.py` is the command line and the checklist (scope, ELF and objdump reading, the units, the key). The grading
 rules, `DocIndex`, the summaries and the status commands are in `inventory_grade.py`, which `inventory.py` imports
-only for `status`, `roles` and `export-tsv`. What both halves use (the key, the config helpers, the small file
+only for `status`. What both halves use (the key, the config helpers, the small file
 helpers) is in `inventory_common.py`, and the family blocks are scanned in `_families.py`. `inventory_grade.py` is
 outside the key, so a grading change never forces a checklist rebuild. The common module is inside it, because the
 checklist runs that code.
@@ -100,8 +101,8 @@ used). The status step reads each sibling's `roles.json` at the commit pinned in
 is read or parsed, and the result does not depend on the sibling's working tree. A sibling of the same family, or
 a pinned commit with no `roles.json`, is an error. `--skip-siblings` still skips and says so in the outputs.
 
-`roles.json` depends only on the repository's own pages, so the pins cannot form a cycle. `inventory.py roles`
-writes it alone, which is how a repository gets its first one.
+`roles.json` depends only on the repository's own pages, so the pins cannot form a cycle. A repository gets its
+first one from `inventory.py status --skip-siblings`, which needs no sibling.
 
 ## Page cache
 
@@ -127,7 +128,7 @@ page index and nothing else large.
 `tools/templates/re-inventory.yml` is the template for each repository's `.forgejo/workflows/re-inventory.yml`.
 
 - **status** runs on every push and pull request on any runner. It fetches retools and the siblings at their
-  pins, runs `key --check` (fails if the checklist is stale) and `status --check` (fails if a committed output
+  pins, runs `checklist --check` (fails if the checklist is stale) and `status --check` (fails if a committed output
   differs from what the pages give).
 - **plan** says whether the push moved `generated/inventory/checklist.json` against its base.
 - **checklist** runs only when the key moved, on a runner labelled `re-inventory` with
@@ -152,9 +153,9 @@ Pinned toolchain image, host load average about 115, so times are indicative.
 | kona, checklist (16 workers, 8 GiB cap) | killed at 8 GiB, exit 137 | 18 s, peak 2.9 GB, no OOM |
 | kona, status, no `root/` | never finished | 226 s, peak 2.0 GB |
 
-Parity, crime: the seven tables exported back to TSV with `inventory.py export-tsv` are byte-identical to the
-committed ones, `families.jsonl` matches `families.tsv` row for row, and all 60 `summary` rows (tables and
-per-binary) agree grade by grade. kona: all 108 summary rows agree with the committed `summary.tsv`.
+Parity, crime: rebuilding from the pinned binaries and pages gives the seven tables, `families-check.jsonl`,
+`status/`, `families.jsonl` and `roles.json` byte-identical to the committed ones. Only the key, and the files that
+print it, differ. kona: all 108 summary rows agree with the old tool's.
 
 Status time is now the repository's own page parse, serial and pure Python; the page cache above is what removes it on a second run.
 
@@ -162,23 +163,19 @@ Status time is now the repository's own page parse, serial and pure Python; the 
 
 For each RE repository, in order:
 
-1. Bump retools to a commit with this change. Run `inventory.py roles` and commit `generated/inventory/roles.json`
-   alone. Land it. Do this in every sibling first: a pin needs a commit that has the file.
-2. Run `inventory.py status --update-pins` to move the pins to those commits. Run `inventory.py checklist
-   --update-root-manifest` only if the manifest is stale. Then run the checklist, then `status`.
-3. Check parity: `inventory.py export-tsv --to <dir>` against the old TSVs, then `git rm` the TSVs and run
-   `retools/tools/audits_to_jsonl.py` to turn `audits.tsv` into `audits.jsonl` (delete the script once every
-   repository has). Change `.gitattributes` to mark `*.jsonl` and `*.json` in `generated/inventory/` `-merge`.
+1. Bump retools to a commit with this change. Run `inventory.py checklist` (needs `root/`; add
+   `--update-root-manifest` only if the manifest is stale), then `inventory.py status --skip-siblings`, and land
+   the result. Do this in every sibling first: a pin needs a commit that has `roles.json`.
+2. Run `inventory.py status --update-pins` to move the pins to those commits, then `status`.
+3. `git rm` the old TSV tables and run `retools/tools/audits_to_jsonl.py` to turn `audits.tsv` into `audits.jsonl`
+   (delete the script once every repository has). Change `.gitattributes` to mark `*.jsonl` and `*.json` in
+   `generated/inventory/` `-merge`.
 4. Copy the CI template, add the AGENTS.md text below, update `generated/inventory/README.md` to the three
    states and the new file list.
 
 A script of the repository's own that reads `functions.tsv`, `binaries.tsv`, `mmio.tsv`, `ioctls.tsv` or
 `tokens.tsv` moves to `inventory_io.read_table(path)` on the `.jsonl` file. It returns string cells with `status`,
-`doc` and `section` joined in. The scripts under `tools/` in retools already do. Until a script moves,
-`export-tsv` gives it the old files.
-
-The per-repository scripts under `tools/odsy/` and `tools/crime/crm_exec/` that read `docs/inventory/` were
-already stale and are not part of this.
+`doc` and `section` joined in. The scripts under `tools/` in retools already do.
 
 ## AGENTS.md changes
 
@@ -192,7 +189,7 @@ Add this to each RE repository's AGENTS.md, under its workflow section:
 - Before pushing a change to a page or header, run `retools/tools/re-run python3 retools/tools/inventory.py
   status` (no `root/` needed) and commit what it changes in the same commit as the page.
 - Rebuild the checklist with `retools/tools/re-run python3 retools/tools/inventory.py checklist` (needs
-  `root/`) only when `inventory.py key --check` says it is stale: you changed the binaries, the inventory
+  `root/`) only when `inventory.py checklist --check` says it is stale: you changed the binaries, the inventory
   config, a header or table the config names, a family block's pattern, or retools' `inventory.py`.
   Commit the rebuilt files with that change.
 - To do: no entry explains the row, or an entry only names it. Partial: an entry says where it is but not
@@ -202,27 +199,17 @@ Add this to each RE repository's AGENTS.md, under its workflow section:
   `<!-- re-status:begin -->` and `<!-- re-status:end -->`. If a README has no markers, status inserts them after
   the first paragraph.
 - When CI fails the status check: run `inventory.py status` locally and commit the result. If it says the
-  checklist is stale, run `inventory.py key` to see which part changed and rebuild the checklist. If a sibling
-  pin has no `roles.json`, run `inventory.py status --update-pins` after the sibling has landed one. Never
-  rebase around a generated file: take either side and regenerate.
+  checklist is stale, run `inventory.py checklist --check` to see which part changed and rebuild the checklist.
+  If a sibling pin has no `roles.json`, run `inventory.py status --update-pins` after the sibling has landed
+  one. Never rebase around a generated file: take either side and regenerate.
 ```
 
-## Names for James to confirm
+## Open
 
-- Commands: `inventory.py checklist`, `status`, `key`, `roles`, `export-tsv`; `inventory_io.py` and
-  `inventory_io.load_table`.
-- Files: `checklist.json`, `<table>.jsonl`, `families-check.jsonl`, `families.jsonl`, `status/<table>.jsonl`,
-  `summary.json`, `roles.json`.
-- JSON keys and strings: `to_do`, `partial`, `done`, `pct_partial_or_done`; states written "To do", "Partial", "Done".
-- README markers `<!-- re-status:begin -->` / `<!-- re-status:end -->`, and a README block in every repository.
-- Workflow `re-inventory` with jobs `status`, `plan`, `checklist`; runner label `re-inventory`; mount
-  `/re-roots/<repo>/` read-only. A read token for the siblings as well as retools (`RETOOLS_READ_TOKEN` is only
-  known to read retools).
 - Whether `roles.json` should hold every entry with a function subject (it does now, as the old check did) or
   only entries that reach Done.
 
 ## Not done
 
 - Only crime was migrated (as a spike branch, not for merge). kona's status was run without committing.
-- The consumer tools above still read the TSVs.
 - The `re-inventory` runner, its image and the binaries store are not created.

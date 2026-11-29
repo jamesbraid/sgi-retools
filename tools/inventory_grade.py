@@ -40,23 +40,6 @@ MIN_DATA = 2           # items an entry states about its subject: numbers or cod
 MARK_BEGIN, MARK_END = '<!-- inventory:begin -->', '<!-- inventory:end -->'
 OLD_MARKS = (re.compile(r'<!-- inventory:start[^>]*-->'),)
 
-COLUMNS = {
-    'binaries': ['binary', 'group', 'role', 'kind', 'abi', 'bytes', 'sha256', 'copies', 'functions',
-                 'address_source', 'access_sites', 'unresolved_sites', 'status', 'doc', 'section'],
-    'functions': ['binary', 'role', 'abi', 'elf_section', 'address', 'size', 'name', 'source', 'code_sha',
-                  'rejected', 'scope', 'status', 'doc', 'section'],
-    'mmio': ['window', 'offset', 'name', 'access', 'sites', 'binaries', 'functions', 'evidence', 'example',
-             'status', 'doc', 'section'],
-    'tokens': ['kind', 'value', 'name', 'register', 'detail', 'sources', 'sites', 'binaries', 'example',
-               'status', 'doc', 'section'],
-    'ioctls': ['number', 'hex', 'table', 'handler', 'evidence', 'senders', 'binaries', 'example',
-               'status', 'doc', 'section'],
-    'ucode': ['program', 'kind', 'address', 'name', 'detail', 'status', 'doc', 'section'],
-    'spec-registers': ['spec', 'table', 'page', 'window', 'offset', 'name', 'count', 'stride', 'width', 'rw',
-                       'reached_in_code', 'status', 'doc', 'section'],
-}
-
-
 # ===================================================================== docs
 
 def slug(h):
@@ -1871,7 +1854,7 @@ def load_sibling_roles(repo, cfg, given, problems, new_pins, skip=False, update=
                 raise TypeError('roles')
         except (ValueError, KeyError, TypeError, AttributeError):
             problems.append('sibling %s at %s: %s/%s at commit %s is not a roles file ({"family", "roles": '
-                            '{function: [role text]}}): regenerate it with `inventory.py roles`' %
+                            '{function: [role text]}}): regenerate it with `inventory.py status`' %
                             (name, found, Layout(repo).inventory_dir, ROLES_FILE, commit[:12]))
             continue
         if sib_family == cfg.get('family'):
@@ -1900,7 +1883,7 @@ def cmd_status(repo, a):
         stale = inventory_io.stale_parts(meta['parts'], cur)
         if stale:
             problems.append('the committed checklist is stale: %s changed since it was built (rebuild it with '
-                            '`inventory.py checklist` where root/ is available; `inventory.py key` says why)' %
+                            '`inventory.py checklist` where root/ is available; `inventory.py checklist --check` says why)' %
                             ', '.join(stale))
     files = doc_files(cfg, repo)
     problems += conflict_problems(repo, files, 'this workspace')
@@ -2033,27 +2016,6 @@ def summarise(a, out, meta):
     bin_rows = [summary_row('functions in ' + b, rs, '', sum(1 for r in rs if r.get('_out')))
                 for b, rs in by_bin.items()]
     return srows, bin_rows
-
-
-def cmd_roles(repo, a):
-    cfg = json.load(open(a.config, encoding='utf-8'))
-    docs = DocIndex(repo, cfg, None, os.path.join(repo, PAGE_CACHE))
-    rel = os.path.join(os.path.relpath(a.out, repo), ROLES_FILE)
-    return apply_writes(repo, a, {rel: roles_file(cfg, docs)})
-
-
-def cmd_export_tsv(a):
-    """The legacy per-table TSVs from the committed checklist and status, for tools not yet moved to JSON."""
-    meta = read_checklist_meta(a.out)
-    if meta is None:
-        sys.exit('inventory: no checklist in %s' % a.out)
-    os.makedirs(a.to, exist_ok=True)
-    for t in TABLES:
-        rows = inventory_io.load_table(a.out, t)
-        write_text(os.path.join(a.to, t + '.tsv'), '\t'.join(COLUMNS[t]) + '\n' + ''.join(
-            '\t'.join(inventory_io.tsv_cell(r.get(c, '')) for c in COLUMNS[t]) + '\n' for r in rows))
-    print('wrote %s' % a.to, file=sys.stderr)
-    return 0
 
 
 REG_CONTEXT = ('register', 'offset', 'pio', 'window', 'fifo', 'port', 'status', 'flag', 'store', 'load',
