@@ -5,7 +5,7 @@
 The O32 routine is run under Unicorn (retools/tools/kona/changebasis_o32_matrix.py). The
 64-bit routine uses the MIPS IV fused multiply-add instructions (madd.d, msub.d,
 nmsub.d) that Unicorn does not execute, so this script disassembles the routine
-with objdump (address and size from docs/inventory/functions.tsv, usr/gfx/arch/
+with objdump (address and size from generated/inventory/functions.jsonl, usr/gfx/arch/
 IP27KONA64/libGLcore.so) and interprets the small instruction subset it uses:
 single and double loads and stores, the double arithmetic, 64-bit address
 arithmetic, the jump-table `jr` and the closing copy loop. Constants and the
@@ -16,7 +16,6 @@ container has it):
 
   python3 retools/tools/kona/changebasis_n64_matrix.py [first_order last_order]
 """
-import csv
 import os
 import re
 import struct
@@ -26,6 +25,7 @@ import sys
 # The workspace comes from the current directory (tools/_workspace.py), not from this file's path.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 from _workspace import find_workspace  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -42,10 +42,9 @@ GP = ELF.get_section_by_name('.got')['sh_addr'] + 0x7ff0
 
 
 def routine():
-    with open(os.path.join(ROOT, LAYOUT.functions_table), newline='') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            if r['binary'] == PATH and r['name'] == 'changebasis':
-                return int(r['address'], 16), int(r['size'])
+    for r in inventory_io.read_table(os.path.join(ROOT, LAYOUT.functions_table)):
+        if r['binary'] == PATH and r['name'] == 'changebasis':
+            return int(r['address'], 16), int(r['size'])
 
 
 START, SIZE = routine()

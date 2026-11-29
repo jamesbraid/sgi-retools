@@ -450,7 +450,7 @@ class ToolDigest(unittest.TestCase):
                       'a.py': 'x = 1\n', 'pkg/__init__.py': '', 'pkg/mod.py': 'from . import sibling\n',
                       'pkg/sibling.py': 'y = 1\n', 'other.py': 'thing = 1\n', 'unrelated.py': 'z = 1\n',
                       'inventory_io.py': 'w = 1\n', 'inventory_grade.py': 'v = 1\n',
-                      'request-name-labels.tsv': 'A\tb\n'}
+                      'request-name-labels.json': '{"A": "b"}\n'}
         for rel, text in self.files.items():
             self.put(rel, text)
         self.repo = tempfile.mkdtemp()
@@ -472,7 +472,7 @@ class ToolDigest(unittest.TestCase):
     def test_every_imported_file_moves_the_digest_and_status_code_does_not(self):
         base = self.digest()
         for rel in ('inventory.py', 'a.py', 'pkg/__init__.py', 'pkg/mod.py', 'pkg/sibling.py', 'other.py',
-                    'request-name-labels.tsv'):
+                    'request-name-labels.json'):
             self.put(rel, self.files[rel] + '# touched\n')
             self.assertNotEqual(self.digest(), base, rel)
             self.put(rel, self.files[rel])
@@ -495,7 +495,7 @@ class ToolDigest(unittest.TestCase):
     def test_the_real_closure_has_what_the_review_found_missing(self):
         labels = {lab for lab, _p in common.tool_files(self.repo, {})}
         for want in ('inventory.py', '_layout.py', '_workspace.py', 'facts.py', 'hostfacts.py', 'firmware_layout.py',
-                     'sysco/sysco_tables.py', 'prom/__init__.py', 'request-name-labels.tsv', 'toolchain.py'):
+                     'sysco/sysco_tables.py', 'prom/__init__.py', 'request-name-labels.json', 'toolchain.py'):
             self.assertIn(want, labels)
         self.assertFalse({'inventory_io.py', 'inventory_grade.py'} & labels)
 
@@ -708,6 +708,34 @@ class ExportTsv(Workspace):
         joined = io_.load_table(self.out, 'functions')
         self.assertEqual([(r['name'], r['status']) for r in joined],
                          [('crmCksum', 'understood'), ('crmOther', 'named-only'), ('crmNever', 'undocumented')])
+
+
+class ReadTable(Workspace):
+    def test_a_tool_gets_string_rows_with_their_status_columns(self):
+        self.status()
+        rows = io_.read_table(os.path.join(self.out, 'functions.jsonl'))
+        self.assertEqual([(r['name'], r['status'], r['size']) for r in rows],
+                         [('crmCksum', 'understood', '64'), ('crmOther', 'named-only', '64'),
+                          ('crmNever', 'undocumented', '64')])
+        self.assertFalse([k for r in rows for k in r if k.startswith('_')])
+
+
+class Audits(Workspace):
+    AUDIT = {'table': 'functions', 'date': '2026-01-01', 'sample': 10, 'real': 9, 'shallow': 1, 'wrong': 0}
+
+    def test_the_latest_audit_of_a_table_reaches_the_summary(self):
+        self.write('generated/inventory/audits.jsonl', io_.jsonl_text([
+            dict(self.AUDIT, date='2025-12-01', real=5), self.AUDIT]))
+        self.status()
+        f = self.summary()['functions']
+        self.assertEqual((f['audited_real_pct'], f['audited_sample'], f['audited_date']), ('90.0', 10, '2026-01-01'))
+
+    def test_the_one_shot_converter_turns_the_tsv_into_the_jsonl(self):
+        import audits_to_jsonl
+        text = ('# comment line\ntable\tdate\tsample\treal\tshallow\twrong\tnote\n'
+                'functions\t2026-01-01\t10\t9\t1\t0\tsample at abc\n')
+        self.assertEqual(io_.jsonl_text(json.loads(ln) for ln in audits_to_jsonl.convert(text).splitlines()),
+                         io_.jsonl_text([dict(self.AUDIT, note='sample at abc')]))
 
 
 if __name__ == '__main__':

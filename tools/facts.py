@@ -56,6 +56,7 @@ from _workspace import find_workspace  # noqa: E402
 from _layout import Layout  # noqa: E402
 
 import inventory  # noqa: E402  the same file in every workspace
+import inventory_io  # noqa: E402
 
 M64 = (1 << 64) - 1
 NAMES_O32 = ['zero', 'at', 'v0', 'v1', 'a0', 'a1', 'a2', 'a3', 't0', 't1', 't2', 't3', 't4', 't5', 't6', 't7',
@@ -257,27 +258,22 @@ class Image:
         the symbol tables lack), from the workspace's inventory functions table."""
         key = self.table_key()
         ws = find_workspace()
-        tsv = os.path.join(ws, Layout(ws).functions_table)
-        if key is None or not os.path.exists(tsv):
+        table = os.path.join(ws, Layout(ws).functions_table)
+        if key is None or not os.path.exists(table):
             return
-        rows = _TSV.get(tsv)
+        rows = _TABLES.get(table)
         if rows is None:
             rows = collections.defaultdict(list)
-            with open(tsv, encoding='utf-8') as f:
-                head = f.readline().rstrip('\n').split('\t')
-                ix = {h: i for i, h in enumerate(head)}
-                for ln in f:
-                    c = ln.rstrip('\n').split('\t')
-                    try:
-                        a = int(c[ix['address']], 16)
-                    except (ValueError, IndexError):
-                        continue
-                    # address 0 is a real offset in a relocatable object; a row that names no
-                    # section and gives 0 is an unresolved name, not a placement
-                    if a or c[ix['elf_section']]:
-                        rows[c[ix['binary']]].append((a, int(c[ix['size']] or 0), c[ix['name']],
-                                                      c[ix['elf_section']]))
-            _TSV[tsv] = rows
+            for r in inventory_io.read_table(table):
+                try:
+                    a = int(r['address'], 16)
+                except (ValueError, KeyError):
+                    continue
+                # address 0 is a real offset in a relocatable object; a row that names no
+                # section and gives 0 is an unresolved name, not a placement
+                if a or r['elf_section']:
+                    rows[r['binary']].append((a, int(r['size'] or 0), r['name'], r['elf_section']))
+            _TABLES[table] = rows
         have = {x[0] for x in self.syms if x[4]}
         for a, sz, name, sec in rows.get(key, []):
             if (a, name) in seen:
@@ -1837,7 +1833,7 @@ class Recorder:
 # ===================================================================== entry points
 
 _CACHE = {}
-_TSV = {}
+_TABLES = {}
 
 
 def image(path, member=None, flat=False, load=0, isa='mips4'):

@@ -1,9 +1,14 @@
 from mips import *
-import csv,re,subprocess
+import re,subprocess
+import os,sys
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..'))
+import inventory_io
+from _workspace import find_workspace
+FUNCTIONS=os.path.join(find_workspace(),'generated','inventory','functions.jsonl')
 c=CPU('../../ddx/crm.so')
 syms={}
-for row in csv.reader(open('../../docs/inventory/functions.tsv'),delimiter='\t'):
-    if row and row[0].endswith('crm.so') and row[4].startswith('0x'): syms[int(row[4],16)]=row[6]
+for row in inventory_io.read_table(FUNCTIONS):
+    if row['binary'].endswith('crm.so') and row['address'].startswith('0x'): syms[int(row['address'],16)]=row['name']
 import sys
 for fn,name,sites in [(0x4c2590,'cfb8Stipple32FS',[0x4c2854]),(0x4c4d20,'cfb8OpaqueStipple32FS',[0x4c4db8,0x4c4ea4]),(0x4c5c10,'cfbUnnaturalStippleFS',[0x4c5ca4,0x4c5db4,0x4c61a4]),(0x4e6f20,'cfb8FillRectOpaqueStippled32',[0x4e6fac])]:
     out=subprocess.run([sys.executable,'crmdis.py',name],capture_output=True,text=True).stdout.split('\n')

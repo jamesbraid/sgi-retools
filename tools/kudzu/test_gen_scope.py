@@ -5,6 +5,7 @@ a routine in scope in the binaries they name.
 Run from the repository root: python3 tools/kudzu/test_gen_scope.py
 """
 import importlib.util
+import json
 import os
 import re
 import tempfile
@@ -90,23 +91,23 @@ class Build(unittest.TestCase):
 
 class CheckKeep(unittest.TestCase):
     def table(self, rows):
-        f = tempfile.NamedTemporaryFile('w', suffix='.tsv', delete=False)
-        f.write('binary\tname\n' + ''.join('%s\t%s\n' % r for r in rows))
+        f = tempfile.NamedTemporaryFile('w', suffix='.jsonl', delete=False)
+        f.write(''.join(json.dumps({'binary': b, 'name': n}) + '\n' for b, n in rows))
         f.close()
         self.addCleanup(os.unlink, f.name)
         return f.name
 
     def test_a_current_entry_is_fine(self):
-        tsv = self.table([('6.5.30/IP27boot/k.o', 'timeout')])
+        table = self.table([('6.5.30/IP27boot/k.o', 'timeout')])
         keep = [{'binary': '*IP27boot/k.o', 'names': ['timeout'], 'why': 'x'}]
-        self.assertEqual(gs.check_keep({'keep': keep}, tsv), [])
+        self.assertEqual(gs.check_keep({'keep': keep}, table), [])
 
     def test_stale_entries_are_reported(self):
-        tsv = self.table([('6.5.30/IP27boot/k.o', 'timeout')])
+        table = self.table([('6.5.30/IP27boot/k.o', 'timeout')])
         keep = [{'binary': '*IP27boot/k.o', 'names': ['gone'], 'why': 'x'},
                 {'binary': '*nowhere*', 'names': ['timeout'], 'why': 'x'},
                 {'binary': '*IP27boot/k.o', 'names': ['timeout'], 'why': ' '}]
-        problems = gs.check_keep({'keep': keep}, tsv)
+        problems = gs.check_keep({'keep': keep}, table)
         self.assertEqual(len(problems), 4)
         self.assertTrue(any('defines gone' in p for p in problems))
         self.assertTrue(any('matches no binary' in p for p in problems))

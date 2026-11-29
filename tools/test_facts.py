@@ -187,15 +187,15 @@ class ObjectOffsetSection(unittest.TestCase):
 
 class InventoryAddressZero(unittest.TestCase):
     """Offset 0 is a real place in a relocatable object; a row that names no section is not a place."""
-    ROWS = ('binary\trole\tabi\telf_section\taddress\tsize\tname\tsource\tcode_sha\trejected\tscope\tstatus\tdoc\tsection\n'
-            'usr/cpu/sysgen/IP35boot/pcibr.o\tshared-kernel\tn64\t.text\t0x0\t1188\tfirst_routine\tdwarf\t\t\tin\tundocumented\t\t\n'
-            'usr/cpu/sysgen/IP35boot/pcibr.o\tshared-kernel\tn64\t\t0x0\t\tunresolved_name\tdwarf\t\t\tin\tundocumented\t\t\n')
-
     def test_zero_address_with_a_section_is_named_and_unresolved_row_is_not(self):
+        rows = ['{"abi":"n64","address":"0x0","binary":"usr/cpu/sysgen/IP35boot/pcibr.o","elf_section":".text",'
+                '"name":"first_routine","size":1188}',
+                '{"abi":"n64","address":"0x0","binary":"usr/cpu/sysgen/IP35boot/pcibr.o","elf_section":"",'
+                '"name":"unresolved_name","size":""}']
         with tempfile.TemporaryDirectory() as td:
             os.makedirs(os.path.join(td, 'generated', 'inventory'))
-            with open(os.path.join(td, 'generated', 'inventory', 'functions.tsv'), 'w') as f:
-                f.write(self.ROWS)
+            with open(os.path.join(td, 'generated', 'inventory', 'functions.jsonl'), 'w') as f:
+                f.write('\n'.join(rows) + '\n')
             img = image([])
             img.path, img.member, img.kind = 'root/usr/cpu/sysgen/IP35boot/pcibr.o', None, 'object'
             with patch.object(facts, 'find_workspace', lambda: td):

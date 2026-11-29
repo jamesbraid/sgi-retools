@@ -99,7 +99,7 @@ def main():
     ap.add_argument('binary')
     ap.add_argument('--max-order', type=int, default=7)
     ap.add_argument('--sizes', default='1,2,3,4')
-    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv'))
+    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl'))
     a = ap.parse_args()
     sizes = [int(x) for x in a.sizes.split(',')]
     for deriv in (False, True):

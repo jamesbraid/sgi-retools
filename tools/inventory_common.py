@@ -89,6 +89,7 @@ def file_sha256(path):
 
 
 def read_tsv(path):
+    """A table another tool wrote that the config names as a source (not an inventory table)."""
     rows, head = [], None
     for ln in open(path, encoding='utf-8', errors='replace'):
         if ln.startswith('#') or not ln.strip():
@@ -200,7 +201,7 @@ def tool_files(repo, cfg, tools=None):
         seen.add((label, path))
         got[label] = path
         todo += [(None, p) for p in imported_files(path, tools)]
-    got['request-name-labels.tsv'] = os.path.join(tools, 'request-name-labels.tsv')
+    got['request-name-labels.json'] = os.path.join(tools, 'request-name-labels.json')
     return sorted(got.items())
 
 

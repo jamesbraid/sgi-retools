@@ -171,20 +171,20 @@ class ToolsTest(CurrentRepoTest):
 
     def test_tool_output_beside_the_generated_trees_is_not_orphaned(self):
         self.gen_all()
-        self.write("generated/inventory/functions.tsv", "x\n")
+        self.write("generated/inventory/functions.jsonl", "x\n")
         self.write("generated/version-diffs/a.tsv", "x\n")
         self.write("generated/version-diffs.tsv", "x\n")
         r = tool(GEN, self.root, "--check")
         self.assertEqual(r.returncode, 0, r.stdout)
         tool(GEN, self.root)
-        self.assertTrue(os.path.isfile(self.path("generated/inventory/functions.tsv")))
+        self.assertTrue(os.path.isfile(self.path("generated/inventory/functions.jsonl")))
 
     def test_removed_export_outputs_are_pruned_but_other_generated_output_remains(self):
         config = self.read("tools/config/defs-check.toml")
         self.write("tools/config/defs-check.toml", config + '\n[gen.export]\nprofiles = ["rust-regs", "c-regfields"]\n\n'
                    '[gen.export.units.uart]\nbase = 0x10\n')
         self.assertEqual(self.gen_all().returncode, 0)
-        self.write("generated/inventory/functions.tsv", "x\n")
+        self.write("generated/inventory/functions.jsonl", "x\n")
         self.edit("tools/config/defs-check.toml", "[gen.export.units.uart]\nbase = 0x10\n", "")
 
         r = self.gen_all()
@@ -192,7 +192,7 @@ class ToolsTest(CurrentRepoTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(self.path("generated/rust-regs/uart.rs")))
         self.assertFalse(os.path.exists(self.path("generated/c-regfields/uart.h")))
-        self.assertTrue(os.path.isfile(self.path("generated/inventory/functions.tsv")))
+        self.assertTrue(os.path.isfile(self.path("generated/inventory/functions.jsonl")))
 
     def test_hand_written_helpers_are_included_and_scanned(self):
         self.write("devices/uart/helpers.h", "/* hand-written */\n#define UART_CTL_DIV(v) (((v) >> 16) & 0xffff)\n")

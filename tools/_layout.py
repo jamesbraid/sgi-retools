@@ -180,11 +180,11 @@ class Layout:
 
     @property
     def audits_file(self):
-        return self.inventory_dir + '/audits.tsv'
+        return self.inventory_dir + '/audits.jsonl'
 
     @property
     def functions_table(self):
-        return self.inventory_dir + '/functions.tsv'
+        return self.inventory_dir + '/functions.jsonl'
 
     def reading_pages(self):
         """Repository-relative paths of every page of per-routine readings: <subject>/readings/<binary>.md."""

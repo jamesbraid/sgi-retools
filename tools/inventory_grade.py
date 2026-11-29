@@ -25,7 +25,7 @@ from _layout import Layout, env_siblings  # noqa: E402
 from _workspace import expand  # noqa: E402
 from inventory_common import (  # noqa: E402
     CHECKLIST_META, FAMILY_CHECK, TABLES, doc_files, file_sha256, globs_match, key_parts, num,
-    read_checklist_meta, read_tsv, root_manifest, sibling_pins, spec_span, write_text
+    read_checklist_meta, root_manifest, sibling_pins, spec_span, write_text
 )
 
 
@@ -2005,7 +2005,7 @@ def row_json(r):
 
 
 def summarise(a, out, meta):
-    audits = read_audits(os.path.join(a.out, 'audits.tsv'))
+    audits = read_audits(os.path.join(a.out, 'audits.jsonl'))
     srows = []
     for t in TABLES:
         srows.append(summary_row(t, out[t], meta['unresolved_sites'] if t == 'mmio' else '',
@@ -2215,7 +2215,7 @@ def header_keeps(ent, name, img, addr, grp, owners, funcs, name_rows):
 
 
 def family_rows(results):
-    """The rows of families.tsv: one per candidate member, with its own field values or why it failed."""
+    """The rows of families.jsonl: one per candidate member, with its own field values or why it failed."""
     rows = [{'binary': r['row']['binary'], 'name': r['row']['name'], 'address': r['row']['address'],
              'size': r['row']['size'], 'result': 'ok' if r['ok'] else 'mismatch',
              'detail': _families.values_text(r['values']) if r['ok'] else r['why'],
@@ -2264,13 +2264,13 @@ def audits_link(lay):
 
 
 def read_audits(path):
-    """The latest independent audit of each table, from the inventory directory's audits.tsv: the sampled rows
+    """The latest independent audit of each table, from the inventory directory's audits.jsonl: the sampled rows
     graded real, shallow or wrong by someone who did not write them. The last row of a table with the
     latest date wins."""
     got = {}
     if not os.path.exists(path):
         return got
-    for r in read_tsv(path):
+    for r in inventory_io.read_jsonl(path):
         try:
             n, real = int(r['sample']), int(r['real'])
         except (KeyError, ValueError):

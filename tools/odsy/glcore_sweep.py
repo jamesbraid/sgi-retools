@@ -26,6 +26,7 @@ import sys
 # The workspace comes from the current directory (tools/_workspace.py), not from this file's path.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _workspace import find_workspace  # noqa: E402
+import inventory_io  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from attrib_roundtrip import RoundTrip, CTX, ALLOC, STUB, TAB  # noqa: E402
@@ -46,11 +47,9 @@ def parse_values(text):
 
 def routine_size(binary, address, inventory):
     tail = '/'.join(os.path.normpath(binary).split(os.sep)[-2:])
-    with open(inventory) as f:
-        for ln in f:
-            c = ln.rstrip('\n').split('\t')
-            if len(c) > 7 and c[0].endswith(tail) and c[4] == '0x%x' % address:
-                return int(c[5])
+    for r in inventory_io.read_table(inventory):
+        if r['binary'].endswith(tail) and r['address'] == '0x%x' % address:
+            return int(r['size'])
     raise SystemExit('no inventory row for 0x%x in %s' % (address, tail))
 
 
@@ -64,7 +63,7 @@ def main():
     ap.add_argument('--set', action='append', default=[])
     ap.add_argument('--poke', action='append', default=[])
     ap.add_argument('--dump', action='append', default=[])
-    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv'))
+    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl'))
     a = ap.parse_args()
     size = routine_size(a.binary, a.address, a.inventory)
     fixed = [int(x, 0) for x in a.args.split(',')] if a.args else []

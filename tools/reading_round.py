@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run one instruction-reading round in a workspace, with no LLM involved.
 
-Selects the uncovered routines of generated/inventory/functions.tsv, renders each with
+Selects the uncovered routines of the inventory's functions table, renders each with
 render_reading.py, grades each entry alone with grade_readings.py, and files the entries by subject and
 binary (<subject>/readings/<binary>.md, subjects from tools/config/readings-subjects.json), committing
 every 25 entries. Never pushes.
@@ -28,7 +28,7 @@ The entry it writes is the canonical routine role entry of README-analysis.md, w
 `grade_readings.py DOC --check-doc` lints.
 
 Target selection, in order:
-  1. Rows of the inventory's functions.tsv on HEAD with a status at or below --from-grade
+  1. Rows of the inventory's functions table on HEAD with a status at or below --from-grade
      (default named-only: named-only or undocumented; located adds located rows) and scope
      `in` (out:N rows are excluded from coverage on purpose). --hardware-only then keeps only
      the rows rule 5 ranks 1, routines a hardware table names, whatever their role.
@@ -40,14 +40,12 @@ Target selection, in order:
        0  kernel objects and boot paths: role ending in `-kernel`, or a binary path with a
           `boot` component (IP27boot, IP35boot);
        1  routines the hardware tables name: a function listed in the `functions` column of
-          mmio.tsv, a handler or sender in ioctls.tsv, or the `binary:routine` example of a row
-          of mmio.tsv, ioctls.tsv or tokens.tsv (an example written `routine@0xADDR` links by
+          mmio, a handler or sender in ioctls, or the `binary:routine` example of a row
+          of mmio, ioctls or tokens (an example written `routine@0xADDR` links by
           address);
        2  everything else.
 """
 import argparse
-import csv
-import io
 import os
 import re
 import subprocess
@@ -57,6 +55,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import inventory_io  # noqa: E402
 from _layout import Layout  # noqa: E402
 
 BATCH = 25
@@ -79,10 +78,6 @@ def to_int(text):
         return int(text, 0)
     except (TypeError, ValueError):
         return None
-
-
-def read_tsv(text):
-    return list(csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
 
 
 def header_keys(lines):
@@ -192,6 +187,12 @@ def head_file(path):
         return git("show", "HEAD:" + path)
     except subprocess.CalledProcessError:
         return open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+
+
+def inventory_rows(lay, table):
+    """Rows of one inventory table on HEAD, with its status; none when the table is missing."""
+    base = "%s/%s" % (lay.inventory_dir, table)
+    return inventory_io.table_rows(head_file(base + ".jsonl"), head_file("%s/status/%s.jsonl" % (lay.inventory_dir, table)))
 
 
 DEFAULT_INTRO = ("# Instruction readings from hostfacts\n\nThese entries record instruction facts "
@@ -368,9 +369,8 @@ def main(argv=None):
     doc_rel = os.path.join(args.out_dir, "instruction-readings-%s.md" % tag)
     started = time.time()
 
-    rows = read_tsv(head_file(lay.functions_table))
-    link_names, link_addrs = hardware_links(
-        *(read_tsv(head_file("%s/%s.tsv" % (lay.inventory_dir, n))) for n in ("mmio", "ioctls", "tokens")))
+    rows = inventory_rows(lay, "functions")
+    link_names, link_addrs = hardware_links(*(inventory_rows(lay, n) for n in ("mmio", "ioctls", "tokens")))
     lines = []
     for page in lay.reading_pages():
         if os.path.basename(page) != os.path.basename(doc_rel):

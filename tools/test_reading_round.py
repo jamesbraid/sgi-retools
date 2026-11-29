@@ -19,11 +19,24 @@ spec = importlib.util.spec_from_file_location("reading_round", os.path.join(HERE
 rr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rr)
 
-HEADER = "binary\trole\taddress\tsize\tname\tscope\tstatus\trejected\n"
+COLUMNS = ("binary", "role", "address", "size", "name", "scope", "status", "rejected")
 
 
 def inventory(*rows):
-    return rr.read_tsv(HEADER + "".join("\t".join(r) + "\n" for r in rows))
+    return [dict(zip(COLUMNS, r)) for r in rows]
+
+
+def write_inventory(inv, rows):
+    """functions.jsonl with its status file, and empty mmio, ioctls and tokens tables, under inv."""
+    os.makedirs(os.path.join(inv, "status"), exist_ok=True)
+    keep = [c for c in COLUMNS if c != "status"]
+    with open(os.path.join(inv, "functions.jsonl"), "w") as handle:
+        handle.writelines(json.dumps({c: r[c] for c in keep}) + "\n" for r in inventory(*rows))
+    with open(os.path.join(inv, "status", "functions.jsonl"), "w") as handle:
+        handle.writelines(json.dumps({"row": i, "grade": r["status"], "doc": "", "section": ""}) + "\n"
+                          for i, r in enumerate(inventory(*rows)) if r["status"] != "undocumented")
+    for name in ("mmio", "ioctls", "tokens"):
+        open(os.path.join(inv, name + ".jsonl"), "w").close()
 
 
 def row(binary, address, size, name, status="named-only", scope="in", role="shared-library", rejected=""):
@@ -115,14 +128,34 @@ class SelectionTests(unittest.TestCase):
                                "plain1", "plain2", "plain3"])
 
     def test_hardware_links_from_tables(self):
-        mmio = rr.read_tsv("functions\texample\n"
-                           "fa;fb;+18 more\tusr/k/kona.a(x.o):fc\n")
-        ioctls = rr.read_tsv("handler\tsenders\texample\n"
-                             "h1\ts1;s2\tusr/bin/t:routine@0x10001a20\n")
-        tokens = rr.read_tsv("example\nusr/k/kona.a(y.o):tk\n")
+        mmio = [{"functions": "fa;fb;+18 more", "example": "usr/k/kona.a(x.o):fc"}]
+        ioctls = [{"handler": "h1", "senders": "s1;s2", "example": "usr/bin/t:routine@0x10001a20"}]
+        tokens = [{"example": "usr/k/kona.a(y.o):tk"}]
         names, addrs = rr.hardware_links(mmio, ioctls, tokens)
         self.assertEqual(names, {"fa", "fb", "fc", "h1", "s1", "s2", "tk"})
         self.assertEqual(addrs, {("usr/bin/t", 0x10001a20)})
+
+    def test_rows_come_from_the_committed_jsonl(self):
+        with tempfile.TemporaryDirectory() as work:
+            inv = os.path.join(work, "generated", "inventory")
+            os.makedirs(os.path.join(inv, "status"))
+            with open(os.path.join(inv, "functions.jsonl"), "w") as handle:
+                handle.write('{"_multi":false,"address":"0x10","binary":"usr/lib/a.so","name":"glFoo","scope":"in","size":8}\n'
+                             '{"address":"0x20","binary":"usr/lib/a.so","name":"glBar","scope":"in","size":8}\n')
+            with open(os.path.join(inv, "status", "functions.jsonl"), "w") as handle:
+                handle.write('{"doc":"d.md#x","grade":"located","row":1,"section":"S","state":"Partial"}\n')
+            old = os.getcwd()
+            os.chdir(work)
+            try:
+                rows = rr.inventory_rows(rr.Layout(work), "functions")
+                self.assertEqual([(r["name"], r["size"], r["status"]) for r in rows],
+                                 [("glFoo", "8", "undocumented"), ("glBar", "8", "located")])
+                self.assertNotIn("_multi", rows[0])
+                self.assertEqual([r["binary"] for r in rr.select_targets(rows, set(), set(), from_grade="located")],
+                                 ["usr/lib/a.so", "usr/lib/a.so"])
+                self.assertEqual(rr.inventory_rows(rr.Layout(work), "mmio"), [])
+            finally:
+                os.chdir(old)
 
     def test_from_grade_located_adds_located_rows_only(self):
         rows = [
@@ -177,8 +210,8 @@ COLDFIRE = bytes.fromhex("2f3c000000074eb900002000588f207c100000001028fffc4e75")
 # cmpwi r4,0; beq +16; li r5,5; bl +0xf00; lwz r0,20(r1); mtlr r0; addi r1,r1,16; blr
 PPC = bytes.fromhex("9421fff07c0802a690010014" "3c601000" "60630010" "80830008" "2c040000" "41820010"
                     "38a00005" "48000f01" "80010014" "7c0803a6" "38210010" "4e800020")
-FUNCTIONS = ("binary\trole\taddress\tsize\tname\tscope\tstatus\trejected\n"
-             "fw/img.bin\tfirmware\t0x1000\t%d\tfw_routine\tin\t%s\t\n")
+def functions(size, status):
+    return [row("fw/img.bin", "0x1000", str(size), "fw_routine", status, role="firmware")]
 
 
 @unittest.skipUnless(have_capstone(), "needs capstone and pyelftools")
@@ -197,11 +230,7 @@ class FirmwareRoundTests(unittest.TestCase):
                 json.dump(SUBJECTS, handle)
             with open(os.path.join(work, "root", "fw", "img.bin"), "wb") as handle:
                 handle.write(image)
-            with open(os.path.join(work, self.INVENTORY, "functions.tsv"), "w") as handle:
-                handle.write(FUNCTIONS % (len(image), status))
-            for name in ("mmio", "ioctls", "tokens"):
-                with open(os.path.join(work, self.INVENTORY, name + ".tsv"), "w") as handle:
-                    handle.write("functions\texample\n" if name == "mmio" else "example\n")
+            write_inventory(os.path.join(work, self.INVENTORY), functions(len(image), status))
             git = lambda *a: subprocess.run(("git",) + a, cwd=work, check=True, capture_output=True)
             git("init", "-q")
             git("config", "user.email", "t@example.com")
@@ -290,11 +319,7 @@ class SegmentRoundTests(unittest.TestCase):
                 json.dump(fl.CONFIG, handle)
             with open(os.path.join(work, self.CONFIG, "readings-subjects.json"), "w") as handle:
                 json.dump(SUBJECTS, handle)
-            with open(os.path.join(work, self.INVENTORY, "functions.tsv"), "w") as handle:
-                handle.write(HEADER + "".join("\t".join(r) + "\n" for r in rows))
-            for name in ("mmio", "ioctls", "tokens"):
-                with open(os.path.join(work, self.INVENTORY, name + ".tsv"), "w") as handle:
-                    handle.write("functions\texample\n" if name == "mmio" else "example\n")
+            write_inventory(os.path.join(work, self.INVENTORY), rows)
             git = lambda *a: subprocess.run(("git",) + a, cwd=work, check=True, capture_output=True)
             git("init", "-q")
             git("config", "user.email", "t@example.com")

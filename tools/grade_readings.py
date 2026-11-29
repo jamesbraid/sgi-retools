@@ -2,7 +2,7 @@
 """Compare facts-only instruction readings with hostfacts output, or lint a routine-role document.
 
     grade_readings.py DOC --root ROOT [--count N | --routine NAME...]    grade instruction readings
-    grade_readings.py DOC --check-doc [--inventory functions.tsv]         lint a readings page
+    grade_readings.py DOC --check-doc [--inventory functions.jsonl]       lint a readings page
     grade_readings.py DOC --check-doc --check-facts [--root ROOT]         also test each entry's claims against its facts
     grade_readings.py DOC --check-doc --check-facts --strict-citations    require and test a citation for every claim
     grade_readings.py DOC --review-pack OUT [--root ROOT]                 entries beside their facts, for a reviewer
@@ -11,7 +11,7 @@
 --check-doc reads DOC the way tools/inventory.py does and reports every routine entry that will not
 reach located or understood, with the reason, plus every heading that looks like a routine header and
 is not one. It exits 1 when it reports anything. It needs no root/. With the workspace's functions
-table (default: the workspace's functions.tsv when it exists) it also checks that the header's binary
+table (default: the workspace's functions.jsonl) it also checks that the header's binary
 and address are a row of the table and that a bare file name several builds share can say which build.
 The canonical entry is in README-analysis.md, "Routine role entries".
 
@@ -43,7 +43,6 @@ paragraph of its own.
 """
 import argparse
 import collections
-import csv
 import itertools
 import json
 import os
@@ -54,6 +53,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hostfacts  # noqa: E402
+import inventory_io  # noqa: E402
 import render_reading  # noqa: E402
 import toolchain  # noqa: E402
 
@@ -743,14 +743,13 @@ def grade_entry(root, entry):
 def _function_rows(path):
     """{name: [(binary, address, code_sha)]} of a functions table, and the builds it lists."""
     rows, builds = collections.defaultdict(list), set()
-    with open(path, encoding="utf-8", newline="") as table:
-        for row in csv.DictReader(table, delimiter="\t"):
-            builds.add(row["binary"])
-            try:
-                address = int(row["address"], 16)
-            except ValueError:
-                continue
-            rows[row["name"]].append((row["binary"], address, row.get("code_sha", "")))
+    for row in inventory_io.read_table(path):
+        builds.add(row["binary"])
+        try:
+            address = int(row["address"], 16)
+        except ValueError:
+            continue
+        rows[row["name"]].append((row["binary"], address, row.get("code_sha", "")))
     return rows, builds
 
 
@@ -970,12 +969,11 @@ def entry_sheet(root, entry, arch, size):
 def _function_sites(path):
     """{(binary, address): (abi, size)} of a functions table."""
     sites = {}
-    with open(path, encoding="utf-8", newline="") as table:
-        for row in csv.DictReader(table, delimiter="\t"):
-            try:
-                sites[(row["binary"], int(row["address"], 16))] = (row.get("abi", ""), int(row.get("size") or 0) or None)
-            except ValueError:
-                continue
+    for row in inventory_io.read_table(path):
+        try:
+            sites[(row["binary"], int(row["address"], 16))] = (row.get("abi", ""), int(row.get("size") or 0) or None)
+        except ValueError:
+            continue
     return sites
 
 
@@ -1163,8 +1161,8 @@ def main(argv=None):
     parser.add_argument("--unreviewed", action="store_true", help="with --review-pack, only entries with no Reviewed line")
     parser.add_argument("--batch", metavar="K/M",
                         help="with --review-pack, the Kth of M equal slices of the chosen entries (K from 1)")
-    parser.add_argument("--inventory", metavar="FUNCTIONS_TSV",
-                        help="functions table for --check-doc (default: the workspace's generated/inventory/functions.tsv)")
+    parser.add_argument("--inventory", metavar="FUNCTIONS_TABLE",
+                        help="functions table for --check-doc (default: the workspace's generated/inventory/functions.jsonl)")
     parser.add_argument("--root", help="directory containing the cited binaries")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--seed", type=int, default=0)

@@ -26,6 +26,7 @@ import sys
 # The workspace comes from the current directory (tools/_workspace.py), not from this file's path.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _workspace import find_workspace  # noqa: E402
+import inventory_io  # noqa: E402
 
 from elftools.elf.elffile import ELFFile
 from unicorn import (Uc, UcError, UC_ARCH_MIPS, UC_MODE_BIG_ENDIAN, UC_MODE_MIPS64, UC_HOOK_CODE,
@@ -53,11 +54,9 @@ class Probe:
         self.names = {}
         base = os.path.basename(os.path.dirname(path)), os.path.basename(path)
         if inventory and os.path.exists(inventory):
-            for ln in open(inventory):
-                c = ln.rstrip('\n').split('\t')
-                if (len(c) > 7 and c[0].endswith('/'.join(base)) and c[4].startswith('0x')
-                        and int(c[4], 16)):
-                    self.names[int(c[4], 16)] = c[6]
+            for r in inventory_io.read_table(inventory):
+                if r['binary'].endswith('/'.join(base)) and r['address'].startswith('0x') and int(r['address'], 16):
+                    self.names[int(r['address'], 16)] = r['name']
         for k in range(self.gotsym, len(self.syms)):
             if self.syms[k]['st_value']:
                 self.names.setdefault(self.syms[k]['st_value'], self.syms[k].name)
@@ -130,7 +129,7 @@ def main():
     ap.add_argument('address', type=lambda s: int(s, 0))
     ap.add_argument('args', nargs='*', type=lambda s: int(s, 0))
     ap.add_argument('--fill', choices=('zero', 'ones'), default='zero')
-    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv'))
+    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl'))
     a = ap.parse_args()
     log, v0 = Probe(a.binary, a.inventory).run(a.address, a.args, a.fill)
     print('\n'.join(log))

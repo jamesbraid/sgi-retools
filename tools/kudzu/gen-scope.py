@@ -18,7 +18,6 @@ reports for the rest do not change when a keep entry is added. With the inventor
 fails the script, so a stale entry cannot hide.
 """
 import collections
-import csv
 import fnmatch
 import glob
 import hashlib
@@ -32,6 +31,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, TOOLS)
 from _workspace import find_workspace  # noqa: E402
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 REPO = find_workspace()
 LAYOUT = Layout(REPO)
 ROOT = os.path.join(REPO, 'root')
@@ -119,16 +119,15 @@ def build(scope, expand, size=None, digest=None):
     return groups, rules + variants, claimed
 
 
-def check_keep(scope, functions_tsv):
+def check_keep(scope, functions_table):
     """Problems with `keep` entries against the functions table of the last inventory run."""
     problems = []
     keep = scope.get('keep', [])
-    if not keep or not os.path.exists(functions_tsv):
+    if not keep or not os.path.exists(functions_table):
         return problems
     defined = collections.defaultdict(set)
-    with open(functions_tsv, newline='', encoding='utf-8') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            defined[r['binary']].add(r['name'])
+    for r in inventory_io.read_table(functions_table):
+        defined[r['binary']].add(r['name'])
     for k in keep:
         if not str(k.get('why', '')).strip():
             problems.append('keep %s has no why' % k['binary'])

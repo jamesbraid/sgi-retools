@@ -38,7 +38,7 @@ TYPES = dict(B=0x1400, UB=0x1401, S=0x1402, US=0x1403, I=0x1404, UI=0x1405, UB33
 
 def main():
     path = sys.argv[1]
-    inv = os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv')
+    inv = os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl')
     r = Run(path, inv)
     seen = {}
     print('%-16s %-10s %-5s %-6s %-6s %-6s %-4s %-4s' % ('format', 'type', 'dst', 'code', 'burst', 'size', 'expd', 'bpp?'))

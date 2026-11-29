@@ -2060,25 +2060,19 @@ def table_rows(src, tmp):
 
 # ===================================================================== inventories
 
-REQUEST_LABELS_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'request-name-labels.tsv')
+REQUEST_LABELS_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'request-name-labels.json')
 _REQUEST_LABELS = None
 
 
 def request_labels():
-    """(labels, pattern) from request-name-labels.tsv: the label of each request name, and one pattern
-    that finds any of them as a whole word. The pattern is None when the map is empty."""
+    """(labels, pattern) from request-name-labels.json: each vendor request name and the prose label written
+    in its place, and one pattern that finds any name as a whole word (None when the map is empty)."""
     global _REQUEST_LABELS
     if _REQUEST_LABELS is None:
-        labels = {}
         with open(REQUEST_LABELS_FILE, encoding='utf-8') as f:
-            for n, ln in enumerate(f, 1):
-                ln = ln.rstrip('\n')
-                if not ln.strip() or ln.lstrip().startswith('#'):
-                    continue
-                name, sep, label = ln.partition('\t')
-                if not sep or not name.strip() or not label.strip():
-                    sys.exit('%s:%d: a request name needs its label: NAME<TAB>LABEL' % (REQUEST_LABELS_FILE, n))
-                labels[name.strip()] = label.strip()
+            labels = json.load(f)
+        if not all(k.strip() and isinstance(v, str) and v.strip() for k, v in labels.items()):
+            sys.exit('%s: a request name needs its label' % REQUEST_LABELS_FILE)
         pat = None
         if labels:
             alts = '|'.join(re.escape(n) for n in sorted(labels, key=len, reverse=True))

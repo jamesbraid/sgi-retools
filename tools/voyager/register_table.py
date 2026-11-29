@@ -4,7 +4,7 @@
 Usage: retools/tools/voyager/register_table.py [--public-root DIR] [--reuse DIR] [--check]
 
 Run it from the repository root inside the toolchain environment, after
-tools/inventory.py has written the inventory tables. The inventory merges the
+tools/inventory.py checklist has written the inventory tables. The inventory merges the
 register offsets of every binary into one row; this script runs the same
 replay twice more (writing to a scratch directory), once with only the kernel
 object's base rules and once with only the X module's, so that each offset is
@@ -33,7 +33,6 @@ rewritten. Run with --check to exit non-zero when the file would change.
 """
 import argparse
 import collections
-import csv
 import json
 import os
 import re
@@ -46,6 +45,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, TOOLS)
 from _workspace import find_workspace  # noqa: E402
 from _layout import Layout  # noqa: E402
+import inventory_io  # noqa: E402
 REPO = find_workspace()
 LAYOUT = Layout(REPO)
 DOC_REL = 'devices/display/bit-layouts.md'
@@ -129,25 +129,23 @@ def run_inventory(label, key, scratch):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(cfg, f)
     out = os.path.join(scratch, label)
-    r = subprocess.run([sys.executable, os.path.join(TOOLS, 'inventory.py'), '--config', path,
-                        '--out', out, '--no-coverage'], cwd=REPO, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(TOOLS, 'inventory.py'), 'checklist', '--config', path,
+                        '--out', out], cwd=REPO, capture_output=True, text=True)
     if r.returncode:
         sys.exit('inventory run for %s failed:\n%s' % (label, r.stdout[-2000:] + r.stderr[-2000:]))
     return out
 
 
 def read_rows(out):
-    with open(os.path.join(out, 'mmio.tsv'), encoding='utf-8') as f:
-        return list(csv.DictReader(f, delimiter='\t'))
+    return inventory_io.read_table(os.path.join(out, 'mmio.jsonl'))
 
 
 def function_addresses():
     addr = {}
-    with open(FUNCS, encoding='utf-8') as f:
-        for r in csv.DictReader(f, delimiter='\t'):
-            for label, _, path in BINARIES:
-                if r['binary'] == path and r['rejected'] == '' and int(r['address'], 0):
-                    addr[(label, r['name'])] = int(r['address'], 0)
+    for r in inventory_io.read_table(FUNCS):
+        for label, _, path in BINARIES:
+            if r['binary'] == path and r['rejected'] == '' and int(r['address'], 0):
+                addr[(label, r['name'])] = int(r['address'], 0)
     return addr
 
 

@@ -64,14 +64,14 @@ class Workspace(unittest.TestCase):
 
 class InventoryTests(Workspace):
     def test_coverage_links_the_audits_table_once(self):
-        self.write(self.LAYOUT["inventory"] + "/audits.tsv",
-                   "table\tdate\tsample\treal\tshallow\twrong\nfunctions\t2026-01-01\t10\t9\t1\t0\n")
+        self.write(self.LAYOUT["inventory"] + "/audits.jsonl",
+                   '{"date":"2026-01-01","real":9,"sample":10,"shallow":1,"table":"functions","wrong":0}\n')
         r = self.inventory("--skip-siblings")
         self.assertEqual(r.returncode, 0, r.stderr)
         cov = self.read(self.LAYOUT["coverage"])
         self.assertIn("### Audited", cov)
-        self.assertIn("[generated/inventory/audits.tsv](generated/inventory/audits.tsv)", cov)
-        self.assertNotIn("audits.tsv/audits.tsv", cov)
+        self.assertIn("[generated/inventory/audits.jsonl](generated/inventory/audits.jsonl)", cov)
+        self.assertNotIn("audits.jsonl/audits.jsonl", cov)
 
     def test_tables_and_coverage_land_where_the_workspace_keeps_them(self):
         r = self.inventory()
@@ -172,8 +172,7 @@ class ReadingToolTests(Workspace):
         self.assertFalse(grade_readings.is_routines_file(other, self.ws))
 
     def test_check_doc_takes_the_functions_table_of_the_layout(self):
-        self.write(self.LAYOUT["inventory"] + "/functions.tsv",
-                   "binary\trole\tabi\telf_section\taddress\tsize\tname\tsource\tcode_sha\n")
+        self.write(self.LAYOUT["inventory"] + "/functions.jsonl", "")
         self.write(self.LAYOUT["readings"] + "/instruction-readings-x-g1.md", "# Readings\n")
         r = self.run_tool("grade_readings.py", self.LAYOUT["readings"] + "/instruction-readings-x-g1.md", "--check-doc")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

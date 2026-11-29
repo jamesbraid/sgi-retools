@@ -54,6 +54,7 @@ import sys
 # The workspace comes from the current directory (tools/_workspace.py), not from this file's path.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _workspace import find_workspace  # noqa: E402
+import inventory_io  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the shared toolchain.py
@@ -198,12 +199,11 @@ class Image:
         self.funcs = {}
         if inventory and os.path.exists(inventory):
             rel = os.path.relpath(os.path.realpath(path))
-            for ln in open(inventory):
-                c = ln.rstrip('\n').split('\t')
-                if len(c) > 7 and c[0] and os.path.basename(c[0]) == os.path.basename(path) \
-                        and os.path.basename(os.path.dirname(c[0])) == os.path.basename(os.path.dirname(path)) \
-                        and c[4].startswith('0x') and int(c[4], 16):
-                    self.funcs.setdefault(int(c[4], 16), (c[6], int(c[5] or 0)))
+            for r in inventory_io.read_table(inventory):
+                if r['binary'] and os.path.basename(r['binary']) == os.path.basename(path) \
+                        and os.path.basename(os.path.dirname(r['binary'])) == os.path.basename(os.path.dirname(path)) \
+                        and r['address'].startswith('0x') and int(r['address'], 16):
+                    self.funcs.setdefault(int(r['address'], 16), (r['name'], int(r['size'] or 0)))
         for a, n in self.syms.items():
             self.funcs.setdefault(a, (n, 0))
         self.addrs = sorted(self.funcs)
@@ -597,7 +597,7 @@ def main():
     ap.add_argument('--all-stores', action='store_true')
     ap.add_argument('--no-calls', action='store_true')
     ap.add_argument('--entry-t9', type=lambda s: int(s, 0))
-    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv'))
+    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl'))
     args = ap.parse_args()
     lo, hi = (int(x, 0) for x in args.window.split('-'))
     img = Image(args.binary, args.inventory)

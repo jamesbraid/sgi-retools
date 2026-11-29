@@ -141,7 +141,7 @@ def main():
     ap.add_argument('masks', nargs='+', type=lambda s: int(s, 0))
     ap.add_argument('--push', type=lambda s: int(s, 0), default=0xd957f00)
     ap.add_argument('--pop', type=lambda s: int(s, 0), default=0xd958f60)
-    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'docs', 'inventory', 'functions.tsv'))
+    ap.add_argument('--inventory', default=os.path.join(find_workspace(), 'generated', 'inventory', 'functions.jsonl'))
     a = ap.parse_args()
     for mask in a.masks:
         p = RoundTrip(a.binary, a.inventory)

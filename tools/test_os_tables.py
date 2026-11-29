@@ -35,8 +35,8 @@ def fake_repo(root, L=LAYOUT):
     os.makedirs(os.path.join(root, *L['config'].split('/')))
     os.makedirs(os.path.join(root, 'root'))
     json.dump(SCOPE, open(os.path.join(root, *L['config'].split('/'), 'scope.json'), 'w'))
-    open(os.path.join(inv, 'binaries.tsv'), 'w').write('binary\tgroup\nb1\tg1\n')
-    open(os.path.join(inv, 'functions.tsv'), 'w').write('binary\tname\tscope\nb1\tf\tin\n')
+    open(os.path.join(inv, 'binaries.jsonl'), 'w').write('{"binary":"b1","group":"g1"}\n')
+    open(os.path.join(inv, 'functions.jsonl'), 'w').write('{"binary":"b1","name":"f","scope":"in"}\n')
     open(os.path.join(root, *L['coverage'].split('/')), 'w').write('# Coverage\n')
     return inv
 

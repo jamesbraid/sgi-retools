@@ -4,7 +4,7 @@ on unit vectors under Unicorn and print the matrix it applies for each order.
 
 The routine is linear in its control values, so feeding the unit vectors of an
 order n through it recovers the n by n matrix (row r is output r, column c is
-input c). The routine address is the one in docs/inventory/functions.tsv for
+input c). The routine address is the one in generated/inventory/functions.jsonl for
 usr/gfx/arch/IP27KONA/libGLcore.so. Needs pyelftools and unicorn (the toolchain
 container has both):
 
