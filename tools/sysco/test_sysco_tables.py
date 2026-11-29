@@ -5,6 +5,7 @@ Run: python3 tools/sysco/test_sysco_tables.py
 """
 import os
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -70,6 +71,17 @@ class CitedIndex(unittest.TestCase):
     def test_other_tokens_still_scan(self):
         self.assertEqual(sysco_tables.cited('abcdef0'), 'references/firmware-versions.md')
         self.assertEqual(sysco_tables.cited('12345678a'), 'docs/z.md')
+
+
+class JsonlWrite(unittest.TestCase):
+    def test_rows_keep_the_listed_columns_and_native_numbers(self):
+        saved = sysco_tables.OUT
+        with tempfile.TemporaryDirectory() as d:
+            sysco_tables.OUT = d
+            self.addCleanup(setattr, sysco_tables, 'OUT', saved)
+            sysco_tables.jsonl_write('t', ['a', 'b', 'c'], [{'a': 'x\ty', 'b': 3, 'extra': 1}])
+            self.assertEqual(sysco_tables.inventory_io.read_jsonl(os.path.join(d, 't.jsonl')),
+                             [{'a': 'x\ty', 'b': 3, 'c': ''}])
 
 
 if __name__ == '__main__':
