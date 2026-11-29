@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Field tables for the kernel structures named in docs/inventory/structs.tsv.
+"""Field tables for the kernel structures named in generated/inventory/structs.jsonl.
 
 Usage: retools/tools/kudzu/struct_fields.py [--list] [--max N]
 
 Run it from the repository root with root/ populated, inside the toolchain container
 (retools/tools/re-run python3 retools/tools/kudzu/struct_fields.py). For each in-scope structure name (the rows of
-docs/inventory/structs.tsv whose scope is `in`) it reads the DWARF definition of that structure in
+generated/inventory/structs.jsonl whose scope is `in`) it reads the DWARF definition of that structure in
 each linked kernel, root/*/unix.IP*, and writes docs/structs/<name>.md: one row per member with its
 byte offset, size, name and type spelling.
 
@@ -40,6 +40,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, TOOLS)
 from _layout import Layout  # noqa: E402
 from _workspace import find_workspace  # noqa: E402
+import inventory_io  # noqa: E402
 REPO = find_workspace()
 LAYOUT = Layout(REPO)
 
@@ -265,12 +266,8 @@ def in_scope_names():
     import json
     scope = json.load(open(os.path.join(REPO, LAYOUT.scope_file)))
     spre = re.compile('(?:%s)' % '|'.join(scope['structure_prefixes']))
-    path = os.path.join(REPO, LAYOUT.inventory_dir, 'structs.tsv')
-    with open(path, encoding='utf-8') as f:
-        heads = f.readline().rstrip('\n').split('\t')
-        rows = [ln.rstrip('\n').split('\t') for ln in f]
-    ni, si = heads.index('name'), heads.index('scope')
-    return sorted({r[ni] for r in rows if r[si] == 'in' and spre.match(r[ni])})
+    rows = inventory_io.read_jsonl(os.path.join(REPO, LAYOUT.inventory_dir, 'structs.jsonl'))
+    return sorted({r['name'] for r in rows if r['scope'] == 'in' and spre.match(r['name'])})
 
 
 def decide(name, per_image):

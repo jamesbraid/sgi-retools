@@ -57,19 +57,26 @@ class Check(unittest.TestCase):
     def test_fresh_tables_match(self):
         ot.check(self.inv)
 
+    def test_coverage_block_links_the_jsonl_tables(self):
+        with open(os.path.join(self.dir, *self.L['coverage'].split('/')), encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('[panics](generated/inventory/panics.jsonl)', text)
+        self.assertIn('(generated/inventory/scope.jsonl)', text)
+        self.assertNotIn('.tsv', text)
+
     def test_edited_table_is_stale(self):
-        with open(os.path.join(self.inv, 'panics.tsv'), 'a') as f:
-            f.write('extra\n')
+        with open(os.path.join(self.inv, 'panics.jsonl'), 'a') as f:
+            f.write('{"extra":1}\n')
         with self.assertRaises(SystemExit) as e:
             ot.check(self.inv)
-        self.assertIn('panics.tsv', str(e.exception))
+        self.assertIn('panics.jsonl', str(e.exception))
 
     def test_new_scope_group_makes_scope_table_stale(self):
         scope = dict(SCOPE, groups=SCOPE['groups'] + [{'group': 'g2', 'scope': 'out', 'reason': 'r'}])
         json.dump(scope, open(os.path.join(self.dir, *self.L['config'].split('/'), 'scope.json'), 'w'))
         with self.assertRaises(SystemExit) as e:
             ot.check(self.inv)
-        self.assertIn('scope.tsv', str(e.exception))
+        self.assertIn('scope.jsonl', str(e.exception))
         self.assertIn('COVERAGE.md', str(e.exception))
 
     def test_check_leaves_the_repository_alone(self):
@@ -78,10 +85,10 @@ class Check(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.dir, *self.L['coverage'].split('/'))).read(), before)
 
     def test_missing_table_is_stale(self):
-        os.remove(os.path.join(self.inv, 'formats.tsv'))
+        os.remove(os.path.join(self.inv, 'formats.jsonl'))
         with self.assertRaises(SystemExit) as e:
             ot.check(self.inv)
-        self.assertIn('formats.tsv', str(e.exception))
+        self.assertIn('formats.jsonl', str(e.exception))
 
 
     def test_documented_names_come_from_the_pages_of_the_components(self):
@@ -97,12 +104,11 @@ class RequestLabels(unittest.TestCase):
     def test_panics_row_gets_the_label(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)
-        ot.write(d, 'panics.tsv', ['binary', 'function', 'address', 'callee', 'sites', 'scope', 'status'],
+        ot.write(d, 'panics.jsonl', ['binary', 'function', 'address', 'callee', 'sites', 'scope', 'status'],
                  [('6.5.30/unix.IP30', 'ODSY_SET_GC', '0xa800000020363f60', 'cmn_err', 1, 'out', 'undocumented')])
-        with open(os.path.join(d, 'panics.tsv'), encoding='utf-8') as f:
-            text = f.read()
-        self.assertIn('the set graphics-context Odyssey driver request\t0xa800000020363f60', text)
-        self.assertNotIn('ODSY_SET_GC', text)
+        row, = ot.inventory_io.read_jsonl(os.path.join(d, 'panics.jsonl'))
+        self.assertEqual(row['function'], 'the set graphics-context Odyssey driver request')
+        self.assertEqual(row['sites'], 1)
 
     def test_name_inside_a_longer_word_is_left_alone(self):
         self.assertEqual(ot.inventory.scrub_request_names('ODSY_SET_GCX'), 'ODSY_SET_GCX')

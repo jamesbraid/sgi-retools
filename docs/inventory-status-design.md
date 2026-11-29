@@ -177,6 +177,10 @@ A script of the repository's own that reads `functions.tsv`, `binaries.tsv`, `mm
 `tokens.tsv` moves to `inventory_io.read_table(path)` on the `.jsonl` file. It returns string cells with `status`,
 `doc` and `section` joined in. The scripts under `tools/` in retools already do.
 
+`kudzu/os_tables.py` writes its kernel tables (`syscalls`, `structs`, `panics`, `selectors`, `formats`, `scope`,
+`summary-os`) as JSONL too. `scope` and `status` are columns of each row, with no `status/` file beside it, so
+read them with `inventory_io.read_jsonl`: `read_table` would replace `status` with `undocumented`.
+
 ## AGENTS.md changes
 
 Add this to each RE repository's AGENTS.md, under its workflow section:
