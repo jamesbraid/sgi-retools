@@ -643,6 +643,64 @@ class AddressZero(unittest.TestCase):
 
 
 @unittest.skipIf(ELFFile is None, 'pyelftools is not installed')
+class NoSectionNames(unittest.TestCase):
+    """A PROM ELF whose section table is cut off or has no name table must list, not crash."""
+
+    @staticmethod
+    def executable(shstrndx, shoff_past_eof=False, shnum=3, syms=((1, 0x1000, 64, 1),)):
+        """A big-endian 32-bit MIPS ET_EXEC: one PT_LOAD at 0x1000 holding 64 code bytes, a .symtab and its
+        string table as sections 1 and 2 (section 2 also names them), and syms as (name, value, size, shndx)."""
+        import struct
+        code = bytes(range(64))
+        names = b'\0first\0second\0.symtab\0.strtab\0'
+        table = struct.pack('>IIIBBH', 0, 0, 0, 0, 0, 0) + b''.join(
+            struct.pack('>IIIBBH', n, v, sz, 0x12, 0, sh) for n, v, sz, sh in syms)
+        body = code + table + names
+        off = 52 + 32
+        shoff = off + len(body)
+        shdrs = struct.pack('>10I', *[0] * 10)
+        shdrs += struct.pack('>10I', 14, 2, 0, 0, off + len(code), len(table), 2, 1, 4, 16)
+        shdrs += struct.pack('>10I', 22, 3, 0, 0, off + len(code) + len(table), len(names), 0, 0, 1, 0)
+        ehdr = b'\x7fELF\x01\x02\x01' + b'\0' * 9 + struct.pack(
+            '>HHIIIIIHHHHHH', 2, 8, 1, 0x1000, 52, shoff + (1 << 20 if shoff_past_eof else 0), 0x20000000, 52, 32, 1,
+            40, shnum, shstrndx)
+        phdr = struct.pack('>8I', 1, off, 0x1000, 0x1000, len(code), len(code), 5, 4)
+        return ehdr + phdr + body + shdrs
+
+    def functions(self, data):
+        elf = inv.elf_of(data)
+        return elf, inv.functions_of({'group': {}, 'data': data, 'label': 'rom'}, elf, '/nonexistent')
+
+    def test_a_name_table_that_is_out_of_range_still_gives_the_symbols(self):
+        elf, (funcs, info) = self.functions(self.executable(shstrndx=99))
+        self.assertEqual(inv.kind_of(b'', elf), 'executable')
+        self.assertEqual(funcs['first'][:3], ['', 0x1000, 64])
+        self.assertEqual(funcs['first'][4], hashlib.sha256(bytes(range(64))).hexdigest()[:12])    # from the PT_LOAD
+        self.assertEqual(info['address_source'], 'symtab')
+
+    def test_a_section_table_past_the_end_of_the_file_lists_no_functions(self):
+        elf, (funcs, info) = self.functions(self.executable(shstrndx=2, shoff_past_eof=True))
+        self.assertEqual(funcs, {})
+        self.assertEqual(inv.kind_of(b'', elf), 'executable')
+        self.assertEqual([(s['p_type'], s['p_vaddr']) for s in elf.iter_segments()], [('PT_LOAD', 0x1000)])
+
+    def test_no_section_count_and_a_table_past_the_end_of_the_file_is_no_sections(self):
+        elf, (funcs, _) = self.functions(self.executable(shstrndx=2, shoff_past_eof=True, shnum=0))
+        self.assertEqual((elf.num_sections(), funcs), (0, {}))
+
+    def test_a_size_less_function_in_a_reserved_section_runs_to_its_neighbour(self):
+        data = self.executable(shstrndx=2, syms=((1, 0x1000, 0, 0xff01), (7, 0x1020, 16, 0xff01)))
+        _, (funcs, _) = self.functions(data)
+        self.assertEqual(funcs['first'][:3], ['', 0x1000, 0x20])
+        self.assertEqual(funcs['first'][4], hashlib.sha256(bytes(range(32))).hexdigest()[:12])
+
+    def test_without_a_name_table_a_size_less_function_stays_unsized(self):
+        data = self.executable(shstrndx=99, syms=((1, 0x1000, 0, 1), (7, 0x1020, 16, 2)))
+        _, (funcs, _) = self.functions(data)
+        self.assertEqual(funcs['first'][2], 0)
+
+
+@unittest.skipIf(ELFFile is None, 'pyelftools is not installed')
 class StaleDwarf(unittest.TestCase):
     """DWARF addresses are dropped only when the code moved after the debug information was written."""
 

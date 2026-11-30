@@ -275,7 +275,32 @@ def scope(cfg):
 
 def elf_of(data):
     from elftools.elf.elffile import ELFFile
-    return ELFFile(io.BytesIO(data))
+
+    class Elf(ELFFile):
+        """Survives a section table that is cut off or has no readable name table (the unpacked IO6 PROM
+        ELF): no sections, or unnamed ones with the symbol tables found by type."""
+
+        def num_sections(self):
+            # e_shnum 0 makes pyelftools read header 0, which must be inside the file too
+            if self['e_shoff'] + max(self['e_shnum'], 1) * self['e_shentsize'] > self.stream_len:
+                return 0
+            n = super().num_sections()
+            return n if self['e_shoff'] + n * self['e_shentsize'] <= self.stream_len else 0
+
+        @property
+        def has_section_names(self):
+            return self._section_header_stringtable is not None
+
+        def _get_section_name(self, header):
+            return '' if self._section_header_stringtable is None else super()._get_section_name(header)
+
+        def get_section_by_name(self, name):
+            sec = super().get_section_by_name(name)
+            kind = {'.symtab': 'SHT_SYMTAB', '.dynsym': 'SHT_DYNSYM'}.get(name)
+            if sec is None and kind and self._section_header_stringtable is None:
+                sec = next((s for s in self.iter_sections() if s['sh_type'] == kind), None)
+            return sec
+    return Elf(io.BytesIO(data))
 
 
 def abi_of(elf):
@@ -508,7 +533,8 @@ def functions_of(img, elf, path):
         label += ' (dwarf addresses translated through .MIPS.Xlate)'
     elif stale:
         label += ' (dwarf addresses stale, dropped%s)' % (' except sections of their own' if 'dwarf' in used else '')
-    # a missing size runs to the next function of the same section
+    # a missing size runs to the next function of the same section; with no name table every section is ''
+    named = getattr(elf, 'has_section_names', True)
     by = collections.defaultdict(list)
     for name, e in funcs.items():
         if e[1] is not None:
@@ -519,7 +545,7 @@ def functions_of(img, elf, path):
         s = elf.get_section_by_name(sec) if sec else None
         ends[sec] = (s['sh_addr'] + s['sh_size']) if s is not None else None
     for name, e in funcs.items():
-        if not e[2] and e[1] is not None:
+        if not e[2] and e[1] is not None and (e[0] or named):
             a = by[e[0]]
             i = bisect.bisect_right(a, e[1])
             nxt = a[i] if i < len(a) else ends.get(e[0])
