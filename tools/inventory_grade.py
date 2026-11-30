@@ -224,6 +224,9 @@ NUMLIST = re.compile(r'\b(?:0[xX][0-9a-fA-F]+|\d+)\b(?:\s*(?:,|;|\band\b|\bor\b)
 ADDRESS_HEAD = ('offset', 'address', 'addr', 'entry', 'record')
 IDENTITY_HEAD = ('address', 'addr', 'offset', 'slot', 'index', 'idx', 'entry', 'record', 'routine', 'ioctl',
                  'request', 'row', 'number', 'no.', '#')   # a column of a data table that says where the row is
+SUBJECT_LEAD_WORDS = 3  # a row's subject opens its first cell: at most this many words come before it
+ROW_LISTED_ROUTINES = 3  # a row listing this many routines beyond its subject cell must also say what the subject does
+ROW_MAX_ROUTINES = 6     # and one listing more than this documents none of them
 DATA_CELL_WORDS = 5    # a cell of a data table holds a value, not a sentence: at most this many words
 NUMBER_HEAD = ('ioctl', 'entry', 'record', 'routine', 'slot', 'request')
 LEAD = re.compile(r'^\s*(?:(?:[-*+]|\d+\.)\s+)?[*_]*')
@@ -295,6 +298,70 @@ def row_subject(text, head):
         if u:
             return u
     return ''
+
+
+def subject_cell(text, head):
+    """The cell of a table row that holds its subject: a short label cell, or the row's first cell when the
+    subject opens it. A routine named deeper in a sentence is not the subject: the whole row."""
+    cells = [c.strip() for c in text.strip().strip('|').split('|')]
+    lead = next((k for k, c in enumerate(cells) if c), 0)
+    for k, c in enumerate(cells):
+        unit = cell_unit(c, head[k] if head and k < len(head) else '')
+        if unit:
+            opens = k == lead and len(bare_text(c).split(unit)[0].split()) <= SUBJECT_LEAD_WORDS
+            return c if opens or len(c.split()) <= DATA_CELL_WORDS else text
+    return text
+
+
+CITE_COLUMN = re.compile(r'\b(?:grade|source|evidence|basis|rating)s?\b', re.I)   # says how the row was derived
+CONSTANT = re.compile(r'[A-Z0-9_$]+')     # a register or constant name, not a routine
+
+
+def routine_shaped(name):
+    return bool(CODELIKE.match(name)) and not CONSTANT.fullmatch(name)
+
+
+EFFECT = re.compile(r'\b(?:sets?|clears?|enables?|disables?|selects?|stores?|loads?|writes?|replaces?|masks?|shifts?|'
+                    r'returns?|computes?|counts?|holds?|controls?|triggers?|raises?|asserts?|resets?|latch(?:es)?|'
+                    r'programs?|reports?|indicates?|contains?|bits?)\b', re.I)
+_ITEM = r'`[^`]+`(?:\s*\([^)]*\))?'
+_SEP = r'\s*(?:,|;|/|\band\b|\bor\b|\bthen\b)\s*(?:(?:and|or|then)\s+)?'
+ROUTINE_RUN = re.compile(_ITEM + '(?:' + _SEP + _ITEM + ')+')
+SPAN_TAIL = re.compile(r'(?:\s*\([^)]*\)|\+0[xX][0-9a-fA-F]+)+$')
+
+
+def cite_column(heading):
+    """True when a table heading is a column that says how the row was derived (whole words only)."""
+    return bool(CITE_COLUMN.search(heading))
+
+
+def span_routine(span):
+    """The routine a code span names, without a trailing (), +0xNN or parenthesised address, or ''."""
+    name = SPAN_TAIL.sub('', span.strip())
+    return name if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*', name) and routine_shaped(name) else ''
+
+
+def row_lists(text, subj, head):
+    """The longest run of routines written as a list in a table row's cells other than its subject cell and
+    its grade or source cells, and the words of those cells that are not code."""
+    subject = subject_cell(text, head)
+    longest, plain = 0, []
+    for k, cell in enumerate(text.strip().strip('|').split('|')):
+        if cell.strip() == subject or (k < len(head) and cite_column(head[k])):
+            continue
+        cell = CALL_LIST.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)], bare_text(cell))
+        for run in ROUTINE_RUN.finditer(cell):
+            names = (span_routine(x) for x in re.findall(r'`([^`]+)`', run.group(0)))
+            longest = max(longest, sum(1 for nm in names if nm and ('id', nm) not in subj))
+        plain.append(re.sub(r'`[^`]*`', ' ', cell))
+    return longest, ' '.join(plain)
+
+
+def listed_without_effect(text, subj, head):
+    """True when a table row lists routines beyond its subject (the readers of a register, a family to see
+    also) without saying what the subject does."""
+    longest, plain = row_lists(text, subj, head)
+    return longest > ROW_MAX_ROUTINES or (longest >= ROW_LISTED_ROUTINES and not EFFECT.search(plain))
 
 
 def split_cells(text):
@@ -1088,7 +1155,12 @@ class DocIndex:
         """Index one line. code_spans are the parts written as code. level is what the
         entry holding the line earns, which a line naming many items does not get. Only the
         entry's subject (the keys in subj) earns it; every other item the line names is a mention."""
-        if line_items(text, subj) > MAX_ITEMS:
+        if head is None:
+            capped = line_items(text, subj) > MAX_ITEMS
+        else:
+            capped = (line_items(subject_cell(text, head), subj) > MAX_ITEMS
+                      or listed_without_effect(text, subj, head))
+        if capped:
             level, nsd = 'named-only', False
 
         def hit(k, code, c=ctx):
