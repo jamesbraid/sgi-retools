@@ -244,8 +244,11 @@ def unit_keys(u):
         nm = m.group(0).rstrip('.')
         if not re.fullmatch(r'[xX][0-9a-fA-F]+', nm):
             keys.add(('id', nm))
-    for plus, h in HEXLIT.findall(u):
-        keys.add(('hex', int(h, 16)))
+    for m in HEXLIT.finditer(u):
+        base = re.search(r'([A-Za-z_][\w$]*)$', u[:m.start()]) if m.group(1) else None
+        if base and not CONSTANT.fullmatch(base.group(1)):
+            continue                      # routine+0xNN is an offset into the routine; REG+0xNN is a register
+        keys.add(('hex', int(m.group(2), 16)))
     for m in DECLIT.finditer(u):
         keys.add(('dec', int(m.group(1))))
     for m in FILELIKE.finditer(u):

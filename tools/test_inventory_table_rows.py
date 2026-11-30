@@ -146,6 +146,13 @@ class TableRows(unittest.TestCase):
         doc = self.table(['fact', 'rating', 'source'], row)
         self.assertEqual(self.index(doc).by_name('hinv')[0], 'named-only')
 
+    def test_an_offset_into_a_routine_is_not_a_register_offset(self):
+        row = ('| Boot arm | `migr_init+0xa0` calls `migr_effthreshold_diff_set` for every node | stores the '
+               'threshold word with bit 63 set at +0x40, before the counters are initialised | established |')
+        doc = self.table(['step', 'where', 'what', 'grade'], row)
+        self.assertEqual(self.status(doc, 0xa0), 'named-only')
+        self.assertIn(('hex', 0x41), grade.unit_keys('MBAR+0x41'))
+
     def test_a_routine_mentioned_in_a_sentence_of_a_later_cell_is_not_the_subject(self):
         row = ('| window offset 0x3d8 | the data port: the diagnostic\'s `vcWriteIncr` stores it and `vcReadIncr` '
                'loads it, read at 0x1f0 | established (`ge7_diag`, `diag_finish`, `DIAG_FINISH2`) |')
