@@ -29,11 +29,22 @@ on:
 
 jobs:
   ia64:
-    runs-on: ubuntu-latest
+    # The docker runner label: ubuntu-latest has no docker socket. The scripts copy files into their
+    # containers, so they run from this one. No JS actions: they do not run in the alpine docker image.
+    runs-on: ${{ vars.RE_DOCKER_RUNNER }}
     timeout-minutes: 75
+    container:
+      image: docker.io/library/docker:29.8.0-cli
     steps:
       - name: Check out the repository
-        uses: https://code.forgejo.org/actions/checkout@v4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          apk add --no-cache git python3 >/dev/null
+          git init -q .
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Build the Ghidra image and run the synthetic checks
         env:
           ENGINE: docker
