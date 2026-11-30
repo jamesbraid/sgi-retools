@@ -62,6 +62,11 @@ helpers) is in `inventory_common.py`, and the family blocks are scanned in `_fam
 outside the key, so a grading change never forces a checklist rebuild. The common module is inside it, because the
 checklist runs that code.
 
+A microcode or table format only one repository has (gr2's images set the record length in a header) is read by a
+prepare script in that repository's own `tools/`. It writes TSV tables to `{tmp}`, which the config's `table` ucode
+sources read, and it is part of the `tool` key when the config's command passes it as a `.py` argument (hashed by
+content). Formats several repositories share stay in retools.
+
 ## Files, in `generated/inventory/`
 
 Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is generated and committed.
