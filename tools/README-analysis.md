@@ -11,8 +11,8 @@ highest source that states it, and grade it by that source. The grade words are 
 `established`, `inferred`, `unknown`.
 
 1. **IRIX source**: the public `irix-657m-src` tree, with its SN0/SN1 and graphics headers, PROM code and
-   kernel code. Read it, learn the fact, and write it in your own words. Never copy source text into a commit
-   or a datasheet. Cite the file path within that public tree. A fact the source defines is `established`.
+   kernel code. Read it, learn the fact, and write it in your own words. Use its names. Never copy source text
+   or name its files. A fact the source defines is `established`. The rules: [irix-source.md](../docs/irix-source.md).
 2. **Shipped binaries**: the PROMs, kernels and libraries we disassemble. Confirm that the source matches
    what shipped, and note the release differences (6.5.7 source against 6.5.22 and 6.5.30 binaries).
 3. **Public OS headers and drivers**: Linux, OpenBSD and NetBSD. They are mostly derived from SGI's own, so
