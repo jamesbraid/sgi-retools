@@ -100,15 +100,22 @@ JSON is written with sorted keys and no spaces, one row per line, so a diff show
 | Partial | located | an entry cites where it is but not what it does |
 | Done | understood, no software dependency | an entry states a role and effect with a derivation of its own, or says no shipped software depends on it |
 
-A table row is one entry and follows the same rules as prose. The line cap on items (a line that names more than
-three documents none of them) is counted over the row's subject cell, not over every cell, because a row holds
-a whole entry on one line and the values it states about its subject would otherwise cost it the credit. The
-subject cell is a short label cell, or the row's first cell when the subject opens it. A routine named deeper in a
-sentence is not the subject, and then the whole line is counted as before. The other cells are bounded too: a
-row that lists three or more routines in a run outside its subject cell (the readers of a register, say) earns
-nothing unless its words also say what the subject does, with a verb such as sets, stores or clears, and one that
-lists more than six earns nothing. A run is routines in code spans joined by commas, "and", "or", "then", slashes
-or semicolons; a trailing `()`, `+0xNN` or parenthesised address on a span is ignored. Known limits of that bound:
+A table row is one entry and follows the same rules as prose, with differences that come from a row holding
+a whole entry on one line. The line cap on items (a line that names more than three documents none of them) is
+counted over the row's subject cell, not over every cell, so the values a row states about its subject do not
+cost it the credit. The subject cell is a short label cell, or the row's first cell when the subject opens it. A
+routine named deeper in a sentence is not the subject, and then the whole line is counted as before. The other cells
+are bounded too: a row that lists three or more routines in a run outside its subject cell (the readers of a
+register, say) earns nothing unless its words also say what the subject does, with a verb such as sets, stores or
+clears, and one that lists more than six earns nothing. A run is routines in code spans joined by commas, "and",
+"or", "then", slashes or semicolons; a trailing `()`, `+0xNN` or parenthesised address on a span is ignored.
+
+A routine named in the row's grade or source cell counts as its citation, where the grade was read from. A register
+or constant name (all capitals) is not a routine, and neither is a routine, or a run of routines, that follows
+"like", "unlike", "cf.", "same as" or "not". A row whose cells name no routine, address or file still cites nothing.
+A grade or source column is found by whole word, so "resources" or "sourcefile" is not one.
+
+Known limits of these rules:
 
 - The effect-verb list is a heuristic. A noun such as "mask" or "bits" passes it, and a role stated with a verb
   outside it ("acknowledges", "starts", "arms", "polled") does not.

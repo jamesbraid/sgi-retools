@@ -426,9 +426,27 @@ def own_values(cells, head=None, data=False):
     return own
 
 
-def item_cite(text, subj, own=frozenset()):
+COMPARED = re.compile(r'(?:\b(?:like|unlike|not)\b|\bcf\.|\bsame\s+as\b)\s*(?:the\s+)?'
+                      + _ITEM + '(?:' + _SEP + _ITEM + ')*', re.I)
+
+
+def sourced(text, subj, head):
+    """True when the grade or source cell of a table row names a routine other than its subject. A constant,
+    or a routine only compared with ("like X", "not X"), is not one."""
+    if head is None or not text.lstrip().startswith('|'):
+        return False
+    for k, cell in enumerate(text.strip().strip('|').split('|')):
+        if k < len(head) and cite_column(head[k]):
+            for sp in re.findall(r'`([^`]+)`', COMPARED.sub(' ', cell)):
+                name = span_routine(sp)
+                if name and ('id', name) not in subj:
+                    return True
+    return False
+
+
+def item_cite(text, subj, own=frozenset(), head=None):
     """True when the entry names an offset, address, callee or source file other than its own
-    subject or the row's own address cells."""
+    subject or the row's own address cells. A table row's grade or source cell may name the routine."""
     t = bare_text(text)
     for m in CITE_OFFSET.finditer(t):
         h = int(next(g for g in m.groups() if g), 16)
@@ -449,7 +467,7 @@ def item_cite(text, subj, own=frozenset()):
             sp = sp.strip()
             if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*', sp) and ('id', sp) not in subj:
                 return True
-    return False
+    return sourced(t, subj, head)
 
 
 def data_items(text, subj, own=frozenset()):
@@ -583,7 +601,7 @@ def read_why(text, subj=frozenset(), head=None):
     own = frozenset()
     if head is not None and t.strip().startswith('|'):
         own = own_values([c.strip() for c in t.strip().strip('|').split('|')])
-    if not item_cite(t, subj, own):
+    if not item_cite(t, subj, own, head):
         return 'named-only', False, 'it cites no address, callee or source file beyond its own subject'
     if HEDGE.search(t):
         m = HEDGE.search(t)
@@ -596,7 +614,7 @@ def read_why(text, subj=frozenset(), head=None):
                 'it says "%s", which leaves the role open (at most located)' % m.group(0))
     if UNKNOWN.search(t):
         rest, dropped = open_split(t)
-        if (not any(ROLE_UNKNOWN.search(d) for d in dropped) and item_cite(rest, subj, own)
+        if (not any(ROLE_UNKNOWN.search(d) for d in dropped) and item_cite(rest, subj, own, head)
                 and stated(rest, subj, own, head)):
             st = identified('understood', rest, t)
             return st, True, MATCH_WHY if st != 'understood' else ''
