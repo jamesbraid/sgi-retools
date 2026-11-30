@@ -113,13 +113,17 @@ clears, and one that lists more than six earns nothing. A run is routines in cod
 A routine named in the row's grade or source cell counts as its citation, where the grade was read from. A register
 or constant name (all capitals) is not a routine, and neither is a routine, or a run of routines, that follows
 "like", "unlike", "cf.", "same as" or "not". A row whose cells name no routine, address or file still cites nothing.
-A grade or source column is found by whole word, so "resources" or "sourcefile" is not one.
+A grade or source column is found by whole word, so "resources" or "sourcefile" is not one. A routine written
+`name+0xNN` is an offset into the routine, not a register offset; a register such as `MBAR+0x41`, whose base is all
+capitals, keeps its offset.
 
 Known limits of these rules:
 
 - The effect-verb list is a heuristic. A noun such as "mask" or "bits" passes it, and a role stated with a verb
   outside it ("acknowledges", "starts", "arms", "polled") does not.
 - A list written without backticks, one separated only by spaces, and one split across cells are not counted.
+- The `name+0xNN` skip tells a register from a routine by capitals alone: `name` all capitals is a register, any
+  other base is a routine.
 - A plain lowercase name such as `bcopy` is not routine-shaped (it has no underscore, digit or capital), so it is
   neither counted nor taken as a citation.
 
