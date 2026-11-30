@@ -67,6 +67,14 @@ prepare script in that repository's own `tools/`. It writes TSV tables to `{tmp}
 sources read, and it is part of the `tool` key when the config's command passes it as a `.py` argument (hashed by
 content). Formats several repositories share stay in retools.
 
+`inventory_pe.py` reads 32-bit x86 PE images (Windows drivers, HALs, DLLs). A PE has no function table, so the
+`functions` rows are its exports, its entry point, the targets of the direct calls found by walking code from those,
+and relocated addresses at which code decodes (function pointers in dispatch tables, `push offset f`). `source` says
+which found each row. A relocated address is not taken when its bytes read as text, as a table of addresses, or open
+with a byte-sized add. A routine with no export name is `sub_<virtual address in hex>`. The walk uses capstone and the
+headers pefile, both in the toolchain image. Imports have no table and are not rows. The register replay is MIPS only,
+so a PE has no `mmio`, `tokens` or `ioctls` rows. A PE with no relocation table gets no pointer-found rows.
+
 ## Files, in `generated/inventory/`
 
 Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is generated and committed.

@@ -56,6 +56,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mips_xlate  # noqa: E402
 import _families  # noqa: E402
 import inventory_io  # noqa: E402
+import inventory_pe  # noqa: E402
 from firmware_layout import firmware_segments  # noqa: E402,F401
 from _workspace import find_workspace, repo_arg  # noqa: E402
 from _layout import Layout  # noqa: E402
@@ -2000,20 +2001,30 @@ def analyse_unit(args):
     work = tempfile.mkdtemp(dir=tmpdir)
     try:
         for img in imgs:
-            elf = None
+            elf = pe = pe_funcs = None
             if img['data'][:4] == b'\x7fELF':
                 try:
                     elf = elf_of(img['data'])
                 except Exception as ex:
                     print('skip %s: %s' % (img['label'], ex), file=sys.stderr)
+            elif not img['group'].get('string_names'):
+                try:
+                    pe = inventory_pe.pe_of(img['data'])
+                    if pe is None and img['data'][:2] == b'MZ':
+                        print('skip %s: not a usable x86 PE' % img['label'], file=sys.stderr)
+                    pe_funcs = inventory_pe.functions_of(pe, img['data']) if pe else None
+                except Exception as ex:      # a damaged header or a missing library: the file stays data
+                    print('skip %s: %s' % (img['label'], ex), file=sys.stderr)
+                    pe = None
             img['elf'] = elf
             path = os.path.join(work, '%d.elf' % len(res['abi']))
             with open(path, 'wb') as f:
                 f.write(img['data'])
             img['tmp'] = path
-            res['abi'][img['label']] = img['fw']['arch'] if img.get('fw') else abi_of(elf) if elf else '-'
-            res['kind'][img['label']] = 'firmware' if img.get('fw') else kind_of(img['data'], elf)
-            res['funcs'][img['label']], res['finfo'][img['label']] = functions_of(img, elf, path)
+            res['abi'][img['label']] = img['fw']['arch'] if img.get('fw') else abi_of(elf) if elf else 'i386' if pe else '-'
+            res['kind'][img['label']] = ('firmware' if img.get('fw') else inventory_pe.kind_of(pe) if pe
+                                         else kind_of(img['data'], elf))
+            res['funcs'][img['label']], res['finfo'][img['label']] = pe_funcs or functions_of(img, elf, path)
             img['functab'] = res['funcs'][img['label']]
         u = Unit(model, cfg, imgs).run()
         for img in imgs:

@@ -128,8 +128,8 @@ def tool_version(argv):
 
 
 def toolchain_version():
-    """What the binaries are read with: objdump, dwarfdump and pyelftools versions. None where objdump is not
-    installed, so a machine without the toolchain compares nothing."""
+    """What the binaries are read with: objdump, dwarfdump, pyelftools, pefile and capstone versions. None where
+    objdump is not installed, so a machine without the toolchain compares nothing."""
     try:
         objdump = tool_version([toolchain_objdump(), '--version'])
     except SystemExit:
@@ -142,7 +142,13 @@ def toolchain_version():
         pyelf = elftools.__version__
     except ImportError:
         pyelf = None
-    return '%s; dwarfdump %s; pyelftools %s' % (objdump, tool_version([dd, '--version']) if dd else None, pyelf)
+    try:
+        import capstone
+        import pefile
+        x86 = 'pefile %s; capstone %s' % (pefile.__version__, capstone.__version__)
+    except ImportError:
+        x86 = None
+    return '%s; dwarfdump %s; pyelftools %s; %s' % (objdump, tool_version([dd, '--version']) if dd else None, pyelf, x86)
 
 
 def module_file(name):
