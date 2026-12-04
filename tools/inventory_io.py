@@ -84,11 +84,14 @@ def readme_block(srows, meta, sib):
              '## Reverse-engineering status', '',
              'Done is a role written, graded and cited; Partial is located but not yet explained; To do is '
              'named or not yet mentioned. Rows the binaries have, matched against this repository\'s pages '
-             '([definitions](generated/inventory/README.md)).', '',
-             '| Table | Rows | To do | Partial | Done | % Done |', '|---|---:|---:|---:|---:|---:|']
+             '([definitions](generated/inventory/README.md)). Functions count distinct routines: copies with '
+             'the same name and identical code count once and are Done when any copy is; Copies counts every function row, with '
+             'the Done ones in brackets.', '',
+             '| Table | Rows | To do | Partial | Done | % Done | Copies |', '|---|---:|---:|---:|---:|---:|---:|']
     for r in srows:
-        lines.append('| %s | %d | %d | %d | %d | %s |' % (r['table'], r['rows'], r['to_do'], r['partial'], r['done'],
-                                                       r['pct_done']))
+        copies = '%d (%d)' % (r['copies'], r['copies_done']) if 'copies' in r else '-'
+        lines.append('| %s | %d | %d | %d | %d | %s | %s |' % (r['table'], r['rows'], r['to_do'], r['partial'],
+                                                             r['done'], r['pct_done'], copies))
     checked = ['%s %s' % (n, c[:12]) for n, c in sorted(sib['commits'].items())]
     checked += ['skipped %s: %s' % (n, why) for n, why in sib['skipped'] if n != '(none)']
     lines += ['', 'Checklist key `%s` (%d files in scope); cross-workspace check: %s.' % (

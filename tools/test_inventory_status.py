@@ -37,9 +37,10 @@ CONFIG = {'family': 'crime', 'siblings': {'sib': '../sib'},
           'windows': [], 'binaries': [{'group': 'g', 'role': 'board-library', 'paths': ['usr/lib/crm.o']}]}
 
 
-def frow(name, addr):
+def frow(name, addr, sha=None):
     return {'binary': 'usr/lib/crm.o', 'role': 'board-library', 'abi': 'n32', 'elf_section': '.text',
-            'address': '0x%x' % addr, 'size': 64, 'name': name, 'source': 'symtab', 'code_sha': 'ab' + name[-2:],
+            'address': '0x%x' % addr, 'size': 64, 'name': name, 'source': 'symtab',
+            'code_sha': sha if sha is not None else 'ab' + name[-2:],
             'rejected': '', 'scope': 'in', '_multi': False, '_shared': False, '_unknown': False}
 
 
@@ -122,6 +123,33 @@ class States(unittest.TestCase):
         r = grade.summary_row('t', rows, '')
         self.assertEqual((r['done'], r['partial'], r['to_do']), (2, 1, 3))
         self.assertEqual((r['pct_done'], r['pct_partial_or_done']), ('33.3', '50.0'))
+
+
+class DistinctRoutines(Workspace):
+    def test_copies_with_one_name_and_code_hash_are_one_routine(self):
+        # a second copy of crmCksum at another address, and a stub of the same bytes under another name
+        rows = [frow('crmCksum', 0x1000, 'aa'), frow('crmCksum', 0x2000, 'aa'), frow('crmCksumStub', 0x3000, 'aa'),
+                frow('crmOther', 0x4000, 'bb')]
+        self.write_checklist(functions=rows)
+        self.assertEqual(self.status()[0], 0)
+        f = self.summary()['functions']
+        self.assertEqual((f['rows'], f['copies']), (3, 4))
+        self.assertEqual((f['done'], f['copies_done']), (1, 2))
+
+    def test_routines_keep_other_names_other_code_and_unnamed_or_unhashed_rows_apart(self):
+        rows = [{'name': n, 'code_sha': c, 'status': s} for n, c, s in (
+            ('f', 'aa', 'undocumented'), ('f', 'aa', 'located'), ('g', 'aa', 'located'), ('f', 'bb', 'located'),
+            ('f', '', 'located'), ('f', '', 'undocumented'), ('', 'cc', 'located'), ('', 'cc', 'undocumented'))]
+        got = grade.routines(rows)
+        self.assertEqual(sorted((r['name'], r['code_sha'], r['status']) for r in got),
+                         [('', 'cc', 'located'), ('', 'cc', 'undocumented'), ('f', '', 'located'),
+                          ('f', '', 'undocumented'), ('f', 'aa', 'located'), ('f', 'bb', 'located'),
+                          ('g', 'aa', 'located')])
+
+    def test_a_table_with_no_code_hash_counts_rows(self):
+        r = grade.summary_row('t', [{'status': 'understood'}, {'status': 'understood'}], '')
+        self.assertEqual((r['rows'], r['done']), (2, 2))
+        self.assertNotIn('copies', r)
 
 
 class UnnamedRoutines(Workspace):
@@ -221,7 +249,9 @@ class StatusStep(Workspace):
         self.assertFalse(os.path.exists(os.path.join(self.repo, 'root')))
         self.assertEqual(self.status()[0], 0)
         f = self.summary()['functions']
-        self.assertEqual((f['done'], f['partial'], f['to_do']), (1, 0, 2))
+        # crmOther and crmNever share their code under different names: three routines
+        self.assertEqual((f['rows'], f['done'], f['partial'], f['to_do']), (3, 1, 0, 2))
+        self.assertEqual((f['copies'], f['copies_done'], f['pct_done'], f['pct_done_copies']), (3, 1, '33.3', '33.3'))
         self.assertEqual(f['grades']['named-only'], 1)
         got = io_.read_jsonl(os.path.join(self.out, 'status', 'functions.jsonl'))
         self.assertEqual([(r['row'], r['state'], r['grade']) for r in got],
@@ -231,7 +261,7 @@ class StatusStep(Workspace):
         self.status()
         self.assertIn('| [functions](generated/inventory/functions.jsonl) | 3 |', self.read('COVERAGE.md'))
         self.assertIn('<!-- re-status:begin -->', self.read('README.md'))
-        self.assertIn('| functions | 3 | 2 | 0 | 1 | 33.3 |', self.read('README.md'))
+        self.assertIn('| functions | 3 | 2 | 0 | 1 | 33.3 | 3 (1) |', self.read('README.md'))
         self.assertTrue(self.read('README.md').startswith('# Crime\n'))
 
     def test_check_passes_on_current_output_and_fails_after_a_page_change(self):

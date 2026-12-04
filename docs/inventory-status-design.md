@@ -115,7 +115,7 @@ Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is ge
 | `families-check.jsonl` | checklist | byte-check result of each family block against each candidate function |
 | `status/<table>.jsonl` | status | `{row, state, grade, doc, section}` for each row the pages mention; a row absent here is To do and undocumented. `row` is the 0-based line in `<table>.jsonl` |
 | `families.jsonl` | status | one row per family member |
-| `summary.json` | status | per table: rows, out of scope, `to_do`, `partial`, `done`, percentages, and the finer `grades` behind the states |
+| `summary.json` | status | per table: rows, out of scope, `to_do`, `partial`, `done`, percentages, and the finer `grades` behind the states. For `functions` the rows are distinct routines and `copies`, `copies_done` and `pct_done_copies` keep the per-row counts |
 | `roles.json` | status | for siblings: function name to the masked role text of this repository's entries, one function per line |
 | `audits.jsonl` | by hand | one object per independent audit: `table`, `date`, `sample`, `real`, `shallow`, `wrong` (counts), `note`. `real` is the sampled rows that held up, `shallow` true but not derived, `wrong` contradicted. The latest date per table is the one `summary.json` and `COVERAGE.md` show |
 
@@ -155,6 +155,22 @@ Known limits of these rules:
   other base is a routine.
 - A plain lowercase name such as `bcopy` is not routine-shaped (it has no underscore, digit or capital), so it is
   neither counted nor taken as a citation.
+
+### Distinct routines
+
+A routine shipped unchanged in several releases is one routine, so the headline counts it once. In a table whose
+rows carry a code hash (`functions`, `code_sha`), rows with the same name and the same hash are copies of one
+routine and count as one row in `rows`, the three states, `% Done` and the finer grades. The routine takes the
+best state of its copies: it is Done when any copy is. Identical bytes under different names (stubs that return
+0, thin wrappers) are different routines to a reader and stay separate. So do routines whose code differs between
+releases, and a row with no name or no hash is its own routine. Grading is unchanged: it credits a copy by name
+when its code matches the code an entry cites (`code_groups`, `header_keeps`).
+
+`copies` is the number of function rows, `copies_done` the Done ones and `pct_done_copies` their share. They sit
+beside the headline in `summary.json`, `COVERAGE.md` (Copies, Copies done) and the README block (Copies, with the
+Done count in brackets), so the per-copy numbers stay visible. `Out of scope` and the ambiguity counts under the
+coverage table (names in several units, shared addresses) count function rows, not routines. The per-binary
+rows (`functions in <binary>`) and `functions (distinct names)` are unchanged.
 
 The rules for each grade are unchanged. The finer grade stays in `status/*.jsonl` and `summary.json` because
 audits and reading rounds still use it (a named-only row is a better next target than an undocumented one).

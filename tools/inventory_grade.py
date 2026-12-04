@@ -2089,7 +2089,7 @@ def row_json(r):
     keep = ('table', 'rows', 'out_of_scope', 'to_do', 'partial', 'done', 'pct_done', 'pct_partial_or_done',
             'pct_mentioned', 'understood_with_open', 'understood_distinct', 'templated', 'reused', 'unresolved_sites',
             'truncated', 'computes', 'multi_unit', 'shared_address', 'address_unknown', 'audited_real_pct',
-            'audited_sample', 'audited_date')
+            'audited_sample', 'audited_date', 'copies', 'copies_done', 'pct_done_copies')
     d = {k: r[k] for k in keep if k in r and r[k] != ''}
     d['grades'] = {g: r[g.replace('-', '_')] for g in inventory_io.GRADES}
     return d
@@ -2100,7 +2100,8 @@ def summarise(a, out, meta):
     srows = []
     for t in TABLES:
         srows.append(summary_row(t, out[t], meta['unresolved_sites'] if t == 'mmio' else '',
-                                 sum(1 for r in out[t] if r.get('_out'))))
+                                 sum(1 for r in out[t] if r.get('_out')),
+                                 by_code=bool(out[t]) and 'code_sha' in out[t][0]))
         if t == 'ucode':
             srows[-1]['truncated'] = '; '.join(meta['truncated'])
             srows[-1]['computes'] = sum(1 for r in out[t] if r['status'] == 'understood' and r.get('_computes'))
@@ -2438,38 +2439,60 @@ def read_audits(path):
     return got
 
 
-def summary_row(name, rows, unresolved, out_of_scope=0):
+def routines(rows):
+    """One row per distinct routine: rows with the same name and code_sha are copies of it and stand for it
+    as the copy with the best status, so a routine is Done when any copy is. A row with no name or no
+    code_sha is its own."""
+    best = {}
+    for i, r in enumerate(rows):
+        k = (r['name'], r['code_sha']) if r['name'] and r['code_sha'] else i
+        if k not in best or RANK[r['status']] > RANK[best[k]['status']]:
+            best[k] = r
+    return list(best.values())
+
+
+def summary_row(name, rows, unresolved, out_of_scope=0, by_code=False):
     """The counts of one table. Rows a scope rule excluded (`_out`) are left out of every count and are
     reported in `out_of_scope`, so the denominator never hides them. A function row with no recoverable
     address (`_unknown`, `rejected` = address-unknown) cannot be read or credited by address, so it is left
-    out of the counts too and reported in `address_unknown`."""
+    out of the counts too and reported in `address_unknown`. With `by_code`, the states count distinct
+    routines (see `routines`) and `copies*` keep the per-row counts."""
     rows = [r for r in rows if not r.get('_out')]
     flagged = any('_multi' in r for r in rows)
     unknown = sum(1 for r in rows if r.get('_unknown'))
     rows = [r for r in rows if not r.get('_unknown')]
+    copies = rows
+    if by_code:
+        rows = routines(rows)
     c = collections.Counter(r['status'] for r in rows)
     distinct = len({r.get('_skel', '') for r in rows if r['status'] == 'understood'})
-    templated = sum(1 for r in rows if r.get('_templated'))
+    templated = sum(1 for r in copies if r.get('_templated'))
     n = len(rows)
 
     def pct(x):
         return '%.1f' % (100.0 * x / n) if n else '0.0'
     nsd = c['no-software-dependency']
     opened = sum(1 for r in rows if r['status'] == 'understood' and r.get('_open'))
-    return {'reused': sum(1 for r in rows if r.get('_reused')),
-            'multi_unit': sum(1 for r in rows if r.get('_multi')) if flagged else '',
-            'shared_address': sum(1 for r in rows if r.get('_shared')) if flagged else '',
-            'address_unknown': unknown if flagged else '',
-            'table': name, 'rows': n, 'out_of_scope': out_of_scope, 'understood': c['understood'], 'understood_with_open': opened,
-            'understood_distinct': distinct,
-            'templated': templated, 'located': c['located'],
-            'named_only': c['named-only'], 'undocumented': c['undocumented'], 'no_software_dependency': nsd,
-            'pct_understood': pct(c['understood']),
-            'pct_located_or_better': pct(c['understood'] + c['located'] + nsd),
-            'pct_mentioned': pct(n - c['undocumented']),
-            'pct_done': pct(c['understood'] + nsd), 'pct_partial_or_done': pct(c['understood'] + c['located'] + nsd),
-            'to_do': c['undocumented'] + c['named-only'], 'partial': c['located'], 'done': c['understood'] + nsd,
-            'unresolved_sites': unresolved}
+    out = {'reused': sum(1 for r in copies if r.get('_reused')),
+           'multi_unit': sum(1 for r in copies if r.get('_multi')) if flagged else '',
+           'shared_address': sum(1 for r in copies if r.get('_shared')) if flagged else '',
+           'address_unknown': unknown if flagged else '',
+           'table': name, 'rows': n, 'out_of_scope': out_of_scope, 'understood': c['understood'],
+           'understood_with_open': opened, 'understood_distinct': distinct,
+           'templated': templated, 'located': c['located'],
+           'named_only': c['named-only'], 'undocumented': c['undocumented'], 'no_software_dependency': nsd,
+           'pct_understood': pct(c['understood']),
+           'pct_located_or_better': pct(c['understood'] + c['located'] + nsd),
+           'pct_mentioned': pct(n - c['undocumented']),
+           'pct_done': pct(c['understood'] + nsd), 'pct_partial_or_done': pct(c['understood'] + c['located'] + nsd),
+           'to_do': c['undocumented'] + c['named-only'], 'partial': c['located'], 'done': c['understood'] + nsd,
+           'unresolved_sites': unresolved}
+    if by_code:
+        cc = collections.Counter(r['status'] for r in copies)
+        out['copies'] = len(copies)
+        out['copies_done'] = cc['understood'] + cc['no-software-dependency']
+        out['pct_done_copies'] = '%.1f' % (100.0 * out['copies_done'] / len(copies)) if copies else '0.0'
+    return out
 
 
 def coverage_text(repo, text, srows, meta, sib, inputs, families=(0, ())):
@@ -2486,20 +2509,23 @@ def coverage_text(repo, text, srows, meta, sib, inputs, families=(0, ())):
              'depends on it; **Partial** when an entry locates it but does not say what it does; **To do** when it '
              'is only named, or not mentioned. A mention alone is not understanding, and an entry credits only its '
              'subject. "Distinct" counts the differently worded entries behind the understood rows, so templated '
-             'bulk shows.' % (meta['images'], meta['elf_images'], meta['key'][:12], inv_dir, inv_link), '',
+             'bulk shows. A functions row is a distinct routine: copies with the same name and code hash count once, and '
+             'a routine is Done when any copy is. "Copies" counts every function row, "Copies done" the '
+             'Done ones.' % (meta['images'], meta['elf_images'], meta['key'][:12], inv_dir, inv_link), '',
              '| Table | Rows | Out of scope | % Done | % Partial or done | Done | Partial | To do | Understood | '
-             'No software dependency | With open | Distinct | Named only | Undocumented |',
-             '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+             'No software dependency | With open | Distinct | Named only | Undocumented | Copies | Copies done |',
+             '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     for r in srows:
         link = r['table'] if r['table'] in TABLES else None
         label = '[%s](%s/%s.jsonl)' % (link, inv_link, link) if link else r['table']
-        lines.append('| %s | %d | %d | %s | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |' % (
+        lines.append('| %s | %d | %d | %s | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %s | %s |' % (
             label, r['rows'], r['out_of_scope'], r['pct_done'], r['pct_partial_or_done'], r['done'], r['partial'],
             r['to_do'], r['understood'], r['no_software_dependency'], r['understood_with_open'],
-            r['understood_distinct'], r['named_only'], r['undocumented']))
+            r['understood_distinct'], r['named_only'], r['undocumented'], r.get('copies', '-'),
+            r.get('copies_done', '-')))
     if meta['scope_report']:
         total = sum(x['rows'] for x in meta['scope_report'])
-        every = next((r['rows'] + r['out_of_scope'] for r in srows if r['table'] == 'functions'), 0)
+        every = next((r.get('copies', r['rows']) + r['out_of_scope'] for r in srows if r['table'] == 'functions'), 0)
         lines += ['', '### Scope', '',
                   '%d of the %d function rows (%.1f%%) are out of scope: the rules of the config\'s `scope` list '
                   'name them, one reason each, and `functions.jsonl` marks them `out:<rule>` in `scope`. The rows, '
