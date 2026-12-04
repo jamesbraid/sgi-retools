@@ -1,12 +1,15 @@
 # Copy to .forgejo/workflows/re-inventory.yml in an RE repository (next to re-check.yml).
 #
 # status   every push and pull request, any runner, python3 only: the committed status must be what the pages
-#          and the committed checklist give, and the checklist must not be stale.
+#          and the committed checklist give, and the checklist must not be stale. A push to the default branch
+#          regenerates the status and commits it back as a bot; a pull request only checks.
 # plan     says whether this change moves the checklist key.
 # checklist runs only when the key moved, on a runner that mounts the repository's binaries read-only:
 #          rebuilds the checklist from scratch and fails if it differs from the committed files.
 #
 # RETOOLS_READ_TOKEN must read retools and every sibling repository named in tools/config/inventory-siblings.json.
+# The commit-back pushes with the job's own token, so the repository must let Actions write contents and the
+# default branch must accept that push. A push made with that token starts no further run.
 # Replace REPO below with the repository's name (the directory under /re-roots).
 name: re-inventory
 on:
@@ -19,6 +22,8 @@ env:
 jobs:
   status:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     container:
       image: docker.io/library/node:22-bookworm-slim
     steps:
@@ -44,7 +49,38 @@ jobs:
       - name: The checklist key is current
         run: python3 retools/tools/inventory.py checklist --check
       - name: The committed status is what the pages give
+        if: github.event_name != 'push' || github.ref_name != github.event.repository.default_branch
         run: python3 retools/tools/inventory.py status --check
+      - name: Regenerate the status and commit it
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        run: |
+          set -eu
+          branch="${{ github.ref_name }}"
+          git config user.name 're-inventory bot'
+          git config user.email 're-inventory-bot@loreland.org'
+          regenerate() {
+            python3 retools/tools/inventory.py status
+            # status writes only these; anything else dirty is not ours to commit
+            other=$(git status --porcelain | cut -c4- | grep -Ev '^(generated/inventory/|README\.md$|COVERAGE\.md$)' || true)
+            if [ -n "$other" ]; then echo "status left other files changed:"; echo "$other"; exit 1; fi
+            git add -A -- generated/inventory README.md COVERAGE.md
+            changed=no
+            if ! git diff --cached --quiet; then
+              git commit -q -m 'generated/inventory: regenerate the status' \
+                -m "Written by the re-inventory workflow for $(git rev-parse HEAD)."
+              changed=yes
+            fi
+          }
+          regenerate
+          if [ $changed = no ]; then echo "status is current"; exit 0; fi
+          if ! git push -q origin "HEAD:refs/heads/$branch"; then
+            # the branch moved during the job: regenerate on the new tip and push once more
+            git fetch -q --depth=1 origin "$branch"
+            git reset -q --hard FETCH_HEAD
+            regenerate
+            if [ $changed = no ]; then echo "status is current"; exit 0; fi
+            git push -q origin "HEAD:refs/heads/$branch"
+          fi
 
   plan:
     runs-on: ubuntu-latest
