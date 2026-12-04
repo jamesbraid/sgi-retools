@@ -217,8 +217,16 @@ page index and nothing else large.
 `tools/templates/re-inventory.yml` is the template for each repository's `.forgejo/workflows/re-inventory.yml`.
 
 - **status** runs on every push and pull request on any runner. It fetches retools and the siblings at their
-  pins, runs `checklist --check` (fails if the checklist is stale) and `status --check` (fails if a committed output
-  differs from what the pages give).
+  pins and runs `checklist --check` (fails if the checklist is stale). On a pull request it then runs
+  `status --check` (fails if a committed output differs from what the pages give). On a push to the default
+  branch it runs `status` instead and commits the result as `re-inventory bot` with the subject
+  `generated/inventory: regenerate the status`, so the tables stay current without a hand-run. It commits only
+  `generated/inventory/`, `README.md` and `COVERAGE.md`: if `status` leaves any other path dirty, or refuses to
+  run, the job fails. The push uses the job's own token, which starts no further run, so the bot commit does not
+  loop. If the branch moved during the job, it resets to the new tip, regenerates there and pushes once more, and
+  the job fails if that is refused too. Replaying the first commit would conflict with a newer bot commit in
+  the same generated files. The repository must let Actions write contents, and the default branch
+  must accept a push from the job token.
 - **plan** says whether the push moved `generated/inventory/checklist.json` against its base.
 - **checklist** runs only when the key moved, on a runner labelled `re-inventory` with
   the repository's prepared root mounted read-only at `/re-roots/<repo>/`. It links `root`, runs
