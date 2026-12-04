@@ -68,7 +68,7 @@ jobs:
             other=$({ git status --porcelain | cut -c4- | grep -Ev '^(generated/inventory/|README\.md$|COVERAGE\.md$)' || true
                       git status --porcelain -- generated/inventory/checklist.json | cut -c4-; })
             if [ -n "$other" ]; then echo "status left other files changed:"; echo "$other"; exit 1; fi
-            git add -A -- generated/inventory README.md COVERAGE.md
+            git add -A -- generated/inventory $(for f in README.md COVERAGE.md; do [ -e "$f" ] && echo "$f"; done)
             changed=no
             if ! git diff --cached --quiet; then
               git commit -q -m 'generated/inventory: regenerate the status' \
