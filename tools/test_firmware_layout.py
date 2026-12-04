@@ -79,6 +79,21 @@ class Layout(unittest.TestCase):
             arch, body, load, _g = fl.segment_at({"binaries": [group]}, root, "fw/ip32prom.image(firmware)")
         self.assertEqual((arch, load, body[8:12]), ("mips", 0x81000000, b"SHDR"))
 
+    def test_a_segments_list_keeps_only_those_prom_segments(self):
+        sys.path.insert(0, os.path.join(HERE, "prom", "tests"))
+        import fixtures
+        group = {"layout": "sgi-prom", "arch": "mips", "segments": ["firmware"]}
+        got = fl.firmware_segments(group, "ip32prom.image", fixtures.installer(fixtures.o2_flash()))
+        self.assertEqual([(m, load) for m, _body, load in got], [("firmware", 0x81000000)])
+
+    def test_a_segments_list_that_matches_nothing_is_an_error(self):
+        sys.path.insert(0, os.path.join(HERE, "prom", "tests"))
+        import fixtures
+        group = {"layout": "sgi-prom", "arch": "mips", "segments": ["no-such-segment"]}
+        with self.assertRaises(SystemExit) as ex:
+            fl.firmware_segments(group, "ip32prom.image", fixtures.installer(fixtures.o2_flash()))
+        self.assertIn("no segment named no-such-segment, only", str(ex.exception))
+
     def test_keys_split_into_path_and_member(self):
         self.assertEqual(fl.split_segment_key("a/l1.bin(l1#2)"), ("a/l1.bin", "l1#2"))
         self.assertEqual(fl.split_segment_key("a/l1.bin:l1#2"), ("a/l1.bin", "l1#2"))
