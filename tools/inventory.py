@@ -1010,13 +1010,17 @@ class Unit:
         and whose index is not known (`d(An,Dn)`, PowerPC rA + rB): its offset is the base's, and the access
         is marked `indexed`. A routine that reaches a window not marked `memory` is returned as a function
         row, so the functions table lists the routines that touch registers, not every routine that touches
-        RAM or flash. Stack traffic and addresses that depend on a value loaded from memory are not sites."""
-        import hostfacts
+        RAM or flash. Stack traffic and addresses that depend on a value loaded from memory are not sites.
+        An ENTRY_ONLY architecture has no replay: every routine found is a row."""
         fw = img['fw']
         arch, base, body = fw['arch'], fw['load'], img['data']
-        himg = hostfacts.FirmwareImage(path, arch, base)
         entries = firmware_entries(arch, body, base)
         addrs = sorted(entries)
+        if arch in ENTRY_ONLY:
+            return {'sub_%x' % a: ['', a, e - a, {entries[a]}, hashlib.sha256(body[a - base:e - base]).hexdigest()[:12]]
+                    for a, e in zip(addrs, addrs[1:] + [base + len(body)])}
+        import hostfacts
+        himg = hostfacts.FirmwareImage(path, arch, base)
         self.img = img
         funcs, failed = {}, 0
         self.recording = True
@@ -1944,6 +1948,10 @@ def pointer_table(img, elf, d):
 
 # ===================================================================== firmware images
 
+# architectures with a routine finder and no register scan: every routine found is a function row
+ENTRY_ONLY = ('mips', 'ia64')
+
+
 def firmware_entries(arch, body, base):
     """Candidate routine entries of a flat image: {address: how found}. A routine is found by its frame
     setup or by a direct call to it, so a routine with neither is part of the one before it, and some
@@ -1969,9 +1977,84 @@ def firmware_entries(arch, body, base):
                 t = (base + off + (d - (1 << 26) if d & (1 << 25) else d)) & 0xffffffff
                 if base <= t < base + len(body):
                     cands.setdefault(t, 'call-target')
+    elif arch == 'mips':
+        mips_entries(body, base, cands)
+    elif arch == 'ia64':
+        ia64_entries(body, base, cands)
     else:
         sys.exit('inventory: no routine finder for firmware architecture %r' % arch)
     return cands
+
+
+MIPS_MERGE_WORDS = 8     # a prologue this close after a call target, with no jump between, is that routine's own
+
+
+def mips_jumps(w):
+    """True for a MIPS instruction that jumps, branches or returns from an exception."""
+    op = w >> 26
+    return (op in (1, 2, 3, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (op == 0 and w & 0x3f in (8, 9))
+            or (op in (0x10, 0x11, 0x12) and w >> 21 & 0x1f == 8) or w == 0x42000018)
+
+
+def mips_entries(body, base, cands):
+    """Big-endian MIPS: a stack adjust is a prologue, the target of a jal, bal or bgezall $0 inside the image a call
+    target. A jal keeps the upper bits of its own address, so a 64-bit load address works. A link on another register
+    or on a condition that cannot hold (bltzal) is data here: 50 such words in the IP30 PROM are decimal constants."""
+    mask = (1 << 64) - 1
+    words = struct.unpack('>%dI' % (len(body) // 4), body[:len(body) // 4 * 4])
+    calls = {}
+    for i, w in enumerate(words):
+        a = base + 4 * i
+        if w >> 16 in (0x27bd, 0x67bd) and w & 0x8000:          # addiu/daddiu sp,sp,-N
+            cands.setdefault(a, 'prologue')
+        elif w >> 26 == 3:                                       # jal
+            calls.setdefault(((a + 4) & ~0xfffffff | (w & 0x3ffffff) << 2) & mask, 'call-target')
+        elif w >> 26 == 1 and w >> 16 & 0x1f in (0x11, 0x13) and not w >> 21 & 0x1f:   # bal, bgezall $0
+            calls.setdefault((a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000 << 2)) & mask, 'call-target')
+    for t, how in calls.items():
+        if base <= t < base + len(body):
+            cands.setdefault(t, how)
+    for p in [a for a, how in cands.items() if how == 'prologue' and a not in calls]:
+        for a in range(p - 4, max(base, p - 4 * MIPS_MERGE_WORDS) - 1, -4):
+            if mips_jumps(words[(a - base) >> 2]):
+                break
+            if cands.get(a) == 'call-target':
+                del cands[p]
+                break
+
+
+# template -> unit of each slot (X is the second half of an MLX bundle); reserved templates are absent
+IA64_TEMPLATES = {0x00: 'MII', 0x01: 'MII', 0x02: 'MII', 0x03: 'MII', 0x04: 'MLX', 0x05: 'MLX',
+                  0x08: 'MMI', 0x09: 'MMI', 0x0a: 'MMI', 0x0b: 'MMI', 0x0c: 'MFI', 0x0d: 'MFI',
+                  0x0e: 'MMF', 0x0f: 'MMF', 0x10: 'MIB', 0x11: 'MIB', 0x12: 'MBB', 0x13: 'MBB',
+                  0x16: 'BBB', 0x17: 'BBB', 0x18: 'MMB', 0x19: 'MMB', 0x1c: 'MFB', 0x1d: 'MFB'}
+IA64_SLOT = (1 << 41) - 1
+
+
+def ia64_entries(body, base, cands):
+    """IA-64, little-endian bundles: a bundle with an `alloc` is a prologue, the target of an IP-relative br.call
+    or brl.call a call target. A call through a branch register is not followed."""
+    calls = {}
+    for off in range(0, len(body) - 15, 16):
+        lo, hi = struct.unpack_from('<QQ', body, off)
+        units = IA64_TEMPLATES.get(lo & 0x1f)
+        if units is None:
+            continue
+        a = base + off
+        slots = (lo >> 5 & IA64_SLOT, (lo >> 46 | hi << 18) & IA64_SLOT, hi >> 23)
+        for k, (u, s) in enumerate(zip(units, slots)):
+            op = s >> 37 & 0xf
+            if u == 'M' and op == 1 and s >> 33 & 7 == 6:       # alloc
+                cands.setdefault(a, 'prologue')
+            elif u == 'B' and op == 5:                           # br.call b1 = imm21 << 4
+                v = s >> 13 & 0xfffff | (s >> 36 & 1) << 20
+                calls.setdefault(a + (((v ^ 0x100000) - 0x100000) << 4), 'call-target')
+            elif u == 'X' and op == 0xd:                         # brl.call: imm39 is in the L slot before it
+                v = s >> 13 & 0xfffff | (s >> 36 & 1) << 59 | (slots[k - 1] >> 2 & (1 << 39) - 1) << 20
+                calls.setdefault((a + (v << 4)) & (1 << 64) - 1, 'call-target')
+    for t, how in calls.items():
+        if base <= t < base + len(body):
+            cands.setdefault(t, how)
 
 
 def window_at(model, addr):
@@ -2002,7 +2085,9 @@ def analyse_unit(args):
     try:
         for img in imgs:
             elf = pe = pe_funcs = None
-            if img['data'][:4] == b'\x7fELF':
+            if img.get('fw'):
+                pass        # raw bytes at a load address, whatever they start with (the IO6 PROM is an ELF file)
+            elif img['data'][:4] == b'\x7fELF':
                 try:
                     elf = elf_of(img['data'])
                 except Exception as ex:
@@ -2424,7 +2509,7 @@ def build_checklist(cfg, a, tmp):
                       'copies': ';'.join(img['copies']), 'functions': len(fl),
                       'address_source': fi.get('address_source', ''), 'access_sites': sites.get(lab, 0),
                       'unresolved_sites': unr, '_path': img['path'], '_member': img['member'],
-                      '_copies': list(img['copies'])})
+                      '_copies': list(img['copies']), **({'_load': '0x%x' % img['fw']['load']} if img['fw'] else {})})
     scope_report, scope_problems = apply_scope(cfg, imgs, rows, touch)
     if scope_problems:
         sys.exit('inventory: refusing to write tables, the scope rules are wrong:\n  ' + '\n  '.join(scope_problems))

@@ -26,7 +26,8 @@ def firmware_segments(g, rel, data):
     """[(member, body, load address)] for one file of a group that names a `layout`: the code a controller
     runs, cut out of its container. `flat` is a file mapped at the group's `load` from its `offset`; the
     sysco layouts split the controllers' ESTFBINR images the way sysco's firmware tables do; `sgi-prom` takes the
-    segments of a PROM image from tools/prom (the members are its segment names, so `ip32prom.image(firmware)`).
+    segments of a PROM image from tools/prom (the members are its segment names, so `ip32prom.image(firmware)`; a
+    group's `segments` list keeps only those).
     `sysco-l1` also yields the ARM ELF files of the Linux packages' CramFS whose path matches one of the group's
     `linux_members` globs, as `l1#N:/path` with load None: a linked ELF has no load address to give."""
     layout = g['layout']
@@ -35,7 +36,12 @@ def firmware_segments(g, rel, data):
         return [('', data[off:], _num(g['load']))] if off < len(data) else []
     if layout == 'sgi-prom':
         from prom import analyze
-        return [(s.name, s.data, s.load) for s in analyze(data).segments if s.load is not None]
+        got = [(s.name, s.data, s.load) for s in analyze(data).segments if s.load is not None]
+        keep = [x for x in got if x[0] in g['segments']] if g.get('segments') else got
+        if not keep and g.get('segments'):
+            sys.exit('firmware layout: %s has no segment named %s, only %s' %
+                     (rel, ', '.join(g['segments']), ', '.join(x[0] for x in got) or 'none'))
+        return keep
     if data[:8] != b'ESTFBINR':
         return []
     import zlib

@@ -5,12 +5,15 @@ function boundaries of the register-access scan and the credit of same-named fun
 
 Run from the repository root: python3 tools/test_inventory.py
 """
+import argparse
+import contextlib
 import hashlib
 import importlib.util
 import io
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -1249,6 +1252,93 @@ class FirmwareMmio(unittest.TestCase):
         self.assertEqual(inv.window_at(m, 0xffe00040), ('FLASH', 0x40))
         self.assertEqual(inv.window_at(m, 0xfa200284), ('IMMR', 0x284))
         self.assertIsNone(inv.window_at(m, 0x60000000))
+
+
+class FlatPromFunctions(unittest.TestCase):
+    """A flat MIPS or IA-64 image a group declares has a function row per routine found; one nobody declared
+    stays a single data row."""
+    LOAD = 0x9fc00000
+    # leaf at +0, framed routine at +8 that calls the one at +0x40, then padding and that routine
+    MIPS = struct.pack('>%dI' % 18, 0x03e00008, 0, 0x27bdfff0, 0x0c000000 | (LOAD + 0x40 >> 2 & 0x3ffffff), 0,
+                       0x03e00008, 0, *[0] * 9, 0x03e00008, 0)
+
+    def checklist(self, groups, files):
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        for rel, data in files.items():
+            os.makedirs(os.path.join(repo, 'root', os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(repo, 'root', rel), 'wb') as f:
+                f.write(data)
+        real, inv.REPO = inv.REPO, repo
+        self.addCleanup(setattr, inv, 'REPO', real)
+        with contextlib.redirect_stderr(io.StringIO()):
+            out = inv.build_checklist({'binaries': groups, 'windows': []}, argparse.Namespace(jobs=1), repo)[0]
+        return out['functions'], {r['binary']: r for r in out['binaries']}
+
+    def test_a_declared_mips_image_gives_a_row_per_routine_at_its_load_address(self):
+        group = {'group': 'p', 'role': 'prom', 'arch': 'mips', 'layout': 'flat', 'load': hex(self.LOAD),
+                 'paths': ['fw/a.bin']}
+        funcs, bins = self.checklist([group], {'fw/a.bin': self.MIPS})
+        self.assertEqual([(r['name'], r['address'], r['size'], r['source']) for r in funcs],
+                         [('sub_9fc00008', '0x9fc00008', 56, 'prologue'), ('sub_9fc00040', '0x9fc00040', 8, 'call-target')])
+        b = bins['fw/a.bin()']
+        self.assertEqual((b['kind'], b['abi'], b['functions'], b['_load']), ('firmware', 'mips', 2, '0x9fc00000'))
+
+    def test_a_64_bit_load_address_is_kept_by_the_call_target(self):
+        load = 0xc000000011c00000
+        body = struct.pack('>4I', 0x27bdfff0, 0x0c000000 | (load + 8 >> 2 & 0x3ffffff), 0, 0x03e00008)
+        self.assertEqual(inv.firmware_entries('mips', body + body, load),
+                         {load: 'prologue', load + 8: 'call-target', load + 16: 'prologue'})
+
+    def test_a_prologue_just_after_a_call_target_is_part_of_that_routine(self):
+        load = self.LOAD
+        jal, jr, nop, lui = 0x0c000000 | (load + 0x10 >> 2 & 0x3ffffff), 0x03e00008, 0, 0x3c028000
+        frame = [0x27bdffe0, 0xafbf0010, jr, 0x27bd0020]         # addiu sp,sp,-32; sw ra,16(sp); jr ra; addiu sp,32
+        one = struct.pack('>9I', jal, nop, jr, nop, lui, *frame)
+        self.assertEqual(inv.firmware_entries('mips', one, load), {load + 0x10: 'call-target'})
+        two = struct.pack('>11I', jal, nop, jr, nop, lui, jr, nop, *frame)     # a return before the prologue
+        self.assertEqual(inv.firmware_entries('mips', two, load),
+                         {load + 0x10: 'call-target', load + 0x1c: 'prologue'})
+
+    def test_a_prologue_that_is_itself_called_stays_a_routine(self):
+        load = self.LOAD
+        jal = lambda to: 0x0c000000 | (load + to >> 2 & 0x3ffffff)
+        words = [jal(0x10), 0, jal(0x24), 0, 0x00851021, 0x00852021, 0x00853021, 0x00854021, 0x00855021,
+                 0x27bdffe0, 0x03e00008, 0x27bd0020]
+        self.assertEqual(inv.firmware_entries('mips', struct.pack('>12I', *words), load),
+                         {load + 0x10: 'call-target', load + 0x24: 'prologue'})
+
+    def test_only_a_link_that_can_call_is_a_call_target(self):
+        def link(i, rs, rt, to):        # the branch at word i, to word `to`
+            return 1 << 26 | rs << 21 | rt << 16 | (to - i - 1) & 0xffff
+        load = self.LOAD
+        words = [link(0, 0, 0x11, 8), link(1, 0, 0x13, 9), link(2, 4, 0x11, 10), link(3, 0, 0x10, 11)] + [0] * 8
+        self.assertEqual(inv.firmware_entries('mips', struct.pack('>12I', *words), load),
+                         {load + 32: 'call-target', load + 36: 'call-target'})
+
+    def test_an_undeclared_image_stays_one_data_row(self):
+        funcs, bins = self.checklist([{'group': 'p', 'role': 'prom', 'paths': ['fw/a.bin']}], {'fw/a.bin': self.MIPS})
+        self.assertEqual(funcs, [])
+        self.assertEqual((bins['fw/a.bin']['kind'], bins['fw/a.bin']['functions']), ('data', 0))
+        self.assertNotIn('_load', bins['fw/a.bin'])
+
+    def test_an_elf_header_does_not_make_a_declared_image_an_elf(self):
+        group = {'group': 'p', 'role': 'prom', 'arch': 'mips', 'layout': 'flat', 'load': hex(self.LOAD),
+                 'paths': ['fw/a.bin']}
+        read = []
+        real, inv.elf_of = inv.elf_of, lambda data: read.append(data)
+        self.addCleanup(setattr, inv, 'elf_of', real)
+        funcs, _bins = self.checklist([group], {'fw/a.bin': b'\x7fELF' + self.MIPS[4:]})
+        self.assertEqual((read, len(funcs)), ([], 2))
+
+    def test_an_ia64_image_gives_its_alloc_bundles_and_call_targets(self):
+        def bundle(template, *slots):
+            return (template | sum(s << (5 + 41 * i) for i, s in enumerate(slots))).to_bytes(16, 'little')
+        alloc = 1 << 37 | 6 << 33 | 34 << 13                    # alloc r0 = ar.pfs, 0, 0, 0 (M)
+        call = 5 << 37 | 3 << 13 | 1 << 6                        # br.call b1 = +3 bundles (B)
+        body = bundle(0x10, alloc, 0, call) + bytes(32) + bundle(0x00, 0, 0, 0)     # MIB, two empty, MII
+        load = 0xff400000
+        self.assertEqual(inv.firmware_entries('ia64', body, load), {load: 'prologue', load + 0x30: 'call-target'})
 
 
 class RoleSignature(unittest.TestCase):

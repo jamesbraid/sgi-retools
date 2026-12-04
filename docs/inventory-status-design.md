@@ -75,6 +75,25 @@ with a byte-sized add. A routine with no export name is `sub_<virtual address in
 headers pefile, both in the toolchain image. Imports have no table and are not rows. The register replay is MIPS only,
 so a PE has no `mmio`, `tokens` or `ioctls` rows. A PE with no relocation table gets no pointer-found rows.
 
+A flat firmware image is declared in the config's `binaries` list, in a group of its own that comes before any wider
+glob over the same file (the first group to match a path claims it):
+
+```json
+{"group": "prom-ip30", "role": "prom", "arch": "mips", "layout": "flat", "load": "0x9fc00000", "paths": ["firmware/IP30prom.bin"]}
+{"group": "prom-io6", "role": "prom", "arch": "mips", "layout": "sgi-prom", "segments": ["io6prom"], "paths": ["firmware/io6prom.img"]}
+{"group": "prom-shub2", "role": "prom", "arch": "ia64", "layout": "flat", "load": "0xff400000", "paths": ["firmware/shub2snprom.bin"]}
+```
+
+`flat` maps the file at `load` from `offset` (default 0). `sgi-prom` unpacks the container with `tools/prom` and maps
+each segment at its own load address; `segments` keeps only those named, and a list that matches no segment of an image
+stops the checklist. An image no group declares stays one data row.
+A declared `mips` (big-endian) or `ia64` image has no register replay: each routine found is a `functions` row named
+`sub_<address>`, `source` saying how it was found. MIPS routines are the stack adjusts (`addiu` or `daddiu sp,sp,-N`) and the
+targets of `jal`, `bal` and `bgezall $0` (a link on another register, or `bltzal`, is data in practice); a prologue within eight
+instructions after a call target, with no jump or branch between, belongs to that routine. IA-64 routines are the bundles holding an `alloc` and the targets of IP-relative `br.call`
+and `brl.call`. A routine reached only through a register, with no frame, is part of the one before it, and the last routine of
+an image runs to its end, data included. Its binaries row carries `_load`, the segment's load address.
+
 ## Files, in `generated/inventory/`
 
 Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is generated and committed.
