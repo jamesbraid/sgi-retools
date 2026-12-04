@@ -1731,7 +1731,8 @@ def hydrate(cl_rows):
     """The image and function tables the grader reads, rebuilt from the committed rows."""
     imgs = []
     for r in cl_rows['binaries']:
-        imgs.append({'label': r['binary'], 'path': r['_path'], 'member': r['_member'], 'copies': r['_copies']})
+        imgs.append({'label': r['binary'], 'path': r['_path'], 'member': r['_member'], 'copies': r['_copies'],
+                     'load': int(r['_load'], 16) if r.get('_load') else None})
     funcs = collections.defaultdict(dict)
     for r in cl_rows['functions']:
         r['_out'] = r['scope'] != 'in'
@@ -1826,13 +1827,17 @@ def grade_tables(cfg, docs, cl_rows, meta, fam_check):
     for r in out['functions']:
         if r['_shared']:
             at_address[(r['binary'], r['elf_section'], int(r['address'], 16))].append(r['name'])
+    unnamed = Unnamed(out['functions'], imgs, token_images)
     for r in out['functions']:
         img = by_label[r['binary']]
         sec, addr, size = r['elf_section'], int(r['address'], 16), r['size'] or None
         hits, demote = function_hits(docs, r['name'], img, addr, size, funcs, name_rows, token_images, cited,
                                      multi=r['_multi'],
                                      alias=at_address[(r['binary'], sec, addr)] if r['_shared'] else None)
-        put_status(r, function_status(docs, r['name'], hits, demote))
+        st = function_status(docs, r['name'], hits, demote)
+        if unnamed.is_unnamed(r):
+            st = best_of(st, docs.best(unnamed.hits(docs, img, addr)))
+        put_status(r, st)
     for row in out['binaries']:
         img = by_label[row['binary']]
         lab = img['label']
@@ -2208,6 +2213,92 @@ def function_hits(docs, name, img, addr, size, funcs, name_rows, token_images, c
     # an entry about this name that names a build and address credits this row only as header_keeps allows
     hits = [h for h in hits if header_keeps(h.ent, name, img, addr, grp, token_images, funcs, name_rows)]
     return hits, demote
+
+
+IMAGE_OFFSET = re.compile(r'\b(?:image|file|segment)\s+offsets?\s+(0[xX][0-9a-fA-F]+)', re.I)
+ADDRESS_LEAD_WORDS = 8     # an entry's subject address opens it: at most this many words come before it
+CALLEE_BEFORE = re.compile(r'(?:\b(?:calls?|callees?|callers?|calling|called\s+(?:from|by)|reached\s+from|jumps?\s+to)\b|->)'
+                           r'[^.;|]{0,30}$', re.I)
+RANGE_END = re.compile(r'0[xX][0-9a-fA-F]+\s*(?:-|\u2013|\.\.|\bto\b)\s*$')
+
+
+def subject_span(ent):
+    """Where an entry writes its subject: a table row's first cell, else its first line after any bullet and
+    bold opener, up to the first colon, closing bold or sentence end."""
+    text = ent.text.strip()
+    if text.startswith('|'):
+        return next((c.strip() for c in text.strip('|').split('|') if c.strip()), '')
+    head = LEAD.sub('', text.split('\n', 1)[0].strip(), count=1)
+    cut = re.search(r':\s|\*\*|\.\s', head)
+    return head[:cut.start()] if cut else head
+
+
+def span_numbers(span):
+    """(addresses, image offsets) the span writes within its first ADDRESS_LEAD_WORDS words, so a sentence
+    that mentions an address deeper in is not about it. A number after "calls" or "->", the end of a range, or
+    written `+0x..`, is neither."""
+    plain = span.replace('`', '')
+
+    def early(m):
+        return len(plain[:m.start()].split()) <= ADDRESS_LEAD_WORDS
+
+    offsets = {int(m.group(1), 16) for m in IMAGE_OFFSET.finditer(plain) if early(m)}
+    plain = IMAGE_OFFSET.sub(lambda m: ' ' * len(m.group(0)), plain)
+    return ({int(m.group(2), 16) for m in HEXLIT.finditer(plain)
+             if not m.group(1) and early(m) and not CALLEE_BEFORE.search(plain[:m.start()])
+             and not RANGE_END.search(plain[:m.start()])}, offsets)
+
+
+class Unnamed:
+    """Credit for `sub_<address>` rows from an entry whose subject is the address, or the image offset when the load
+    address is known. An address two images share needs an entry that cites the image."""
+
+    def __init__(self, rows, imgs, owners):
+        self.owners = owners
+        self.path = {i['label']: i['path'] for i in imgs}
+        self.full = {lab: i['label'] for i in imgs for lab in [i['label']] + i['copies']}
+        self.loads = {i['label']: i.get('load') for i in imgs}
+        self.rows = {(r['binary'], int(r['address'], 16)) for r in rows if self.is_unnamed(r)}
+        self.at = collections.Counter(a for _b, a in self.rows)
+        self.cache = {}
+
+    @staticmethod
+    def is_unnamed(r):
+        return not r['_unknown'] and r['name'] == 'sub_%x' % int(r['address'], 16)
+
+    def numbers(self, ent):
+        if id(ent) not in self.cache:
+            named = set()
+            for t in ent.tokens():      # a full label, or a path: a bare name such as `kernel` is prose, not a citation
+                t = PATH_PREFIX.sub('', t.strip('.,;:')).removeprefix('root/')
+                if t in self.full:
+                    named.add(self.full[t])
+                elif '/' in t and len({self.path[b] for b in self.owners.get(t, ())}) == 1:
+                    named |= self.owners[t]      # a file's members, not the same path in several versions
+            self.cache[id(ent)] = (span_numbers(subject_span(ent)), named)
+        return self.cache[id(ent)]
+
+    def alone(self, kind, v):
+        """True when exactly one image has an unnamed routine at address v (or at image offset v)."""
+        if kind == 0:
+            return self.at[v] == 1
+        return sum(1 for b, ld in self.loads.items() if ld is not None and (b, ld + v) in self.rows) == 1
+
+    def hits(self, docs, img, addr):
+        """The hits, at what their entry earns, that credit the unnamed routine at `addr` of `img`."""
+        load = img.get('load')
+        forms = [(addr, 0)] + ([(addr - load, 1)] if load is not None and addr >= load else [])
+        out = []
+        for v, kind in forms:
+            for h, plus in docs.hexes.get(v, []):
+                ent = h.ent
+                if (plus or ent is None or line_items(subject_span(ent), ent.subj) > MAX_ITEMS
+                        or any(k[0] == 'file' for k in ent.subj)):
+                    continue        # an entry about a file that gives its load address is not about a routine
+                numbers, named = self.numbers(ent)
+                if v in numbers[kind] and (img['label'] in named if named else self.alone(kind, v)):
+                    out.append(Hit(h.file, h.line, h.ref, h.section, ent.level, False, True, h.ctx, h.order, ent))
+        return out
 
 
 def function_status(docs, name, hits, demote):

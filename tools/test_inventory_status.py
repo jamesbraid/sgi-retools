@@ -76,10 +76,10 @@ class Workspace(unittest.TestCase):
         with open(path, 'w', encoding='utf-8') as f:
             f.write(text)
 
-    def write_checklist(self, parts=None):
+    def write_checklist(self, parts=None, functions=None, binaries=None):
         tables = {t: [] for t in inv.TABLES}
-        tables['functions'] = [frow('crmCksum', 0x1000), frow('crmOther', 0x2000), frow('crmNever', 0x3000)]
-        tables['binaries'] = [dict(BROW)]
+        tables['functions'] = functions or [frow('crmCksum', 0x1000), frow('crmOther', 0x2000), frow('crmNever', 0x3000)]
+        tables['binaries'] = binaries or [dict(BROW)]
         parts = parts or inv.key_parts(self.repo, self.cfg, inv.scan_families(self.repo, self.cfg))
         meta = {'schema': 1, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
                 'resolved_sites': 0, 'unresolved_sites': 0, 'unresolved_by_window': {}, 'scope_report': [],
@@ -122,6 +122,98 @@ class States(unittest.TestCase):
         r = grade.summary_row('t', rows, '')
         self.assertEqual((r['done'], r['partial'], r['to_do']), (2, 1, 3))
         self.assertEqual((r['pct_done'], r['pct_partial_or_done']), ('33.3', '50.0'))
+
+
+class UnnamedRoutines(Workspace):
+    """The routines of a flat image have no symbol: a page credits one by the address it writes, or by the
+    image offset with the image's load address known."""
+    LOAD = 0x9fc00000
+    TABLE = '| Address | What | Rating |\n|---|---|---|\n'
+    ROLE = 'Reads the keyboard control word at register offset 0x9c, sets bit 0x4 in it and returns the old value.'
+
+    def frow(self, image, addr, name=None):
+        r = frow(name or 'sub_%x' % addr, addr)
+        r.update(binary=image, elf_section='', code_sha='cd%x' % addr)
+        return r
+
+    def brow(self, image, load):
+        path, _, member = image.partition('(')
+        return dict(BROW, binary=image, _path=path, _member=member.rstrip(')'), kind='firmware', abi='mips',
+                    _load=hex(load))
+
+    def setup(self, text, images=('fw/a.bin()',), addrs=(0x9fc00040, 0x9fc00080)):
+        funcs = [self.frow(i, a) for i in images for a in addrs]
+        self.write_checklist(functions=funcs, binaries=[self.brow(i, self.LOAD) for i in images])
+        self.write('software/k/page.md', '# Prom\n\n' + text + '\n')
+        self.status()
+        return {(r['binary'], int(r['address'], 16)): r['status'] for r in
+                io_.read_table(os.path.join(self.out, 'functions.jsonl'))}
+
+    def test_a_row_citing_the_address_credits_that_routine_only(self):
+        got = self.setup(self.TABLE + '| `0x9fc00040` | %s | established |' % self.ROLE)
+        self.assertEqual(got, {('fw/a.bin()', 0x9fc00040): 'understood', ('fw/a.bin()', 0x9fc00080): 'undocumented'})
+
+    def test_name_at_address_credits_the_routine_at_that_address(self):
+        got = self.setup('- `kbd_test@0x9fc00040`: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'understood')
+
+    def test_an_image_offset_with_the_load_address_known_credits_the_routine(self):
+        got = self.setup('- At image offset 0x40: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'understood')
+
+    def test_an_address_after_calls_is_not_a_subject(self):
+        got = self.setup('- `kbd_test` calls 0x9fc00040: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'undocumented')
+
+    def test_an_entry_about_the_image_file_is_not_about_a_routine(self):
+        got = self.setup('- `fw/a.bin` is read as a flat image at 0x9fc00040: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'undocumented')
+
+    def test_an_address_deep_in_a_sentence_is_not_a_subject(self):
+        got = self.setup('A review of this page against the sixth image, read in Ghidra as a flat image at 0x9fc00040: '
+                         '**established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'undocumented')
+
+    def test_an_arrow_marks_a_callee(self):
+        got = self.setup('- `kbd_test` -> 0x9fc00040: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'undocumented')
+
+    def test_a_range_credits_its_start_only(self):
+        got = self.setup(self.TABLE + '| `0x9fc00040-0x9fc00080` | %s | established |' % self.ROLE)
+        self.assertEqual((got[('fw/a.bin()', 0x9fc00040)], got[('fw/a.bin()', 0x9fc00080)]),
+                         ('understood', 'undocumented'))
+
+    def test_a_bold_subject_is_a_subject(self):
+        got = self.setup('- **0x9fc00040**: **established.** ' + self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'understood')
+        got = self.setup(self.TABLE + '| **0x9fc00040** | %s | established |' % self.ROLE)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'understood')
+
+    def test_a_member_name_in_prose_does_not_cite_every_image_with_that_member(self):
+        images = ('x/a.bin(kernel)', 'y/a.bin(kernel)')
+        got = self.setup('- `sub_a` in `x/a.bin(kernel)` at 0x9fc00040: **established.** A kernel routine. ' + self.ROLE,
+                         images=images)
+        self.assertEqual((got[(images[0], 0x9fc00040)], got[(images[1], 0x9fc00040)]), ('understood', 'undocumented'))
+
+    def test_an_entry_citing_a_file_with_several_members_credits_only_that_file(self):
+        images = ('x/a.bin(l1#0)', 'x/a.bin(l1#1)', 'y/a.bin(l1#0)')
+        got = self.setup('- `sub_a` in `x/a.bin` at 0x9fc00040: **established.** ' + self.ROLE, images=images,
+                         addrs=(0x9fc00040,))
+        self.assertEqual([got[(i, 0x9fc00040)] for i in images], ['understood', 'understood', 'undocumented'])
+
+    def test_a_path_without_its_version_credits_no_version(self):
+        images = ('v1/usr/a.bin(kernel)', 'v2/usr/a.bin(kernel)')
+        got = self.setup('- `sub_a` in `usr/a.bin(kernel)` at 0x9fc00040: **established.** ' + self.ROLE, images=images,
+                         addrs=(0x9fc00040,))
+        self.assertEqual([got[(i, 0x9fc00040)] for i in images], ['undocumented', 'undocumented'])
+
+    def test_an_address_two_images_share_credits_the_image_the_entry_cites(self):
+        images = ('fw/a.bin()', 'fw/b.bin()')
+        got = self.setup('- `sub_a` in `fw/b.bin` at 0x9fc00040: **established.** ' + self.ROLE, images=images)
+        self.assertEqual((got[('fw/a.bin()', 0x9fc00040)], got[('fw/b.bin()', 0x9fc00040)]),
+                         ('undocumented', 'understood'))
+        got = self.setup('| `0x9fc00040` | %s |' % self.ROLE, images=images)
+        self.assertEqual(got[('fw/a.bin()', 0x9fc00040)], 'undocumented')
 
 
 class StatusStep(Workspace):
