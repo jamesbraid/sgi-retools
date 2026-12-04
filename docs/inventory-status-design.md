@@ -94,6 +94,16 @@ instructions after a call target, with no jump or branch between, belongs to tha
 and `brl.call`. A routine reached only through a register, with no frame, is part of the one before it, and the last routine of
 an image runs to its end, data included. Its binaries row carries `_load`, the segment's load address.
 
+A routine with no symbol (a `sub_<address>` row, from a flat image or a stripped PE) is credited by address. The entry's
+subject, which is a table row's first cell or the head of a list item (a bold wrapper is fine), writes the address
+(`0x9fc39f68`, `name@0x9fc39f68`) or `image offset 0x39f68` with the image's `_load` known, within its first eight words. A
+range credits its start. An address after "calls" or `->`, the end of a range, one in an entry about the image file, and one
+deeper in a sentence are not subjects. When another image has a routine at the same address or offset, the entry has to
+cite the image by its full label or a path that names one file (not the same path in several versions). A bare name such as "kernel" is prose and cites nothing.
+
+Known limits: an address in a row's second column is not a subject. An entry that cites no image credits the one image
+that has a routine there, even when its page is about another image that has none.
+
 ## Files, in `generated/inventory/`
 
 Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is generated and committed.
