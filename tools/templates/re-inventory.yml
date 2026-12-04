@@ -22,6 +22,10 @@ env:
 jobs:
   status:
     runs-on: ubuntu-latest
+    # One status run per branch at a time, so a second push waits instead of racing the bot commit.
+    concurrency:
+      group: re-inventory-status-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     container:
@@ -60,8 +64,9 @@ jobs:
           git config user.email 're-inventory-bot@loreland.org'
           regenerate() {
             python3 retools/tools/inventory.py status
-            # status writes only these; anything else dirty is not ours to commit
-            other=$(git status --porcelain | cut -c4- | grep -Ev '^(generated/inventory/|README\.md$|COVERAGE\.md$)' || true)
+            # status writes only these (never the checklist); anything else dirty is not ours to commit
+            other=$({ git status --porcelain | cut -c4- | grep -Ev '^(generated/inventory/|README\.md$|COVERAGE\.md$)' || true
+                      git status --porcelain -- generated/inventory/checklist.json | cut -c4-; })
             if [ -n "$other" ]; then echo "status left other files changed:"; echo "$other"; exit 1; fi
             git add -A -- generated/inventory README.md COVERAGE.md
             changed=no
