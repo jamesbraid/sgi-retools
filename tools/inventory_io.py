@@ -9,7 +9,7 @@ import json
 import os
 import re
 
-KEY_SCHEMA = 1
+KEY_SCHEMA = 2     # 2: function rows carry `_touch` where the routine reaches a register window, token or ioctl
 
 # The three states a reader sees, from the finer grade the grader computes. The rules for each grade are
 # unchanged: only the names differ.

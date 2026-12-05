@@ -2501,6 +2501,7 @@ def build_checklist(cfg, a, tmp):
             rows.append({'binary': lab, 'role': g['role'], 'abi': abi.get(lab, '-'), 'elf_section': sec,
                          'address': '0x%x' % addr, 'size': size or '', 'name': name, 'source': '+'.join(sorted(srcs)),
                          'code_sha': csha, '_multi': multi, '_shared': shared, '_unknown': unknown,
+                         **({'_touch': True} if (lab, name) in touch else {}),
                          'rejected': '+'.join(w for w, f in (('multi-unit', multi), ('shared-address', shared),
                                                              ('address-unknown', unknown)) if f)})
         unr = sum(v for (b, w), v in unresolved.items() if b == lab)
