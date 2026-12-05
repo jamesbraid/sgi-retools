@@ -82,7 +82,7 @@ class Workspace(unittest.TestCase):
         tables['functions'] = functions or [frow('crmCksum', 0x1000), frow('crmOther', 0x2000), frow('crmNever', 0x3000)]
         tables['binaries'] = binaries or [dict(BROW)]
         parts = parts or inv.key_parts(self.repo, self.cfg, inv.scan_families(self.repo, self.cfg))
-        meta = {'schema': 1, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
+        meta = {'schema': io_.KEY_SCHEMA, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
                 'resolved_sites': 0, 'unresolved_sites': 0, 'unresolved_by_window': {}, 'scope_report': [],
                 'truncated': [], 'root_files': 0, 'families': {}, 'rows': {t: len(r) for t, r in tables.items()}}
         texts = {t + '.jsonl': io_.jsonl_text(inv.checklist_row(r) for r in rows) for t, rows in tables.items()}

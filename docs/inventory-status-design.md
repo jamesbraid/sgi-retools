@@ -213,6 +213,14 @@ whose bytes match one pattern; a bulk family credits a named group from one writ
 - **Rollout.** Bulk blocks are read by the status step only (`_family_bulk.py`, outside the checklist key), so
   writing or editing one needs no rebuild. The `_touch` flag is the one checklist change.
 
+- **Ranking.** `inventory.py status --rank-families` (no new command) lists the largest groups of open routines by
+  name stem and by binary from the committed files, so the first family entries go to the biggest groups. A routine is
+  open when no entry makes it Done and the guard would not refuse it; the `hardware` and `ambiguous` columns count
+  the routines the guard would refuse (ambiguous: every copy has a name in several units or a shared address). It
+  exits with the reason instead of joining by row index when the checklist schema is below 2, a table is not the one
+  `checklist.json` recorded, or `summary.json` names another checklist key or `status/functions.jsonl` has a row past
+  the table. Genericity is a judgement it cannot make.
+
 ## Siblings through roles.json
 
 The copied-description rule caps an entry at Partial when its role text is, or is at least 90% like, the text of

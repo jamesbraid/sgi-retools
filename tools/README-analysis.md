@@ -411,6 +411,13 @@ line and no `match`. It credits many routines from a few readings, each admitted
 `families.jsonl` gains `grade` and `by` (`binary`, `hash` or `binary+hash`) on bulk rows. A bulk block does not
 change the checklist key, so rewording or growing one needs no rebuild.
 
+`inventory.py status --rank-families [--top N] [--json]` writes nothing and prints where a family entry pays:
+the open routines (distinct, in scope, not Done, not reached by hardware, not ambiguous) grouped by name stem and by
+binary file name, with the binaries that hold most of each group and example names. It refuses a checklist below
+schema 2 and a status that does not match the checklist. A stem is the part before the first underscore, the
+lowercase run before a capital, or the first three letters. Whether a group is generic code is the reader's call.
+Tests: `tools/test_inventory_rank.py`.
+
 ### Checking an entry's claims against its facts
 
     tools/re-run python3 retools/tools/grade_readings.py PAGE.md --check-doc --check-facts

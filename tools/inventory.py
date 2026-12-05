@@ -2696,6 +2696,11 @@ def main():
                    help='run without the cross-workspace role check; the outputs say it was skipped')
     s.add_argument('--update-pins', action='store_true',
                    help='record the HEAD of each sibling checkout in %s' % sibling_pins(REPO))
+    s.add_argument('--rank-families', action='store_true',
+                   help='write nothing: list the biggest groups of open routines by name stem and by binary, '
+                        'from the committed checklist and status, to see where a family entry pays')
+    s.add_argument('--top', type=int, default=20, help='with --rank-families, groups per list (default 20)')
+    s.add_argument('--json', action='store_true', help='with --rank-families, print JSON')
     a = ap.parse_args()
     if getattr(a, 'sibling', None) is not None:
         a.sibling = dict(x.split('=', 1) for x in a.sibling)
