@@ -54,7 +54,7 @@ The build is deterministic: the same key gives the same files from any clone.
 A function row carries `_touch: true` when the register replay found the routine reaching a register window (resolved
 or not), a token or an ioctl, or when it is an ioctl handler. The flag is written only where true, so a rebuild
 changes just those rows (kudzu: 2,461 of 358,499). It is a checklist format change, so `inventory_io.KEY_SCHEMA` is 2
-and each repository rebuilds once when it takes this retools. Nothing reads it yet.
+and each repository rebuilds once when it takes this retools. Bulk families read it.
 
 "Current" means the committed key matches, so `root/` is not compared with the manifest until the manifest moves: `checklist` skips on a matching key before it checks `root/`. The status step reads `checklist.json` and verifies each table against its recorded sha256, so a merge that mixed two checklists with equal row counts is refused.
 
@@ -119,7 +119,7 @@ Hand-written inputs stay JSON or TOML in `tools/config/`. Everything below is ge
 | `<table>.jsonl` (7 tables) | checklist | one row per line: the table's columns, plus the `_` inputs the status step needs |
 | `families-check.jsonl` | checklist | byte-check result of each family block against each candidate function |
 | `status/<table>.jsonl` | status | `{row, state, grade, doc, section}` for each row the pages mention; a row absent here is To do and undocumented. `row` is the 0-based line in `<table>.jsonl` |
-| `families.jsonl` | status | one row per family member |
+| `families.jsonl` | status | one row per family member; bulk entries add `grade`, `by` and the rows the guard refused |
 | `summary.json` | status | per table: rows, out of scope, `to_do`, `partial`, `done`, percentages, and the finer `grades` behind the states. For `functions` the rows are distinct routines and `copies`, `copies_done` and `pct_done_copies` keep the per-row counts |
 | `roles.json` | status | for siblings: function name to the masked role text of this repository's entries, one function per line |
 | `audits.jsonl` | by hand | one object per independent audit: `table`, `date`, `sample`, `real`, `shallow`, `wrong` (counts), `note`. `real` is the sampled rows that held up, `shallow` true but not derived, `wrong` contradicted. The latest date per table is the one `summary.json` and `COVERAGE.md` show |
@@ -179,6 +179,39 @@ rows (`functions in <binary>`) and `functions (distinct names)` are unchanged.
 
 The rules for each grade are unchanged. The finer grade stays in `status/*.jsonl` and `summary.json` because
 audits and reading rounds still use it (a named-only row is a better next target than an undocumented one).
+
+## Bulk families
+
+Coverage counts distinct routines (name plus code hash): about 470,000 across the thirteen RE repositories, and
+kudzu and stonewire hold most. A large share is generic code (libc and libm, compiler runtime, BSD networking, STREAMS,
+filesystems) that reading one routine at a time will not finish. The existing family block credited routines
+whose bytes match one pattern; a bulk family credits a named group from one written entry, admitted by evidence
+(format in [README-analysis](../tools/README-analysis.md#bulk-family-entries)).
+
+- **Membership.** Name glob AND (the row is in a binary or archive member the entry claims, OR its code hash equals a
+  routine the entry read). The claim finds the group in a library; the hash finds the same code elsewhere (a kernel
+  that carries its own copy, another release). Neither alone, and never the name alone.
+- **Grade.** `understood` when the role is not hedged, `cite` names a published specification (a title or a
+  document reference, not one bare word) and `read` has at least five distinct member names (fewer when the family has
+  fewer): five builds of `strlen` are one member read. A role the grader would cap (a hedge such as "presumably", "not
+  derived" or "unknown", a "Role (from name):" sentence, a closing "Unverified.") caps the entry at `located`. The
+  spot-check is the entry's, not each member's, so the entry must say where a read member differs from the
+  specification, and a reviewer sampling members is how a wrong family is caught.
+- **Breadth.** Each `members` glob needs a literal prefix of three characters (two not underscores): `str*` and
+  `vn_*` pass, `*_*` and `_*` do not. Each `binaries` glob needs a path component with four literal letters or digits:
+  `*/libc.so.1` passes, `*/*` and `*.o` do not.
+- **no-software-dependency.** Refused. Its definition is that no shipped software or published source uses the
+  fact, found by trying named routes. Library and kernel routines are called by software by construction, so
+  the grade would be false for every member.
+- **Guard.** A row is never credited if the checklist found it reaching a register window, an unresolved window
+  access, a token or an ioctl, or the hardware tables name it. The status step cannot see the binaries, so the
+  checklist records the flag per function row (`_touch`, written only where true). The tables' own `functions`
+  column is cut at six names and cannot carry the guard alone; it backs the flag up by name. Ambiguous rows (name in
+  several units, shared address, no address) are refused for the same reason name-only grading refuses them. The flag and the guard are only as good as the repository's `windows`
+  config, which says which addresses are registers: with none declared nothing is marked, and the status step warns
+  when a repository with bulk families has no windows.
+- **Rollout.** Bulk blocks are read by the status step only (`_family_bulk.py`, outside the checklist key), so
+  writing or editing one needs no rebuild. The `_touch` flag is the one checklist change.
 
 ## Siblings through roles.json
 

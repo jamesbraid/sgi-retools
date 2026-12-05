@@ -364,10 +364,52 @@ The entry is a fenced block with the info string `family`, in a page the invento
 
 A candidate whose bytes match is understood, by the block's page and heading, and counts as one distinct
 entry. One that does not match keeps the status the documents give it, and `families.jsonl` says which byte
-differs. A block with no candidate, none that matches, or a malformed one, stops the run.
+differs. A block with no candidate, none that matches, or a malformed one, stops the run (a block with an `admit` line is a
+bulk entry, below).
 `generated/inventory/families.jsonl` (binary, name, address, size, result, detail, doc, section) is written only
 when a page has a family block, and the coverage block says how many candidates matched.
 `grade_readings.py --check-doc` reports a malformed block of the page it lints. The cap on hand-written per-row prose is unchanged.
+
+### Bulk family entries
+
+Library and kernel code from public lineages (the C library's string routines, compiler runtime, BSD
+networking, XDR) is too large to read routine by routine. A bulk entry is a `family` block with an `admit`
+line and no `match`. It credits many routines from a few readings, each admitted by evidence:
+
+    ```family
+    admit: binary, hash
+    binaries: */libc.so.1, */unix.IP27
+    members: strlen, strcpy, strcmp, strchr, strncpy
+    read: strlen in 6.5.30/lib32/libc.so.1 at 0xfa42b50; strcpy in 6.5.30/lib32/libc.so.1 at 0xfa42c00
+    cite: ISO/IEC 9899:1999 section 7.21 (string.h)
+    role: Standard C string routines that work on caller memory byte by byte, with the behaviour the C standard gives each name and no hardware access.
+    ```
+
+- `members` is a comma-separated glob list on the function name. A name alone admits nothing.
+- `admit` says which evidence completes it. `binary`: the row sits in a binary the `binaries` globs claim (the
+  binary's label or a byte-identical copy's, which may be an archive member such as `os.a(page.o)`). `hash`: the row's
+  code hash equals that of a routine on the `read` line, which finds the same code in a binary the entry does not
+  claim. `binaries` is needed with `binary` and refused without it; `read` is needed with `hash`.
+- `read` lists the routines whose code was read, as `NAME in BINARY at 0xADDR` separated by `;`. Each must be a
+  function row at that address, a member, and not touch hardware, or the run stops.
+- The grade is the entry's. It is `understood` when `cite` names a published specification (a title or document
+  reference), the role is not hedged and `read` has at least five distinct member names (fewer when the family has
+  fewer); `located` otherwise. A hedge the grader caps on (see Routine role entries) caps a bulk role too. Spot-check
+  routines of different sizes and binaries, and write down in `role` any member that differs from the specification.
+  A role with under eight words or the no-software-dependency sentence is refused, as is a `members` glob with
+  under three literal prefix characters or a `binaries` glob with no four-letter literal path component.
+- `no-software-dependency` is not available to a family: it records a fact nothing shipped reads, and a routine
+  that software calls is read by that software.
+- Guard: a function row is never credited when the checklist marked it `_touch` (the replay found a register
+  window access, an unresolved window access, a token or an ioctl handler in it), when its name is in a
+  hardware table (`mmio`, `ioctls`, `tokens`, `ucode`, `spec-registers`: the routines listed against an offset,
+  the example and handler columns, the entry names), or when the row is ambiguous (a name in several units, an
+  address another name shares, no address). Refused rows are kept in `families.jsonl` with the reason.
+- Rows out of scope are credited too, as for every other entry, so widening the scope later needs no rewrite.
+  A better existing grade is never lowered.
+
+`families.jsonl` gains `grade` and `by` (`binary`, `hash` or `binary+hash`) on bulk rows. A bulk block does not
+change the checklist key, so rewording or growing one needs no rebuild.
 
 ### Checking an entry's claims against its facts
 
