@@ -51,6 +51,11 @@ objdump, so it compares every part except `toolchain`; `checklist --check` on a 
 
 The build is deterministic: the same key gives the same files from any clone.
 
+A function row carries `_touch: true` when the register replay found the routine reaching a register window (resolved
+or not), a token or an ioctl, or when it is an ioctl handler. The flag is written only where true, so a rebuild
+changes just those rows (kudzu: 2,461 of 358,499). It is a checklist format change, so `inventory_io.KEY_SCHEMA` is 2
+and each repository rebuilds once when it takes this retools. Nothing reads it yet.
+
 "Current" means the committed key matches, so `root/` is not compared with the manifest until the manifest moves: `checklist` skips on a matching key before it checks `root/`. The status step reads `checklist.json` and verifies each table against its recorded sha256, so a merge that mixed two checklists with equal row counts is refused.
 
 ## Code layout

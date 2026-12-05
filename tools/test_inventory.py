@@ -1262,7 +1262,7 @@ class FlatPromFunctions(unittest.TestCase):
     MIPS = struct.pack('>%dI' % 18, 0x03e00008, 0, 0x27bdfff0, 0x0c000000 | (LOAD + 0x40 >> 2 & 0x3ffffff), 0,
                        0x03e00008, 0, *[0] * 9, 0x03e00008, 0)
 
-    def checklist(self, groups, files):
+    def checklist(self, groups, files, windows=()):
         repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo)
         for rel, data in files.items():
@@ -1272,7 +1272,7 @@ class FlatPromFunctions(unittest.TestCase):
         real, inv.REPO = inv.REPO, repo
         self.addCleanup(setattr, inv, 'REPO', real)
         with contextlib.redirect_stderr(io.StringIO()):
-            out = inv.build_checklist({'binaries': groups, 'windows': []}, argparse.Namespace(jobs=1), repo)[0]
+            out = inv.build_checklist({'binaries': groups, 'windows': list(windows)}, argparse.Namespace(jobs=1), repo)[0]
         return out['functions'], {r['binary']: r for r in out['binaries']}
 
     def test_a_declared_mips_image_gives_a_row_per_routine_at_its_load_address(self):
@@ -1283,6 +1283,15 @@ class FlatPromFunctions(unittest.TestCase):
                          [('sub_9fc00008', '0x9fc00008', 56, 'prologue'), ('sub_9fc00040', '0x9fc00040', 8, 'call-target')])
         b = bins['fw/a.bin()']
         self.assertEqual((b['kind'], b['abi'], b['functions'], b['_load']), ('firmware', 'mips', 2, '0x9fc00000'))
+
+    @unittest.skipIf(importlib.util.find_spec('capstone') is None, 'capstone is not installed')
+    def test_a_routine_that_reaches_a_register_window_carries_the_touch_flag(self):
+        body = struct.pack('>6I', 0x9421fff0, 0x3d601000, 0x800b0014, 0x38210010, 0x4e800020, 0)     # reads MBAR+0x14
+        group = {'group': 'p', 'role': 'prom', 'arch': 'ppc32', 'layout': 'flat', 'load': '0xfe000000',
+                 'paths': ['fw/a.bin']}
+        funcs, _bins = self.checklist([group], {'fw/a.bin': body}, [{'name': 'MBAR', 'size': '0x200',
+                                                                    'physical': '0x10000000'}])
+        self.assertEqual([(r['name'], r.get('_touch')) for r in funcs], [('sub_fe000000', True)])
 
     def test_a_64_bit_load_address_is_kept_by_the_call_target(self):
         load = 0xc000000011c00000
