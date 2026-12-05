@@ -19,6 +19,7 @@ os.environ['LC_ALL'] = os.environ['LANG'] = 'C'
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _families  # noqa: E402
+import _family_bulk  # noqa: E402
 import inventory_io  # noqa: E402
 from _families import family_key, scan_families  # noqa: E402
 from _layout import Layout, env_siblings  # noqa: E402
@@ -566,6 +567,13 @@ def review_required(cfg, rel):
     return any(fnmatch.fnmatchcase(rel, g) for g in cfg.get('review_required', []))
 
 
+def role_cap(text):
+    """The reason a bulk entry's role caps at located (a hedge, a name-derived or unverified role), or ''."""
+    bare = bare_text(text)
+    m = HEDGE.search(bare) or role_hedge(bare) or FROM_NAME.search(bare) or UNVERIFIED.search(bare) or UNKNOWN.search(bare)
+    return 'the role says "%s"' % m.group(0).strip() if m else ''
+
+
 def classify(text, subj=frozenset(), head=None):
     """The status of one entry (see classify_read). An entry that closes with the Unverified label is graded
     as if it closed with Inferred, so its content is read the same way and the hedge words do not read the
@@ -994,7 +1002,7 @@ def grader_version():
     global _GRADER_VERSION
     if _GRADER_VERSION is None:
         h = hashlib.sha256()
-        for name in ('inventory_grade.py', '_families.py', 'inventory_common.py', 'inventory_io.py'):
+        for name in ('inventory_grade.py', '_families.py', '_family_bulk.py', 'inventory_common.py', 'inventory_io.py'):
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), 'rb') as f:
                 h.update(f.read() + b'\0')
         _GRADER_VERSION = h.hexdigest()
@@ -1332,7 +1340,14 @@ class DocIndex:
                 return 'the page needs a review and the role has no "Reviewed: DATE" line'
             return '' if st == 'understood' else why
         where = '%s:%d' % (rel, start + 1)
-        fam, problems = _families.parse(body, role_why)
+        if _family_bulk.is_bulk(body):
+            def review_why(text):
+                if review_required(self.cfg, rel) and not REVIEWED.search(text):
+                    return 'the page needs a review and the role has no "Reviewed: DATE" line'
+                return ''
+            fam, problems = _family_bulk.parse(body, review_why, role_cap)
+        else:
+            fam, problems = _families.parse(body, role_why)
         if fam is None:
             self.family_problems += ['%s: %s' % (where, p) for p in problems]
             return
@@ -1853,7 +1868,22 @@ def grade_tables(cfg, docs, cl_rows, meta, fam_check):
         put_status(row, docs.by_file([img['member'] or base] + ([base] if img['member'] else []), accept))
 
     fam_results, fam_problems = credit_families(docs.families, out['functions'], fam_check, meta['families'])
-    return out, fam_results, fam_problems
+    bulk_results, bulk_problems = credit_bulk(docs.families, out, imgs)
+    return out, fam_results + bulk_results, fam_problems + bulk_problems
+
+
+def credit_bulk(families, out, imgs):
+    """Credit the members of each bulk family entry (see _family_bulk). Returns (results, problems)."""
+    copies = {i['label']: i['copies'] for i in imgs}
+    hw = _family_bulk.hardware_refs(out)
+    results, problems = [], []
+    for fam in families:
+        if isinstance(fam, _family_bulk.Bulk):
+            mine, bad = _family_bulk.credit(fam, out['functions'], copies, hw)
+            results += mine
+            problems += bad
+    _family_bulk.apply(results, put_status, RANK)
+    return results, problems
 
 
 def credit_families(families, rows, fam_check, counts):
@@ -1865,6 +1895,8 @@ def credit_families(families, rows, fam_check, counts):
         stored[s['key']].append(s)
     results, problems = [], []
     for fam in families:
+        if isinstance(fam, _family_bulk.Bulk):
+            continue
         key = family_key(fam)
         if key not in counts:
             problems.append('%s: the family block is new or changed since the checklist was built: rebuild it '
@@ -2007,6 +2039,9 @@ def cmd_status(repo, a):
     docs = DocIndex(repo, cfg, siblings, os.path.join(repo, PAGE_CACHE))
     if docs.family_problems:
         sys.exit('inventory: refusing to write status, a family entry is wrong:\n  ' + '\n  '.join(docs.family_problems))
+    if not cfg.get('windows') and any(isinstance(f, _family_bulk.Bulk) for f in docs.families):
+        print('WARNING: bulk family entries rely on the config\'s register windows to find hardware code, and this '
+              'config declares none', file=sys.stderr)
     sibrep = docs.sibling_report
     mpath = os.path.join(repo, root_manifest(repo))
     inputs = [{'table': 'input root manifest', 'rows': meta['root_files'], 'input': file_sha256(mpath)}]
@@ -2376,7 +2411,8 @@ def family_rows(results):
     rows = [{'binary': r['row']['binary'], 'name': r['row']['name'], 'address': r['row']['address'],
              'size': r['row']['size'], 'result': 'ok' if r['ok'] else 'mismatch',
              'detail': _families.values_text(r['values']) if r['ok'] else r['why'],
-             'doc': r['family'].ref, 'section': r['family'].section} for r in results]
+             'doc': r['family'].ref, 'section': r['family'].section} for r in results if 'by' not in r]
+    rows += _family_bulk.rows_json(r for r in results if 'by' in r)
     return sorted(rows, key=lambda r: (r['doc'], r['binary'], int(r['address'], 16), r['name']))
 
 
@@ -2554,10 +2590,21 @@ def coverage_text(repo, text, srows, meta, sib, inputs, families=(0, ())):
         'of its own build).' % (sib['compared'], ' and '.join(sib['siblings']), sib['reused'], round(100 * SIMILAR))
         if sib['siblings'] else 'skipped.')]
     if families[0]:
-        ok = sum(1 for r in families[1] if r['ok'])
-        checks.append('Family entries: %d. %d candidate function rows match their entry\'s byte pattern and are '
-                      'understood by it; %d do not and keep the status the documents give them '
-                      '([families.jsonl](%s/families.jsonl)).' % (families[0], ok, len(families[1]) - ok, inv_link))
+        byte = [r for r in families[1] if 'by' not in r]
+        bulk = [r for r in families[1] if 'by' in r]
+        ok = sum(1 for r in byte if r['ok'])
+        if byte:
+            checks.append('Family entries: %d. %d candidate function rows match their entry\'s byte pattern and are '
+                          'understood by it; %d do not and keep the status the documents give them '
+                          '([families.jsonl](%s/families.jsonl)).' % (families[0] - len({r['family'] for r in bulk}), ok,
+                                                                 len(byte) - ok, inv_link))
+        if bulk:
+            done = [r for r in bulk if r['ok']]
+            checks.append('Bulk family entries credit %d function rows by name plus evidence (%d understood, %d '
+                          'located); %d admitted rows were refused (hardware access, a hardware table or an ambiguous name) '
+                          '([families.jsonl](%s/families.jsonl)).' % (
+                              len(done), sum(1 for r in done if r['grade'] == 'understood'),
+                              sum(1 for r in done if r['grade'] == 'located'), len(bulk) - len(done), inv_link))
     for name, why in sib['skipped']:
         checks.append('Skipped: sibling %s (%s). Rows are graded without it.' % (name, why))
     checks.append('Inputs (also in [summary.json](%s/summary.json)): ' % inv_link + '; '.join(
