@@ -2013,7 +2013,18 @@ ROLES_FILE = 'roles.json'
 PAGE_CACHE = '.cache/inventory-pages'
 
 
+def cmd_rank(a):
+    """`status --rank-families`: print the open routine groups from the committed files; write nothing."""
+    import inventory_rank
+    rows, tables = inventory_rank.load(a.out)
+    report = inventory_rank.rank(rows, tables, a.top)
+    print(json.dumps(report, indent=1, sort_keys=True) if a.json else inventory_rank.text(report), end='')
+    return 0
+
+
 def cmd_status(repo, a):
+    if getattr(a, 'rank_families', False):
+        return cmd_rank(a)
     cfg = json.load(open(a.config, encoding='utf-8'))
     problems = []
     meta, cl_rows = load_checklist(repo, a, problems)
