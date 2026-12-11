@@ -14,8 +14,10 @@ builds:
               from word 5 to word 7; this offset only splits it unevenly)
   word 7,8    offset and length of the table of name offsets (16-bit each)
   word 9,10   offset and length of the NUL-separated source-name strings
-  words 11..522  the 512-entry command-token dispatch table (microcode
-              address of each token's handler)
+  words 11..522  512 symbol values, not a token dispatch table: entry t is
+              not the handler of token t. The dispatch table is in the .bin:
+              slot t at program word 2t, a jump to the handler. --dispatch
+              prints the symbol values.
 Line record: u32 microcode address, u16 source line, u16 index into the names.
 
 Image (".bin"): one 32-bit big-endian word per instruction, 24 bits used.
