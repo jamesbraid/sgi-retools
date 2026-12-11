@@ -25,7 +25,7 @@ Image (".bin"): one 32-bit big-endian word per instruction, 24 bits used.
 Instruction forms. Only forms with direct evidence are named; the rest print
 as raw fields. "inferred" forms are consistent with the data but no document
 states them.
-  0x80-0xBF  jump (inferred): target = low 12 bits; the bits between are a
+  0x80-0xBF  jump (inferred): target = low 13 bits; the bits between are a
              condition/flag field printed raw. 0x83 with byte1 0xA0 is the
              return form; the code after a call shows up to three
              instructions executing before the jump takes effect (delay
@@ -77,7 +77,7 @@ def disasm(word, addr=0):
     if word == 0:
         return 'nop'
     if 0x80 <= op <= 0xBF:
-        tgt = word & 0xFFF
+        tgt = word & 0x1FFF
         if op == 0x83 and b1 == 0xA0:
             return 'ret?'
         return 'jmp?   0x%03x  cond=%02x.%x' % (tgt, op, b1 >> 4)
