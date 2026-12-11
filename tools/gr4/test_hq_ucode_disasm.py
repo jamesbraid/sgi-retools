@@ -60,6 +60,8 @@ class Words(unittest.TestCase):
         self.assertEqual(hq.disasm(0x000000), 'nop')
         self.assertTrue(hq.disasm(0x83836b).startswith('jmp?   0x36b'))
         self.assertTrue(hq.disasm(0x83c406).startswith('jmp?   0x406'))
+        # HQ4 images pass 4096 words; slot 0x104 jumps to 0x1161.
+        self.assertTrue(hq.disasm(0x839161).startswith('jmp?   0x1161'))
         self.assertEqual(hq.disasm(0x83a000), 'ret?')
         self.assertEqual(hq.disasm(0x4e4004), 'imm    re, 0x4004')
         self.assertEqual(hq.disasm(0x4c0048), 'imm    rc, 0x0048')
