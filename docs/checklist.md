@@ -1,0 +1,54 @@
+# Device behaviour checklist
+
+A device page (`devices/<unit>/README.md`) answers ten questions about how the hardware behaves. Register
+inventories alone do not: they say what exists, not what a driver or model needs to know.
+
+1. register map
+2. reset values
+3. bring-up sequence
+4. interrupts
+5. DMA and descriptor formats
+6. byte order
+7. error behaviour
+8. timing and ordering
+9. revision differences
+10. software expectations (IRIX, PROM, Linux)
+
+## Marking a page
+
+Add a `## Behaviour checklist` section with a two-column table, one row per question, named as above. The
+second cell is one of:
+
+- a link to where the page answers it: a heading on the page (`#interrupts`) or a sibling page with an
+  anchor (`dma.md#descriptor-layout`). The file and the heading must exist, so a renamed heading fails.
+- `Not applicable: <reason>`
+- `Unknown: <what is not known>; would be settled by <route>`
+
+```markdown
+## Behaviour checklist
+
+| Section | Answer |
+|---|---|
+| register map | [Register inventory](#register-inventory) |
+| reset values | Unknown: no code relies on one; would be settled by a PROM reading before first write |
+| DMA and descriptor formats | Not applicable: the chip has no bus master |
+| ... | ... |
+
+Checklist: complete
+```
+
+A row that is missing, has a dead link, or says `Unknown:` without a route counts as absent. Existing
+headings need no renaming; the table points at them.
+
+`Checklist: complete` in that section declares the page done. Leave it out while the page is in progress.
+
+## Checking
+
+```sh
+retools/tools/re-run python3 retools/tools/checklist.py            # report
+retools/tools/re-run python3 retools/tools/checklist.py --check    # fail on a complete page with an absent row
+```
+
+The report counts filled, not applicable, unknown and absent sections per page and in total, then lists
+the devices with no checklist table: the to-do list. `--check` fails only for pages that declare
+themselves complete, so a repository can run it in CI as a report first and rely on it once it is done.
