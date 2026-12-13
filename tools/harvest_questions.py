@@ -7,10 +7,13 @@ Walks ~/.claude/projects/**/*.jsonl for SendMessage calls to peers and <cross-se
 drops duplicates, and keeps messages with a question mark and a hardware keyword. Writes one JSON
 object per line, {id, ts, text}, to -o. Message bodies are never printed; stdout gets counts only.
 It only collects: classifying the questions and checking whether a page answers them is for agents.
---since DATE keeps messages first seen on or after DATE (a message sent again later is not new).
+--since DATE keeps messages first seen on or after DATE and skips files last modified before it, so a weekly
+run reads only recent logs (a message first sent in a skipped file and sent again later looks new).
+A message with no timestamp takes the nearest earlier one in its file, else the file's mtime.
 """
 import argparse
 import hashlib
+import datetime
 import json
 import os
 import re
@@ -24,6 +27,7 @@ KEYWORD = re.compile(
     r'|\bpio\b|mmio|offset|bit\s?\d|\bfield|widget|\basic\b|bring-?up|revision|opcode|hardware|\bfifo\b|\bpci\b'
     r'|\bscsi\b|ioctl|irix', re.I)
 MIN_SENT = 40
+STAMP = re.compile(r'"timestamp":\s*"([^"]*)"')
 
 
 def candidate(text):
@@ -67,19 +71,30 @@ def harvest(root, since=None):
         for name in sorted(names):
             if not name.endswith('.jsonl'):
                 continue
+            path = os.path.join(dirpath, name)
             try:
-                f = open(os.path.join(dirpath, name), errors='replace')
+                mtime = datetime.datetime.fromtimestamp(os.stat(path).st_mtime, datetime.timezone.utc)
+                f = open(path, errors='replace')
             except OSError:
                 continue
+            mtime = mtime.strftime('%Y-%m-%dT%H:%M:%SZ')
+            if since and mtime[:10] < since:      # nothing in it can be newer than the file
+                f.close()
+                continue
+            last = ''
             with f:
                 for line in f:
                     if 'SendMessage' not in line and 'cross-session-message' not in line:
+                        m = STAMP.search(line)
+                        if m:
+                            last = m.group(1)
                         continue
                     try:
                         entry = json.loads(line)
                     except ValueError:
                         continue
-                    ts = entry.get('timestamp') or ''
+                    ts = entry.get('timestamp') or last or mtime
+                    last = ts
                     for text in blocks(entry):
                         h = hashlib.sha1(text[:4000].encode()).hexdigest()
                         if h not in first or ts < first[h]:
