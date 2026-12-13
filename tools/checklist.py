@@ -5,6 +5,7 @@
 
 Reads devices/<unit>/README.md. The page's "Behaviour checklist" table (rules and an example:
 docs/checklist.md) says, per section, where it is filled, why it does not apply, or what is unknown.
+One line, "Not applicable (algorithms, board wiring): reason", marks several sections at once.
 Prints one line per page with a table, the repository totals, and the devices with no checklist yet:
 that list is the to-do list. --check also fails when a page that says "Checklist: complete" has a
 section that is neither answered, not applicable nor marked unknown with a settling route.
@@ -20,11 +21,13 @@ from _workspace import find_workspace  # noqa: E402
 
 SECTIONS = ('register map', 'reset values', 'bring-up sequence', 'interrupts', 'DMA and descriptor formats',
             'byte order', 'error behaviour', 'timing and ordering', 'revision differences',
-            'software expectations')
+            'software expectations', 'pixel formats and arithmetic', 'algorithms',
+            'errata and driver workarounds', 'board wiring')
 STATES = ('filled', 'not applicable', 'unknown', 'absent')
 
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 CHECKLIST = re.compile(r'behaviou?r checklist', re.I)
+NA_LINE = re.compile(r'^\s*not applicable\s*\(([^)]*)\)\s*:\s*\S', re.I | re.M)
 COMPLETE = re.compile(r'^\s*checklist:\s*complete\b', re.I | re.M)
 LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)\)')
 
@@ -104,6 +107,11 @@ def read_page(page):
         for name in SECTIONS:
             if key == name.lower() and len(c) > 1:
                 seen[name] = classify(c[1], page)
+    for names in NA_LINE.findall('\n'.join(body)):
+        for n in names.split(','):
+            for name in SECTIONS:
+                if n.strip().lower() == name.lower():
+                    seen.setdefault(name, 'not applicable')
     counts = dict.fromkeys(STATES, 0)
     missing = []
     for name in SECTIONS:
