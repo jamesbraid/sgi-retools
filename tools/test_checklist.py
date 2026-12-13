@@ -64,6 +64,13 @@ class ChecklistTest(unittest.TestCase):
         self.assertEqual(counts, {'filled': 10, 'not applicable': 2, 'unknown': 1, 'absent': 1})
         self.assertEqual(missing, ['board wiring'])
 
+    def test_row_beats_the_not_applicable_line(self):
+        a = full()
+        a['algorithms'] = 'Unknown: not read; would be settled by a driver read'
+        self.page('x', '# X\n\n## Registers\n\n' + table(a, '\nNot applicable (algorithms): none\n'))
+        counts = cl.scan(self.tmp.name)['x'][0]
+        self.assertEqual((counts['unknown'], counts['not applicable']), (1, 0))
+
     def test_links_to_sibling_page_and_anchor(self):
         d = self.page('x', '# X\n\n' + table(full('[dma](dma.md#the-ring)')))
         with open(os.path.join(d, 'dma.md'), 'w') as f:
