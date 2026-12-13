@@ -50,18 +50,28 @@ class ChecklistTest(unittest.TestCase):
         del a['revision differences']
         self.page('x', '# X\n\n## Registers\n\n' + table(a))
         counts, complete, missing = cl.scan(self.tmp.name)['x']
-        self.assertEqual(counts, {'filled': 5, 'not applicable': 1, 'unknown': 1, 'absent': 3})
+        self.assertEqual(counts, {'filled': 9, 'not applicable': 1, 'unknown': 1, 'absent': 3})
         self.assertFalse(complete)
         self.assertEqual(missing, ['byte order', 'timing and ordering', 'revision differences'])
+
+    def test_one_line_marks_sections_not_applicable(self):
+        a = full()
+        del a['algorithms'], a['pixel formats and arithmetic'], a['board wiring']
+        a['errata and driver workarounds'] = 'Unknown: none seen; would be settled by a driver read'
+        line = '\nNot applicable (Algorithms, pixel formats and arithmetic): no computation\n'
+        self.page('x', '# X\n\n## Registers\n\n' + table(a, line))
+        counts, _, missing = cl.scan(self.tmp.name)['x']
+        self.assertEqual(counts, {'filled': 10, 'not applicable': 2, 'unknown': 1, 'absent': 1})
+        self.assertEqual(missing, ['board wiring'])
 
     def test_links_to_sibling_page_and_anchor(self):
         d = self.page('x', '# X\n\n' + table(full('[dma](dma.md#the-ring)')))
         with open(os.path.join(d, 'dma.md'), 'w') as f:
             f.write('# DMA\n\n## The ring\n')
-        self.assertEqual(cl.scan(self.tmp.name)['x'][0]['filled'], 10)
+        self.assertEqual(cl.scan(self.tmp.name)['x'][0]['filled'], 14)
         with open(os.path.join(d, 'dma.md'), 'w') as f:
             f.write('# DMA\n')
-        self.assertEqual(cl.scan(self.tmp.name)['x'][0]['absent'], 10)
+        self.assertEqual(cl.scan(self.tmp.name)['x'][0]['absent'], 14)
 
     def test_check_fails_only_for_complete_pages(self):
         a = full()

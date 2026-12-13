@@ -1,6 +1,6 @@
 # Device behaviour checklist
 
-A device page (`devices/<unit>/README.md`) answers ten questions about how the hardware behaves. Register
+A device page (`devices/<unit>/README.md`) answers fourteen questions about how the hardware behaves. Register
 inventories alone do not: they say what exists, not what a driver or model needs to know.
 
 1. register map
@@ -13,6 +13,10 @@ inventories alone do not: they say what exists, not what a driver or model needs
 8. timing and ordering
 9. revision differences
 10. software expectations (IRIX, PROM, Linux)
+11. pixel formats and arithmetic: texel and pixel layouts, blend, dither, rounding
+12. algorithms: device-specific computations such as packet filters, hashes and CRCs
+13. errata and driver workarounds
+14. board wiring: GPIO and pin assignments, which interrupt pin goes where on each board
 
 ## Marking a page
 
@@ -36,6 +40,9 @@ second cell is one of:
 
 Checklist: complete
 ```
+
+Questions 11 and 12 apply to few devices. One line in the section marks several at once, in place of rows:
+`Not applicable (algorithms, pixel formats and arithmetic): <reason>`. A row for the same section wins.
 
 A row that is missing, has a dead link, or says `Unknown:` without a route counts as absent. Existing
 headings need no renaming; the table points at them.
