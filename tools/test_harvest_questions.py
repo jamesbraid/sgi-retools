@@ -57,6 +57,23 @@ class HarvestTest(unittest.TestCase):
         since = hq.harvest(self.tmp.name, '2026-12-05')
         self.assertEqual([r['text'] for r in since], ['New: is DMA byte-swapped?'])
 
+    def test_untimestamped_message_takes_previous_stamp_then_mtime(self):
+        bare = sent('', 'Does the FIFO reset clear the pending interrupt?')
+        del bare['timestamp']
+        bare2 = sent('', 'Is the DMA descriptor little-endian on this revision?')
+        del bare2['timestamp']
+        self.log('a.jsonl', {'timestamp': '2026-12-03T01:00:00Z', 'type': 'user'}, bare)
+        self.log('b.jsonl', bare2)
+        os.utime(os.path.join(self.tmp.name, 'proj', 'b.jsonl'), (1766000000, 1766000000))   # 2025-12-17
+        got = {r['text'][:8]: r['ts'] for r in hq.harvest(self.tmp.name)}
+        self.assertEqual(got, {'Does the': '2026-12-03T01:00:00Z', 'Is the D': '2025-12-17T19:33:20Z'})
+
+    def test_since_skips_files_older_than_the_cutoff(self):
+        self.log('old.jsonl', sent('2026-12-01T00:00:00Z', Q))
+        os.utime(os.path.join(self.tmp.name, 'proj', 'old.jsonl'), (1764000000, 1764000000))   # 2025-11-24
+        self.assertEqual(hq.harvest(self.tmp.name, '2026-12-01'), [])
+        self.assertEqual(len(hq.harvest(self.tmp.name)), 1)
+
     def test_main_writes_file_and_prints_no_bodies(self):
         self.log('a.jsonl', sent('2026-12-01T00:00:00Z', Q))
         out = os.path.join(self.tmp.name, 'out.jsonl')
