@@ -313,6 +313,22 @@ class CitesBinary(unittest.TestCase):
         self.assertFalse(self.check(imgs, 'builds/a/usr/gfx/X.so', {'usr/gfx/X.so'}))
         self.assertFalse(self.check(imgs, 'builds/b/usr/gfx/X.so', {'usr/gfx/X.so'}))
 
+    def test_each_of_two_labels_one_the_tail_of_the_other_is_named_by_its_full_path(self):
+        base, newer = 'usr/sg/IP28boot/m.a(i.o)', '6.5.22/usr/sg/IP28boot/m.a(i.o)'
+        imgs = [self.img(base), self.img(newer)]
+        owners = grade.path_owners(imgs)
+        self.assertEqual(owners[base], {base})
+        self.assertEqual(owners[newer], {newer})
+        self.assertEqual(owners['m.a(i.o)'], {base, newer})      # a tail both share still names neither
+        self.assertTrue(self.check(imgs, base, {base}))
+        self.assertFalse(self.check(imgs, newer, {base}))
+        self.assertTrue(self.check(imgs, newer, {newer}))
+        self.assertFalse(self.check(imgs, base, {newer}))
+
+    def test_a_copy_label_that_is_the_tail_of_another_build_names_the_image_it_stands_for(self):
+        imgs = [self.img('6.5.22/usr/sg/m.a(i.o)', ['usr/sg/m.a(i.o)']), self.img('7/usr/sg/m.a(i.o)')]
+        self.assertEqual(grade.path_owners(imgs)['usr/sg/m.a(i.o)'], {'6.5.22/usr/sg/m.a(i.o)'})
+
     def test_a_root_link_from_a_deep_page_names_the_build(self):
         imgs = [self.img('usr/gfx/X.so')]
         for tok in ('root/usr/gfx/X.so', '../root/usr/gfx/X.so', '../../root/usr/gfx/X.so'):

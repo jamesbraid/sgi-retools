@@ -2189,12 +2189,17 @@ def cites_range(text, addr, size):
 
 def path_owners(imgs):
     """{path a document can write: set of image labels it names}: every key of each image's label and of
-    the labels of its byte-identical copies, credited to the image that stands for them."""
+    the labels of its byte-identical copies, credited to the image that stands for them. A key that is the
+    full label of an image belongs to that image alone, so a label that is the tail of another build's label
+    (`usr/x/a.o` and `6.5.22/usr/x/a.o`) can still be named."""
     owners = collections.defaultdict(set)
+    exact = collections.defaultdict(set)
     for img in imgs:
         for lab in [img['label']] + img['copies']:
+            exact[lab].add(img['label'])
             for k in image_keys(lab):
                 owners[k].add(img['label'])
+    owners.update(exact)
     return owners
 
 
