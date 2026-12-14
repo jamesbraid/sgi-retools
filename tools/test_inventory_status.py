@@ -117,6 +117,12 @@ class States(unittest.TestCase):
                          {'undocumented': 'To do', 'named-only': 'To do', 'located': 'Partial',
                           'understood': 'Done', 'no-software-dependency': 'Done'})
 
+    def test_every_hardware_rating_labels_an_entry(self):
+        body = ' sets the 0x40 enable bit at offset 0x18 and clears bit 3 of the status word in r5.'
+        for label in ('Established.', 'Observed.', 'Software expectation:', 'Inferred.'):
+            self.assertTrue(grade.LABEL.search(label + body), label)
+        self.assertFalse(grade.LABEL.search('Unknown.' + body))
+
     def test_summary_row_counts_the_states(self):
         rows = [{'status': s} for s in ('understood', 'no-software-dependency', 'located', 'named-only',
                                         'undocumented', 'undocumented')]
