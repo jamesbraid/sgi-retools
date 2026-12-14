@@ -15,12 +15,13 @@ descriptor words, or a table of constants.
 
 `from` is free text naming where an item comes from. It defaults from the
 file, then from the register or word, and an item sets its own only when it
-differs. The grade is on every item: established, inferred or unknown.
+differs. The grade is on every item: established, observed, software expectation, inferred,
+approximation or unknown.
 """
 import copy
 import re
 
-GRADES = ("established", "inferred", "unknown")
+GRADES = ("established", "observed", "software expectation", "inferred", "approximation", "unknown")
 NAME_SOURCES = ("public", "ours", "imported-unchecked")
 ACCESS = ("r", "w", "rw")
 
