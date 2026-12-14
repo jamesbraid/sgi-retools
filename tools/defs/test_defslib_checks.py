@@ -41,6 +41,13 @@ class ChecksTest(RepoTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ok: 2 unit(s)", r.stdout)
 
+    def test_new_grades_pass_the_whole_check(self):
+        self.edit("defs/uart.toml", 'enable = { bits = [0, 0], grade = "established" }', 'enable = { bits = [0, 0], grade = "software expectation" }')
+        self.generate()
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("software expectation", self.read("gen/docs/uart.md"))
+
     # -- layout ---------------------------------------------------------
     def test_layout_error_is_reported_with_the_file(self):
         self.edit("defs/uart.toml", "enable = { bits = [0, 0]", "enable = { bits = [1, 0]")

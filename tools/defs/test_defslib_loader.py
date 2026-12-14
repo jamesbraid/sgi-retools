@@ -78,7 +78,13 @@ class LoaderTest(RepoTest):
 
     def test_bad_grade_value(self):
         self.edit("defs/uart.toml", 'parity = { bits = [3, 1], grade = "inferred"', 'parity = { bits = [3, 1], grade = "guessed"')
-        self.errors_with("must be one of established, inferred, unknown")
+        self.errors_with("must be one of established, observed, software expectation, inferred, approximation, unknown")
+
+    def test_every_grade_is_accepted(self):
+        for g in ("observed", "software expectation", "approximation"):
+            self.edit("defs/uart.toml", 'parity = { bits = [3, 1], grade = "inferred"', 'parity = { bits = [3, 1], grade = "%s"' % g)
+            self.assertEqual(self.load().errors, [], g)
+            self.edit("defs/uart.toml", 'grade = "%s"' % g, 'grade = "inferred"')
 
     def test_misspelt_key(self):
         self.edit("defs/uart.toml", "access = \"rw\"\nwidth = 32\nreset", "acces = \"rw\"\nwidth = 32\nreset")
