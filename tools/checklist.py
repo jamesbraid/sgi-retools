@@ -86,8 +86,9 @@ def classify(answer, page):
     a = re.sub(r'[*_]', '', answer).strip()
     if re.match(r'not applicable:\s*\S', a, re.I):
         return 'not applicable'
-    if re.match(r'unknown:', a, re.I) and re.search(r'settled by\s+\S', a, re.I):
-        return 'unknown'
+    if re.search(r'\bunknown:', a, re.I):
+        # A link beside an Unknown must not count the section as filled.
+        return 'unknown' if re.search(r'settled by\s+\S', a, re.I) else 'absent'
     if any(link_resolves(t, page) for t in LINK.findall(answer)):
         return 'filled'
     return 'absent'

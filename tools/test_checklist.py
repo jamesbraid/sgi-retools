@@ -47,12 +47,14 @@ class ChecklistTest(unittest.TestCase):
         a['interrupts'] = 'Unknown: nothing reads it; would be settled by a PROM trace'
         a['byte order'] = 'Unknown: no idea'                  # no settling route
         a['timing and ordering'] = '[gone](missing.md)'       # dead link
+        a['error behaviour'] = '[Registers](#registers); Unknown: no route'   # link beside Unknown
+        a['bring-up sequence'] = '[Registers](#registers); Unknown: order; would be settled by a trace'
         del a['revision differences']
         self.page('x', '# X\n\n## Registers\n\n' + table(a))
         counts, complete, missing = cl.scan(self.tmp.name)['x']
-        self.assertEqual(counts, {'filled': 9, 'not applicable': 1, 'unknown': 1, 'absent': 3})
+        self.assertEqual(counts, {'filled': 7, 'not applicable': 1, 'unknown': 2, 'absent': 4})
         self.assertFalse(complete)
-        self.assertEqual(missing, ['byte order', 'timing and ordering', 'revision differences'])
+        self.assertEqual(missing, ['byte order', 'error behaviour', 'timing and ordering', 'revision differences'])
 
     def test_one_line_marks_sections_not_applicable(self):
         a = full()
