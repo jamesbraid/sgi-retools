@@ -4,7 +4,8 @@
     retools/tools/re-run python3 retools/tools/check-links [--repo DIR] [--prefix evidence/]
 
 Reads every tracked .md file outside root/, retools/ and references/code/, and reports each relative link whose
-target file or directory does not exist (anchors are not checked). With --prefix it reports only links whose
+target file or directory does not exist, or whose #anchor names no heading in the target page (a directory's
+README.md). With --prefix it reports only links whose
 resolved target starts with that path. Exit status 1 when it reports anything.
 """
 import argparse
@@ -17,10 +18,27 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from _workspace import find_workspace  # noqa: E402
+from checklist import headings, slug  # noqa: E402
 
 LINK = re.compile(r'\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 REF = re.compile(r'^\s*\[[^\]]+\]:\s*(\S+)', re.M)
 SKIP = ('root/', 'retools/', 'references/code/')
+HTML_ID = re.compile(r'<a\s+(?:id|name)="([^"]+)"', re.I)
+_ANCHORS = {}
+
+
+def anchors(path):
+    """Heading slugs of a Markdown page, numbered for repeats as forges do, plus explicit HTML ids."""
+    if path not in _ANCHORS:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        seen, out = {}, set(HTML_ID.findall(text))
+        for _, h in headings(text):
+            s = slug(h)
+            out.add(s if s not in seen else '%s-%d' % (s, seen[s]))
+            seen[s] = seen.get(s, 0) + 1
+        _ANCHORS[path] = out
+    return _ANCHORS[path]
 
 
 def main():
@@ -45,13 +63,17 @@ def main():
                 body.append(line)
         text = '\n'.join(body)
         for target in LINK.findall(text) + REF.findall(text):
-            if target.startswith(('#', '/', 'mailto:')) or '://' in target:
+            if target.startswith(('/', 'mailto:')) or '://' in target:
                 continue
-            path = target.split('#', 1)[0]
-            if not path:
+            path, _, anchor = target.partition('#')
+            res = posixpath.normpath(posixpath.join(posixpath.dirname(rel), path)) if path else rel
+            if not res.startswith(args.prefix):
                 continue
-            res = posixpath.normpath(posixpath.join(posixpath.dirname(rel), path))
-            if res.startswith(args.prefix) and not os.path.exists(os.path.join(root, res)):
+            full = os.path.join(root, res)
+            if os.path.isdir(full):
+                full = os.path.join(full, 'README.md')
+            if not os.path.exists(os.path.join(root, res)) or (
+                    anchor and full.endswith('.md') and os.path.isfile(full) and anchor not in anchors(full)):
                 print('%s: %s' % (rel, target))
                 bad += 1
     return 1 if bad else 0
