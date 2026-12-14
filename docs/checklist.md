@@ -44,7 +44,8 @@ Checklist: complete
 Questions 11 and 12 apply to few devices. One line in the section marks several at once, in place of rows:
 `Not applicable (algorithms, pixel formats and arithmetic): <reason>`. A row for the same section wins.
 
-A row that is missing, has a dead link, or says `Unknown:` without a route counts as absent. Existing
+A row that is missing, has a dead link, or says `Unknown:` without a route counts as absent. A row
+that says `Unknown:` anywhere counts as unknown even beside a link. Existing
 headings need no renaming; the table points at them.
 
 `Checklist: complete` in that section declares the page done. Leave it out while the page is in progress.
