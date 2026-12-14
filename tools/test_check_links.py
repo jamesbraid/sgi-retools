@@ -26,6 +26,14 @@ class AnchorTest(unittest.TestCase):
             self.assertEqual(r.stdout.splitlines(), ['a.md: dev/README.md#old'])
             self.assertEqual(r.returncode, 1)
 
+    def test_checks_a_page_not_yet_added(self):
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run(['git', 'init', '-q', root], check=True)
+            with open(os.path.join(root, 'new.md'), 'w') as f:
+                f.write('[gone](missing.md)\n')
+            r = subprocess.run([sys.executable, TOOL, '--repo', root], capture_output=True, text=True)
+            self.assertEqual(r.stdout.splitlines(), ['new.md: missing.md'])
+
 
 if __name__ == '__main__':
     unittest.main()
