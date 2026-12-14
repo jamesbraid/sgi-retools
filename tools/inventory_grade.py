@@ -96,7 +96,7 @@ def role_words(text, subj):
             if not LABEL.fullmatch(w) and not from_name(w, parts)]
 
 
-LABEL = re.compile(r'\b(?:established|inferred)\b', re.I)
+LABEL = re.compile(r'\b(?:established|observed|inferred|software\s+expectation)\b', re.I)
 UNKNOWN = re.compile(r'\bunknown\b', re.I)
 # A sentence that says "unknown" about the entry's role or effect leaves nothing to understand; one that
 # says it about a sub-fact (which unit serves which source, the width of one field) does not.
@@ -636,7 +636,7 @@ def read_why(text, subj=frozenset(), head=None):
         return st, False, MATCH_WHY if st != 'understood' else ''
     why = []
     if not LABEL.search(t):
-        why.append('no Established or Inferred label')
+        why.append('no Established, Observed, Software expectation or Inferred label')
     if len(role_words(t, subj)) < MIN_ROLE_WORDS:
         why.append('fewer than %d role words that do not restate the routine name' % MIN_ROLE_WORDS)
     if len(row_items(t, subj, own, head)) < MIN_DATA:
