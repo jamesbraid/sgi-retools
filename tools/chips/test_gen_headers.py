@@ -157,7 +157,12 @@ class Resets(unittest.TestCase):
         self.config({'get_slice': {'value': 5, 'from': 'a table'}})
         unit, _ = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])
         reg = unit['registers']['get_slice']
-        self.assertEqual((reg['reset'], reg['reset_grade'], reg['reset_from']), (5, 'established', 'a table'))
+        self.assertEqual((reg['reset'], reg['reset_grade'], reg['reset_from']), (5, 'software expectation', 'a table'))
+
+    def test_an_explicit_reset_grade_is_kept(self):
+        self.config({'get_slice': {'value': 5, 'from': 'a table', 'grade': 'established'}})
+        unit, _ = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])
+        self.assertEqual(unit['registers']['get_slice']['reset_grade'], 'established')
 
     def test_register_arrays_gives_count_and_stride(self):
         json.dump({'register_arrays': {'0x20': {'count': 15, 'stride': 0x20}}}, open('tools/configs/bedrock.json', 'w'))
