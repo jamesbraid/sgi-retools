@@ -216,6 +216,29 @@ class NameAudit(unittest.TestCase):
             self.gen({'unit': {'source': 'ours', 'cite': 'a'}, 'registers': {'0x99': {'source': 'public', 'cite': 'b'}}})
 
 
+class AddressTaken(unittest.TestCase):
+    """A row that mixes an address taken with word accesses is a register; an address taken alone is a constant."""
+
+    def test_flag_beside_word_accesses_is_a_register(self):
+        old = os.getcwd()
+        self.addCleanup(os.chdir, old)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.chdir(tmp.name)
+        d = 'chips/bedrock/census/'
+        write(d + 'census.tsv', ROW, [['bedrock', '0x28', '0', '', 'arw', '0,4', '0', '9', '2', 'ip35-kernel'],
+                                      ['bedrock', '0x30', '0', '', 'a', '0', '0', '1', '1', 'ip35-kernel']])
+        write(d + 'census-sites.tsv', SITE, [])
+        write(d + 'fields.tsv', ['variant', 'register', 'kind', 'bits_or_value', 'source', 'sites'], [])
+        unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+        reg = unit['registers']['28']
+        self.assertEqual((reg['access'], reg['width']), ('rw', 32))
+        self.assertIn('address also taken', reg['from'])
+        self.assertNotIn('28', unit.get('constants', {}))
+        self.assertIn('30', unit['constants'])
+        self.assertNotIn('30', unit['registers'])
+
+
 class Overlay(unittest.TestCase):
     """A chip written as an overlay (XBridge on Bridge) loads to the unit the census gave it."""
 

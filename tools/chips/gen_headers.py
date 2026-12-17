@@ -227,9 +227,9 @@ def census_comment(r, w, given, names, name_source, space):
 
 
 # A census row is a register only when it states one width list and one plain access; anything else (an address
-# taken without a load or store, or a mixed view) is carried as a constant, which keeps its offset and comment.
+# taken with no load or store) is a constant. An 'a' flag beside a load or store ('arw') still names a register.
 REG_WIDTH = re.compile(r'width ([\d/]+) byte')
-REG_ACCESS = re.compile(r'width [\d/]+ byte\(s\)(?: at slot\+\d+)?, access (rw|r|w)\b')
+REG_ACCESS = re.compile(r'width [\d/]+ byte\(s\)(?: at slot\+\d+)?, access a?(rw|r|w)\b')
 
 LABEL_DOC = ('Offsets and widths are established: a load or store in the cited routine reaches that offset with that width. '
              'Names are inferred from the accessor routine names the shipped objects carry. Constants are masks and values '
@@ -383,6 +383,8 @@ def gen(chip, spec):
                 if len(group) > 1:
                     origin = '; '.join('census: %s sites, %s routines (%s%s)' % (
                         x['sites'], x['functions'], x['access_seen'], ', indexed' if x['idx'] == '1' else '') for x in group)
+            if 'a' in r['access_seen']:
+                origin += ', address also taken'
             reg = {'offset': base + off, 'access': access, 'width': width, 'grade': 'established', 'fields': {},
                    'tests': [], 'from': origin}
             arr = cfg.get('register_arrays', {}).get(r['offset'])      # {"count": N, "stride": S}: a family at its base
