@@ -52,6 +52,11 @@ class GenDocsTest(RepoTest):
         self.assertIn("register index", text)
         self.assertIn("| `FRAME` | 0x6b | vector | start=1, payload=53 |", text)
 
+    def test_unknown_access_is_printed_as_unknown(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        row = [l for l in gen_docs.gen_docs(self.unit(), "defs/uart.toml").splitlines() if l.startswith("| `ctl`")][0]
+        self.assertIn("| unknown |", row)
+
     def test_notes_only_in_the_internal_profile(self):
         self.edit("defs/uart.toml", 'doc = "Control register."', 'doc = "Control register."\nnotes = "private reading"')
         m = self.unit()

@@ -33,6 +33,12 @@ class GenCTest(RepoTest):
         self.assertIn("#define UART_CTL_OFFSET", text)
         self.assertTrue(text.startswith("/* generated from defs/uart.toml by defs-gen"))
 
+    def test_unknown_access_keeps_the_label_in_the_comment(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        text, names = gen_c.gen_c(self.unit(), "defs/uart.toml")
+        self.assertIn("ctl: unknown32, reset 0x0", text)
+        self.assertEqual(names["UART_CTL_DIVISOR_MASK"], 0xffff)
+
     def test_bare_offset_macro_and_const_prefix(self):
         self.edit("defs/uart.toml", 'public_from =', 'c = { offset_macro = "bare", const_prefix = "UARTC" }\npublic_from =')
         _, names = gen_c.gen_c(self.unit(), "defs/uart.toml")

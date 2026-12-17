@@ -119,6 +119,13 @@ class ChecksTest(RepoTest):
         self.edit("defs/uart.toml", 'doc = "Control register."', 'doc = "scale 0x1000 by default"')
         self.assert_fails("0x1000 (a 4-digit value in the register address space) in prose")
 
+    def test_unknown_access_passes_generation_and_every_check(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        self.generate()
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ctl: unknown32", self.read("gen/c/uart.h"))
+
     def test_plugin_header_text_includes_the_helpers(self):
         self.write("defs/uart_helpers.h", "static inline int uart_twice(int n) { return 2 * n; }\n")
         self.with_plugin('''

@@ -43,7 +43,7 @@ def check_unit(u, settings=None):
 
     for n, r in u["registers"].items():
         at = "%s.%s" % (w0, n)
-        req(r["access"] in ACCESS, at, "access must be r/w/rw")
+        req(r["access"] in ACCESS, at, "access must be r/w/rw/unknown")
         if isinstance(r["reset"], int):
             req(r["reset"] <= mask(r["width"]), at, "reset does not fit the width")
             req(r.get("reset_grade", r["grade"]) != "established" or r.get("reset_from"), at,

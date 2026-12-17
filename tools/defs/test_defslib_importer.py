@@ -40,6 +40,10 @@ class ImporterTest(OldRepoTest):
         self.assertEqual(u["constants"]["FIFO_DEPTH"], {"value": 16, "grade": "established"})
         self.assertEqual(u["words"]["FRAME"]["grade"], "established")
 
+    def test_unknown_access_survives_the_import(self):
+        self.edit("UART_DECODE.h", "UART.ctl 0x10 rw32", "UART.ctl 0x10 unknown32")
+        self.assertEqual(self.result().units["uart"]["registers"]["ctl"]["access"], "unknown")
+
     def test_word_grade_is_the_weakest_of_its_fields(self):
         self.assertEqual(importer.weakest(["established", "inferred"]), "inferred")
         self.assertEqual(importer.weakest(["inferred", "unknown", "established"]), "unknown")

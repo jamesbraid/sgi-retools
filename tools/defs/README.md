@@ -88,7 +88,7 @@ values = { none = { value = 0, grade = "established" }, odd = { value = 1, grade
 
 [registers.ctl]
 offset = 0x10
-access = "rw"                       # r, w or rw
+access = "rw"                       # r, w, rw or unknown (no source gives the direction)
 width = 32                          # 8, 16, 32 or 64
 reset = 0x0                         # or "unknown" (default)
 # reset_grade = "inferred"          # the reset value's own grade and source, when they differ from the register's;
@@ -139,6 +139,9 @@ the same-named members of QEMU's `RegisterAccessInfo`: read-only bits, write-1-t
 bits and reserved bits. Omitted means no bit, and a mask is written only where a source states it. The
 `access` letter is a different thing and is not used for them: it records what a driver table says, not
 what the bits do. The rust-regs export and the QEMU header carry the masks.
+
+`access = "unknown"` says no source gives the direction, which is not the same as `rw`. The generators print the label
+(Markdown, the C comment, JSON, Python, XML) and put no read-only or write-only restriction on the register.
 
 ### Name provenance
 
@@ -576,7 +579,7 @@ TESTVEC: <value> as <WORD or BLOCK.name> => field=val, ...
 EXAMPLE (unverified): <value> as <...> => ...       layout only, never asserted
 ```
 
-- `REG`: `<acc>` is `r`, `w` or `rw`; `<width>` 8, 16, 32 or 64; `reset=` is a
+- `REG`: `<acc>` is `r`, `w`, `rw` or `unknown`; `<width>` 8, 16, 32 or 64; `reset=` is a
   number or `unknown`. The offset is 1 to 4 lowercase hex digits. An offset of
   0x100 or more (including every address of a `count=` block up to 64) may appear
   only inside its REG line; elsewhere write the register name. A TESTVEC names an

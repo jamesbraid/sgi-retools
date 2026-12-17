@@ -32,7 +32,7 @@ GRADE_RE = re.compile(r"\b(established|inferred|unknown)\b")
 CENSUS_GRADE = {"E": "established", "I": "inferred", "U": "unknown"}
 RANK = {g: i for i, g in enumerate(GRADES)}
 
-REG_RE = re.compile(r"^\s*/\*\s*REG:\s*(\w+)\.(\w+)\s+(0x[0-9a-fA-F]+)\s+(r|w|rw)(\d+)(?:\s+count=(\d+))?"
+REG_RE = re.compile(r"^\s*/\*\s*REG:\s*(\w+)\.(\w+)\s+(0x[0-9a-fA-F]+)\s+(unknown|r|w|rw)(\d+)(?:\s+count=(\d+))?"
                     r"(?:\s+space=(\w+))?\s+reset=(\w+)\s+(\w+)\s*\*/\s*$")
 WORD_RE = re.compile(r"/\*\s*WORD:\s*([A-Z][A-Z_0-9]*)\s+(32|64)\s*\*/")
 FIELD_RE = re.compile(r"/\*\s*FIELD:\s*(\w+)\.(\w+)(?:\.(\w+))?\s+(\d+):(\d+)\s+(\w+)\s*\*/")
@@ -408,7 +408,7 @@ def import_census(text, hc, unit, frm, res):
             consts[name] = {"value": val, "grade": g}
             continue
         wd = re.search(r"width ([\d/]+) byte", rest)
-        acc = re.search(r"width [\d/]+ byte\(s\)(?: at slot\+\d+)?, access (rw|r|w)\b", rest)
+        acc = re.search(r"width [\d/]+ byte\(s\)(?: at slot\+\d+)?, access (unknown|rw|r|w)\b", rest)
         if not (wd and acc) or max(int(x) for x in wd.group(1).split("/")) == 0:
             as_const += 1
             consts[name] = {"value": val, "grade": g}

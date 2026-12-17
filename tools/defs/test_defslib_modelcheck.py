@@ -116,6 +116,12 @@ class ModelCheckTest(RepoTest):
         self.edit("defs/uart.toml", "reset = 0\n", "reset = 0\nw1c = 0x1ffffffff\n")
         self.assert_problem("w1c mask does not fit")
 
+    def test_unknown_access_is_accepted_and_other_values_are_not(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        self.assertEqual(self.problems(), [])
+        self.edit("defs/uart.toml", 'access = "unknown"', 'access = "maybe"')
+        self.assertTrue(loader.load_repo(self.root).errors)
+
     def test_established_reset_needs_reset_from(self):
         self.edit("defs/uart.toml", 'reset_from = "fixture notes (reset table)"\n', "")
         self.assert_problem("established but has no reset_from")

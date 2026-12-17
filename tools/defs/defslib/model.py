@@ -23,7 +23,8 @@ import re
 
 GRADES = ("established", "observed", "software expectation", "inferred", "approximation", "unknown")
 NAME_SOURCES = ("public", "ours", "imported-unchecked")
-ACCESS = ("r", "w", "rw")
+# "unknown": no source gives the direction. Generators treat it as rw but keep the label.
+ACCESS = ("r", "w", "rw", "unknown")
 
 RE_UNIT = re.compile(r"^[a-z][a-z0-9_]*$")
 RE_PREFIX = re.compile(r"^[A-Z][A-Z0-9_]*$")

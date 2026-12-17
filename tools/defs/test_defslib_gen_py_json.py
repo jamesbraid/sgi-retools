@@ -58,6 +58,12 @@ class GenPyJsonTest(RepoTest):
         self.assertEqual(rows[("field", "ctl.enable")]["from"], "fixture notes (docs/uart.md)")
         self.assertEqual(rows[("register", "status")]["from"], "fixture notes (status page)")
 
+    def test_unknown_access_reaches_json_and_python(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        rows = {(r["kind"], r["name"]): r for r in json.loads(gen_json.gen_json(self.unit(), "defs/uart.toml"))["rows"]}
+        self.assertEqual(rows[("register", "ctl")]["access"], "unknown")
+        self.assertEqual(self.load_module().REGISTERS["ctl"]["access"], "unknown")
+
     def test_json_public_profile_drops_private_sources(self):
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "driver readings"')
         public = json.loads(gen_json.gen_json(publish_profile(self.unit()), "defs/uart.toml", "public"))

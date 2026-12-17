@@ -78,7 +78,7 @@ SHL_RE = re.compile(r'^#define\s+(\w+)\s+\(\s*1u?\s*<<\s*(\d+)\s*\)')
 
 # Regs form.
 REG_RE = re.compile(
-    r'^\s*/\*\s*REG:\s*([A-Z]+)\.([a-z]\w*)\s+(0x[0-9a-f]{1,4})\s+(rw|r|w)(\d+)'
+    r'^\s*/\*\s*REG:\s*([A-Z]+)\.([a-z]\w*)\s+(0x[0-9a-f]{1,4})\s+(unknown|rw|r|w)(\d+)'
     r'(?:\s+count=(\d+))?(?:\s+space=(\w+))?\s+reset=(unknown|0x[0-9a-f]+|\d+)\s+(\w+)\s*\*/\s*$')
 WORD_RE = re.compile(r'/\*\s*WORD:\s*([A-Z][A-Z_0-9]*)\s+(32|64)\s*\*/')
 FIELD3_RE = re.compile(r'/\*\s*FIELD:\s*([A-Z]+)\.([a-z]\w*)\.([a-z]\w*)\s+(\d+):(\d+)\s+(\w+)\s*\*/')

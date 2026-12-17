@@ -55,6 +55,14 @@ class ExportTest(RepoTest):
         for word in ("established", "inferred", "Control register", " rw", "FIFO_DEPTH"):
             self.assertNotIn(word, text)        # no grades, prose, access letters or unselected constants
 
+    def test_unknown_access_renders_like_rw(self):
+        self.enable()
+        want = self.render()
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        got = self.render()
+        for k in ("gen/rust-regs/uart.rs", "gen/c-regfields/uart.h"):
+            self.assertEqual(unstamp(got[k]), unstamp(want[k]))
+
     def test_reset_is_written_only_when_known(self):
         self.enable()
         lines = self.render()["gen/rust-regs/uart.rs"].splitlines()

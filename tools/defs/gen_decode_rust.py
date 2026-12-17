@@ -48,7 +48,7 @@ from defs_common import ConfigError, load_config  # noqa: E402
 GRADES = "established|inferred|unknown"
 FIELD_RE = re.compile(r"/\*\s*FIELD:\s*(\w+(?:\.\w+)?)\.(\w+)\s+(\d+):(\d+)\s+(%s)\s*\*/" % GRADES)
 REG_RE = re.compile(
-    r"/\*\s*REG:\s*(\w+)\.(\w+)\s+(0x[0-9a-fA-F]+)\s+(rw|r|w)(\d+)(?:\s+count=(\d+))?"
+    r"/\*\s*REG:\s*(\w+)\.(\w+)\s+(0x[0-9a-fA-F]+)\s+(unknown|rw|r|w)(\d+)(?:\s+count=(\d+))?"
     r"(?:\s+space=\w+)?\s+reset=(\S+)\s+(%s)\s*\*/" % GRADES
 )
 WORD_RE = re.compile(r"/\*\s*WORD:\s*([A-Z][A-Z_0-9]*)\s+(32|64)\s*\*/")
@@ -389,7 +389,7 @@ def emit_word(h, key, field_enum):
 def emit_regs(h):
     o = []
     for b, n, off, acc, width, cnt, rst, grade in h.regs:
-        access = {"r": "read", "w": "write", "rw": "read/write"}[acc]
+        access = {"r": "read", "w": "write", "rw": "read/write", "unknown": "access unknown"}[acc]
         cname = n.upper()
         extra = f", {cnt} consecutive registers" if cnt else ""
         o.append(f"/// {h.reg_noun} `{n}`: {access}, {width}-bit{extra}; reset {rst}; {grade}.")

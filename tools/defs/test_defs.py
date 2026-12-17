@@ -92,6 +92,13 @@ class DefsTest(unittest.TestCase):
         with open(os.path.join(self.out, 'uart.rs'), encoding='utf-8') as f:
             self.assertRegex(f.readline(), r'generated from mini [0-9a-f]{12}-dirty ')
 
+    def test_unknown_access_register_line_is_documented_as_unknown(self):
+        self.edit(self.header, 'UART.ctl 0x10 rw32', 'UART.ctl 0x10 unknown32')
+        self.assertEqual(self.check('--header', 'UART_DECODE.h').returncode, 0)
+        self.assertEqual(self.generate('--commit', 'abcdef012345').returncode, 0)
+        with open(os.path.join(self.out, 'uart.rs'), encoding='utf-8') as f:
+            self.assertIn('`ctl`: access unknown, 32-bit', f.read())
+
     def test_digit_led_constant_gets_a_prefix(self):
         with open(self.header, 'a') as f:
             f.write('#define UART_1D_LOAD 0x12 /* established */\n')

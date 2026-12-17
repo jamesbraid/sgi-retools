@@ -67,6 +67,14 @@ class GenXmlTest(RepoTest):
         self.assertEqual(structs["DATA"].get("count"), "16")
         self.assertEqual([v.get("name") for v in root.find("enum").findall("value")], ["none", "odd", "even"])
 
+    def test_unknown_access_is_an_attribute_and_still_packs(self):
+        self.edit("defs/uart.toml", 'access = "rw"\nwidth = 32\nreset = 0', 'access = "unknown"\nwidth = 32\nreset = 0')
+        u = self.unit()
+        root = ET.fromstring(gen_genxml.gen_genxml(u, "defs/uart.toml"))
+        self.assertEqual({s.get("name"): s for s in root.findall("struct")}["CTL"].get("access"), "unknown")
+        self.write("u.xml", gen_genxml.gen_genxml(u, "defs/uart.toml"))
+        self.assertEqual(run_upstream(self.path("u.xml")).returncode, 0)
+
     def test_extensions_avoid_upstream_element_names(self):
         root = ET.fromstring(gen_genxml.gen_genxml(self.unit(), "defs/uart.toml"))
         for el in root.iter():
