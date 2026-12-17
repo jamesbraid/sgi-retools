@@ -33,10 +33,19 @@ class Stamper:
         self.unit = {n: digest(repo.root, u.layers) for n, u in repo.units.items()}
 
     def lines(self, unit=None):
+        """`unit` is a unit name, a list of names (a file built from several units), or None for the
+        whole repo."""
         out = []
+        if isinstance(unit, (list, tuple)):
+            layers = []
+            for n in unit:
+                layers += [r for r in self.repo.units[n].layers if r not in layers]
+            h = digest(self.repo.root, layers)
+        else:
+            h = self.unit[unit] if unit else self.all
         if self.license:
             out.append("SPDX-License-Identifier: %s" % self.license)
-        out += ["defs-gen %s" % GENERATOR_VERSION, "input sha256 %s" % (self.unit[unit] if unit else self.all)]
+        out += ["defs-gen %s" % GENERATOR_VERSION, "input sha256 %s" % h]
         return out
 
     def apply(self, rel, text, unit=None):

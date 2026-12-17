@@ -317,8 +317,9 @@ Every generated file carries, after its first banner line, the licence (`SPDX-Li
 `[project] license` in `defs-check.toml`, BSD-3-Clause when unset), the generator version and the sha256 of the
 unit's source TOML (a base then its overlay, concatenated; for a one-file unit it equals `sha256sum`).
 A file generated before its commit cannot name that commit, so it names its input instead. JSON files
-carry the same as `license`, `generator` and `input_sha256` keys. The crate's `Cargo.toml` and `lib.rs`
-hash every unit. The version (`GENERATOR_VERSION` in `genutil.py`) changes when the form of any output does.
+carry the same as `license`, `generator` and `input_sha256` keys. An export file (`rust-regs`,
+`c-regfields`, `c-clean`) hashes the units it is built from, so editing one unit leaves the others' exports
+untouched. The crate's `Cargo.toml` and `lib.rs` hash every unit. The version (`GENERATOR_VERSION` in `genutil.py`) changes when the form of any output does.
 
 ### Export profiles
 

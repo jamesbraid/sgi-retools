@@ -54,6 +54,21 @@ class StampTest(RepoTest):
         grab = lambda t: re.search(r"input sha256 ([0-9a-f]{64})", t).group(1)     # noqa: E731
         self.assertNotEqual(grab(before), grab(after))
 
+    def test_an_export_file_follows_only_its_own_units(self):
+        pad = ('unit = "pad"\nprefix = "PAD"\ntitle = "second fixture block"\ndoc = "A second block."\n'
+               'from = "fixture notes (docs/uart.md)"\npublic_from = ["fixture notes"]\n\n[registers.x]\n'
+               'offset = 0x400\naccess = "r"\nwidth = 32\ngrade = "unknown"\n')
+        self.write("defs/pad.toml", pad)
+        self.write("defs/check.toml", self.read("defs/check.toml") + '\n[gen.export]\nprofiles = ["c-regfields", "rust-regs"]\n'
+                   '\n[gen.export.units.uart]\nbase = 0x10\nrust_file = "both"\n\n[gen.export.units.pad]\nbase = 0x10\nrust_file = "both"\n')
+        grab = lambda t: re.search(r"input sha256 ([0-9a-f]{64})", t).group(1)     # noqa: E731
+        before = self.render()
+        self.edit("defs/pad.toml", 'doc = "A second block."', 'doc = "A second block, changed."')
+        after = self.render(license=False)
+        self.assertEqual(grab(before["gen/c-regfields/uart.h"]), grab(after["gen/c-regfields/uart.h"]))
+        self.assertNotEqual(grab(before["gen/rust-regs/both.rs"]), grab(after["gen/rust-regs/both.rs"]))
+        self.assertNotEqual(grab(before["gen/c-regfields/pad.h"]), grab(after["gen/c-regfields/pad.h"]))
+
     def test_the_licence_defaults_to_bsd_3_clause_and_can_be_set(self):
         files = self.render(license=False)
         self.assertIn("SPDX-License-Identifier: BSD-3-Clause", files["gen/c/uart.h"])

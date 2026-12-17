@@ -81,8 +81,8 @@ def render(repo, profile=None):
         else:
             errors.append("[gen] rust_crate is not set: name the generated Rust crate, for example rust_crate = \"<repo>-defs\"")
         files[lib] = st.apply(lib, gen_rust.gen_lib(list(repo.units), label))
-    exported, errs = gen_export.render_export(repo, models, gen_export.source_commit(repo.root))
-    files.update({rel: st.apply(rel, text) for rel, text in exported.items()})
+    exported, errs, sources = gen_export.render_export(repo, models, gen_export.source_commit(repo.root))
+    files.update({rel: st.apply(rel, text, sources[rel]) for rel, text in exported.items()})
     errors += errs
     qemu, errs = gen_qemu.render_qemu(repo, models)
     files.update({rel: st.apply(rel, text, os.path.basename(rel)[:-2]) for rel, text in qemu.items()})
