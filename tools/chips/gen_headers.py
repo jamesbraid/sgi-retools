@@ -277,6 +277,10 @@ def gen(chip, spec):
         unit['name_source'], unit['name_cite'] = audit['unit']['source'], audit['unit']['cite']
     audited = audit.get('registers', {})
     unknown_audit = set(audited)
+    # config "register_access": {OFFSET: {"access": "r|w|rw", "from": note}} states a direction the census cannot see
+    # (a read-back through a run-time index, say); the note lands in the register's source text.
+    access_over = cfg.get('register_access', {})
+    unknown_access = set(access_over)
     if not current():       # the current layout has no forwarding headers: consumers include generated/c
         unit['c'] = {'legacy_header': 'include/%s.h' % chip, 'legacy_guard': '%s_H' % P}
     blocks = {}
@@ -385,6 +389,12 @@ def gen(chip, spec):
                         x['sites'], x['functions'], x['access_seen'], ', indexed' if x['idx'] == '1' else '') for x in group)
             if 'a' in r['access_seen']:
                 origin += ', address also taken'
+            over = None if space else access_over.get(r['offset'])
+            if over:
+                unknown_access.discard(r['offset'])
+                if over['access'] not in ('r', 'w', 'rw'):
+                    raise SystemExit('%s: register_access %s: access must be r, w or rw' % (chip, r['offset']))
+                access, origin = over['access'], '%s; access %s: %s' % (origin, over['access'], over['from'])
             reg = {'offset': base + off, 'access': access, 'width': width, 'grade': 'established', 'fields': {},
                    'tests': [], 'from': origin}
             arr = cfg.get('register_arrays', {}).get(r['offset'])      # {"count": N, "stride": S}: a family at its base
@@ -438,6 +448,8 @@ def gen(chip, spec):
             regs[n]['reset'] = r['value']
             regs[n]['reset_grade'] = r.get('grade', 'software expectation')
             regs[n]['reset_from'] = r['from']
+    if unknown_access:
+        raise SystemExit('%s: register_access names rows that are not registers: %s' % (chip, ', '.join(sorted(unknown_access))))
     if unknown_audit:
         raise SystemExit('%s: name_audit names rows the census does not have: %s' % (chip, ', '.join(sorted(unknown_audit))))
     unused = {d['name'] for ds in deprecated.values() for d in ds} - used_aliases

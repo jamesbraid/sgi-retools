@@ -239,6 +239,39 @@ class AddressTaken(unittest.TestCase):
         self.assertNotIn('30', unit['registers'])
 
 
+class RegisterAccess(unittest.TestCase):
+    """A config's register_access overrides a census direction."""
+
+    def setUp(self):
+        self.old = os.getcwd()
+        self.addCleanup(os.chdir, self.old)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.chdir(tmp.name)
+        os.makedirs('tools/configs')
+        d = 'chips/bedrock/census/'
+        write(d + 'census.tsv', ROW, [['bedrock', '0x20', '0', '', 'w', '8', '0', '1', '1', 'ip35-kernel']])
+        write(d + 'census-sites.tsv', SITE, [])
+        write(d + 'fields.tsv', ['variant', 'register', 'kind', 'bits_or_value', 'source', 'sites'], [])
+
+    def gen(self, over):
+        json.dump({'register_access': over}, open('tools/configs/bedrock.json', 'w'))
+        return gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+
+    def test_override_sets_access_and_keeps_the_note(self):
+        reg = self.gen({'0x20': {'access': 'rw', 'from': 'read back by a table walk'}})['registers']['20']
+        self.assertEqual(reg['access'], 'rw')
+        self.assertIn('read back by a table walk', reg['from'])
+
+    def test_override_of_a_missing_row_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            self.gen({'0x99': {'access': 'rw', 'from': 'x'}})
+
+    def test_override_with_a_bad_access_is_an_error(self):
+        with self.assertRaises(SystemExit):
+            self.gen({'0x20': {'access': 'x', 'from': 'x'}})
+
+
 class Overlay(unittest.TestCase):
     """A chip written as an overlay (XBridge on Bridge) loads to the unit the census gave it."""
 
