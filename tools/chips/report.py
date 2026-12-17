@@ -146,14 +146,15 @@ def main():
     else:
         L.append('None for bridge or xbridge; the datasheets list every slot the kernels touch. For pic, see below.' if bridge_like else 'None.')
 
-    L.append('\n## Datasheet and spec disagreements (on registers IRIX touches)\n')
+    L.append('\n## Datasheet and spec disagreements in presence and access (on registers IRIX touches)\n')
     dis = [r for r in census if r['spec'] in ('conflict-access',) or (r['spec'] == 'absent' and r['datasheet'] == 'listed')]
     if nospec:
         L.append(not_compared)
     elif dis:
         L.append(table(['variant', 'offset', 'name', 'datasheet', 'spec', 'tasks'], [(r['variant'], r['offset'], r['name'][:40], r['datasheet_ref'], r['spec'], r['tasks']) for r in dis]))
     else:
-        L.append('None found among touched registers.')
+        # join.py compares only whether a slot is listed and its access direction
+        L.append('None found in register presence or access direction. Reset values, widths and field definitions are not compared.')
 
     L.append('\n## Listed in the datasheet or spec, never touched by the scanned objects\n')
     for v, un in summ['unreached'].items():
