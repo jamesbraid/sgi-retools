@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from defslib import gen_docs, loader, modelcheck  # noqa: E402
-from defslib.model import publish_profile  # noqa: E402
+from defslib.model import GRADES, publish_profile  # noqa: E402
 from testkit import RepoTest  # noqa: E402
 
 
@@ -28,6 +28,12 @@ class GenDocsTest(RepoTest):
         self.assertIn("fixture notes (status page)", [l for l in text.splitlines() if "`rx_ready`" in l][0])
         even = [l for l in text.splitlines() if l.startswith("| `even`")][0]
         self.assertIn("inferred", even)
+
+    def test_grade_note_names_every_grade(self):
+        text = gen_docs.gen_docs(self.unit(), "defs/uart.toml")
+        note = [l for l in text.splitlines() if l.startswith("Every item has a grade:")][0]
+        for g in GRADES:
+            self.assertIn(g, note)
 
     def test_tables_are_well_formed(self):
         text = gen_docs.gen_docs(self.unit(), "defs/uart.toml")

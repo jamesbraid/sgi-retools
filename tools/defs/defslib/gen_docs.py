@@ -5,10 +5,11 @@ source. The internal profile adds each item's notes; the public one leaves out
 notes and any source that is not in public_from.
 """
 from .genutil import banner
-from .model import block_of, eff_from, enum_values
+from .model import GRADES, block_of, eff_from, enum_values
 
-GRADE_NOTE = ("Every item has a grade: established, inferred or unknown. A grade says how the item was derived "
-              "from its source; it does not claim the item was measured on silicon.")
+GRADE_NOTE = ("Every item has a grade: %s or %s. A grade says how the item was derived "
+              "from its source; it does not claim the item was measured on silicon."
+              % (", ".join(GRADES[:-1]), GRADES[-1]))
 
 
 def _cell(s):
