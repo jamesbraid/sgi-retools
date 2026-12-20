@@ -211,6 +211,15 @@ class NameAudit(unittest.TestCase):
         got = tomllib.loads(gen_headers.toml_of('bedrock', gen_headers.CHIPS['bedrock']))
         self.assertEqual((got['name_source'], got['name_cite']), ('ours', 'a'))
 
+    def test_the_name_source_may_differ_by_variant(self):
+        for source, want in (({'bedrock': 'the header', 'other': 'a table'}, 'the header'), ('one text', 'one text')):
+            json.dump({'name_source': source}, open('tools/configs/bedrock.json', 'w'))
+            unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+            self.assertTrue(unit['from'].endswith('names from ' + want), unit['from'])
+        json.dump({'name_source': {'other': 'a table'}}, open('tools/configs/bedrock.json', 'w'))
+        with self.assertRaises(SystemExit):
+            gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])
+
     def test_a_row_the_census_lacks_is_an_error(self):
         with self.assertRaises(SystemExit):
             self.gen({'unit': {'source': 'ours', 'cite': 'a'}, 'registers': {'0x99': {'source': 'public', 'cite': 'b'}}})

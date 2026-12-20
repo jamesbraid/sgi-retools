@@ -257,9 +257,13 @@ def gen(chip, spec):
     slot_of, _part_of = slots.make(cfg)
     nm = SiteNames(dirn, variant, slot_of)
     # where a census row's name comes from: the config's "name_source" (for example the specification the rows
-    # were joined with), else the HEART text
+    # were joined with; a dict gives one text per variant), else the HEART text
     name_source = cfg.get('name_source') or (
         'the shipped diagnostic or monitor name, or the public Linux driver name where none is printed (config register_names)')
+    if isinstance(name_source, dict):      # one config, several units: a text for each census variant
+        if variant not in name_source:
+            sys.exit('gen_headers: name_source of tools/configs/%s.json has no entry for variant %s' % (dirn, variant))
+        name_source = name_source[variant]
     doc = [LABEL_DOC] + [ln[3:] for ln in view_notes(rows, rules)]
     if cfg.get('register_resets'):
         doc[0] = doc[0].replace('Reset values are unknown throughout.',
