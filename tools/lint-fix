@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Rewrite the findings of lint-headings and lint-ratings that have one exact fix.
+
+    retools/tools/re-run python3 retools/tools/lint-fix [--repo DIR] [--dry-run] [--letters E=established,I=inferred,U=unknown] RULE...
+
+RULE is one or more of:
+  headings      "Source check(s)" becomes "Sources", "Added from X" becomes "From X", and a trailing "(read 2026-11-25)"
+                is dropped; links to a renamed heading, in the page and in any other page, are rewritten to match.
+                A heading is left alone when the new name would repeat another heading of the page.
+  rating-lists  "established, inferred or unknown" after "Labels", "Grades" or "Ratings" becomes the six ratings, for a
+                repository whose AGENTS.md names all six and does not say three.
+  cell-words    a rating cell "name established; use inferred" becomes "established (name); inferred (use)".
+  letters       a bare E, I or U cell becomes the word given with --letters, on a page whose legend does not define it.
+Everything else the lints report needs a person's judgment and is left. Prints each changed file and the number of edits.
+"""
+import argparse
+from collections import Counter
+import importlib.machinery
+import importlib.util
+import os
+import posixpath
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _lint  # noqa: E402
+from checklist import headings, slug  # noqa: E402
+
+
+def load(name):
+    loader = importlib.machinery.SourceFileLoader(name.replace('-', '_'), os.path.join(HERE, name))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+RATINGS = load('lint-ratings')
+HEADS = load('lint-headings')
+SIX = ('established', 'observed', 'software expectation', 'inferred', 'approximation', 'unknown')
+HEADING = re.compile(r'^(#{1,6}\s+)(.*?)(\s*#*\s*)$')
+DATE_TAIL = re.compile(r'\s*\((?:(?:read|checked|added)\s+)?\d{4}-\d{2}-\d{2}\)$')
+THREE = re.compile(r'(?P<b>\*\*)?established(?P=b)?(?P<s1>, ?)(?P=b)?inferred(?P=b)?(?P<s2>, and |, or | and | or |, )(?P=b)?unknown(?P=b)?')
+KEEPS_GOING = re.compile(r'^[\s,;]*(plus|and|with|together)\b|^[\s,;(]*\*{0,2}(software|observed|approximation)')
+WORD = r'(?:established|observed|software expectation|inferred|approximation|unknown)'
+PHRASE = r'[A-Za-z][A-Za-z0-9 -]{0,40}?'
+CELL_WORDS = re.compile(r'^(%s) (%s)((?:[;,] %s %s)*)\.?$' % (PHRASE, WORD, PHRASE, WORD))
+CELL_TAIL = re.compile(r'[;,] (%s) (%s)' % (PHRASE, WORD))
+
+
+def new_heading(text):
+    if re.fullmatch(r'(?i)source checks?', text):
+        return 'Sources'
+    m = re.match(r'Added from (.+)', text)
+    if m:
+        return 'From ' + m.group(1)
+    return DATE_TAIL.sub('', text) if DATE_TAIL.search(text) else text
+
+
+def still_flagged(text):
+    text = HEADS.NUMBERING.sub('', re.sub(r'[`*_]', '', text))
+    return any(rx.search(text) for _, rx in HEADS.COMPILED)
+
+
+def anchors(lines):
+    seen, out = {}, []
+    for _, h in headings('\n'.join(lines)):
+        s = slug(h)
+        out.append(s if s not in seen else '%s-%d' % (s, seen[s]))
+        seen[s] = seen.get(s, 0) + 1
+    return out
+
+
+def fix_headings(root, rel, lines, eligible, moved):
+    """Rename eligible headings in place; record {old anchor: new anchor} for the page in moved."""
+    before, count = anchors(lines), 0
+    for n in sorted(eligible):
+        m = HEADING.match(lines[n - 1])
+        if not m:
+            continue
+        text = m.group(2)
+        new = new_heading(text)
+        if new == text or not new:
+            continue
+        trial = list(lines)
+        trial[n - 1] = m.group(1) + new + m.group(3)
+        if Counter(slug(h) for _, h in headings('\n'.join(trial)))[slug(new)] > 1 or still_flagged(new):
+            continue
+        lines[n - 1], count = trial[n - 1], count + 1
+    after = anchors(lines)
+    if count:
+        moved[rel] = {a: b for a, b in zip(before, after) if a != b}
+    return count
+
+
+def fix_links(root, moved):
+    """Point links at the new names of renamed headings, in every page of the workspace."""
+    changed = {}
+    for rel in _lint_all(root):
+        path = os.path.join(root, rel)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+
+        def sub(m):
+            target, _, frag = m.group(2).partition('#')
+            dest = posixpath.normpath(posixpath.join(posixpath.dirname(rel), target)) if target else rel
+            if dest.endswith('/') or not dest.endswith('.md'):
+                dest = posixpath.join(dest, 'README.md')
+            return m.group(1) + m.group(2).replace('#' + frag, '#' + moved[dest][frag]) if frag in moved.get(dest, {}) else m.group(0)
+
+        new = re.sub(r'(\]\()([^)\s]+)', sub, text)
+        new = re.sub(r'(?m)^(\s*\[[^\]]+\]:\s*)(\S+)', sub, new)
+        if new != text:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+            changed[rel] = 1
+    return changed
+
+
+def _lint_all(root):
+    import subprocess
+    out = subprocess.run(['git', '-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '*.md'],
+                         capture_output=True, text=True, check=True).stdout.split('\n')
+    return [r for r in sorted(set(filter(None, out))) if not r.startswith(_lint.SKIP) and os.path.isfile(os.path.join(root, r))]
+
+
+def six_ratings(root):
+    path = os.path.join(root, 'AGENTS.md')
+    if not os.path.isfile(path):
+        return False
+    with open(path, encoding='utf-8') as f:
+        text = f.read().lower()
+    return all(w in text for w in SIX) and not re.search(r'\b(three|3) (ratings|grades|labels)', text)
+
+
+def fix_lists(lines, eligible):
+    count = 0
+    for n in sorted(eligible):
+        line = lines[n - 1]
+        for m in list(THREE.finditer(line))[::-1]:
+            if not (re.search(r'\b(?:labels?|grades?|ratings?)\b', line[:m.start()], re.I) or 'AGENTS.md' in line):
+                continue
+            if re.search(r'\bthree\b', line, re.I) or KEEPS_GOING.match(line[m.end():m.end() + 40]):
+                continue
+            b = m.group('b') or ''
+            items = [b + w + b for w in SIX]
+            last = m.group('s2') if m.group('s2').strip(', ') else ', '
+            line = line[:m.start()] + ', '.join(items[:-1]) + last + items[-1] + line[m.end():]
+            count += 1
+        lines[n - 1] = line
+    return count
+
+
+def rating_tables(lines, eligible):
+    """(row line number, column index) of every cell in a rating column of a table."""
+    i, out = 0, []
+    while i + 1 < len(lines):
+        if lines[i].lstrip().startswith('|') and (i + 1) + 1 in eligible and re.match(r'^\s*\|?\s*:?-{2,}', lines[i + 1]):
+            cols = [k for k, h in enumerate(_lint.cells(lines[i])) if RATINGS.rating_header(h)]
+            j = i + 2
+            while j < len(lines) and lines[j].lstrip().startswith('|'):
+                out += [(j + 1, k) for k in cols if j + 1 in eligible]
+                j += 1
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def fix_cells(lines, eligible, rule, letters, abbrevs):
+    count = 0
+    for n, k in rating_tables(lines, eligible):
+        parts = re.split(r'(?<!\\)\|', lines[n - 1])
+        if k + 1 >= len(parts) - (1 if lines[n - 1].rstrip().endswith('|') else 0):
+            continue
+        raw = parts[k + 1]
+        text = raw.strip()
+        plain = re.sub(r'[*`_]', '', text)
+        new = None
+        if rule == 'cell-words' and plain == text and not RATINGS.STARTS_WITH_RATING.match(text):
+            m = CELL_WORDS.match(text)
+            pairs = [(m.group(1), m.group(2))] + CELL_TAIL.findall(m.group(3)) if m else []
+            if pairs and not any(re.search(r'\b%s\b|\b(?:not|no|is|are)\b' % WORD, p, re.I) for p, _ in pairs):
+                new = '; '.join('%s (%s)' % (r, p) for p, r in pairs)
+        elif rule == 'letters' and plain in letters and plain not in abbrevs:
+            new = letters[plain]
+        if new:
+            parts[k + 1] = raw.replace(text, new)
+            lines[n - 1] = '|'.join(parts)
+            count += 1
+    return count
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('rules', nargs='+', choices=('headings', 'rating-lists', 'cell-words', 'letters'))
+    ap.add_argument('--repo')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--letters', default='', help='E=established,I=inferred,U=unknown: what a bare letter cell means in this repository')
+    args = ap.parse_args()
+    root = _lint.find_workspace(args.repo)
+    letters = dict(p.split('=') for p in args.letters.split(',') if p)
+    moved, total = {}, {}
+    for rel in _lint.pages(root):
+        path = os.path.join(root, rel)
+        with open(path, encoding='utf-8') as f:
+            lines = f.read().split('\n')
+        eligible = {n for n, _ in _lint.prose(root, rel)}
+        count = 0
+        for rule in args.rules:
+            if rule == 'headings':
+                count += fix_headings(root, rel, lines, eligible, moved)
+            elif rule == 'rating-lists' and six_ratings(root):
+                count += fix_lists(lines, eligible)
+            elif rule in ('cell-words', 'letters'):
+                count += fix_cells(lines, eligible, rule, letters, RATINGS.legend(root, rel))
+        if count:
+            total[rel] = count
+            if not args.dry_run:
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write('\n'.join(lines))
+    if moved and not args.dry_run:
+        for rel in fix_links(root, moved):
+            total[rel] = total.get(rel, 0) + 1
+    for rel, n in sorted(total.items()):
+        print('%s: %d' % (rel, n))
+    print('%d file(s) %s' % (len(total), 'would change' if args.dry_run else 'changed'))
+
+
+if __name__ == '__main__':
+    main()

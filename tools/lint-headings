@@ -54,4 +54,5 @@ def main():
                         '# Old findings of lint-headings. PATH<TAB>RULE<TAB>COUNT<TAB>REASON; fix the page and lower the count.')
 
 
-sys.exit(main())
+if __name__ == '__main__':
+    sys.exit(main())
