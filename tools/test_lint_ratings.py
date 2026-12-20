@@ -36,6 +36,37 @@ Grades: established, inferred, unknown.
 '''
 
 
+LEGEND_PAGE = '''# Chip
+
+Grades: **E** established (read in full), **SE** software
+expectation (what the shipped code does), I inferred, U unknown.
+
+| Register | Grade | Source grade |
+|---|---|---|
+| a | E | PUBLIC |
+| b | SE (call), I (name) | RESTRICTED |
+| c | X | SHIPPED |
+
+| Register | Grade and source | Notes |
+|---|---|---|
+| a | PUBLIC | likely |
+
+| Grade here | Meaning | QEMU rating |
+|---|---|---|
+| **Q** | a thing | approximation |
+
+| Register | Rating |
+|---|---|
+| a | Q (stand-in) |
+
+<!-- cov:begin -->
+| Register | Grade |
+|---|---|
+| a | partial |
+<!-- cov:end -->
+'''
+
+
 def run(root, *args):
     return subprocess.run([sys.executable, TOOL, '--repo', root, *args], capture_output=True, text=True)
 
@@ -57,6 +88,24 @@ class LintRatingsTest(unittest.TestCase):
         self.assertEqual([l.split(': ')[:2] for l in r.stdout.splitlines()],
                          [['hub.md:3', 'partial-list'], ['hub.md:11', 'table-cell'], ['hub.md:12', 'table-cell'],
                           ['hub.md:19', 'marker-label']])
+
+    def page(self, text):
+        with open(os.path.join(self.root, 'hub.md'), 'w') as f:
+            f.write(text)
+        return [l.split(': ')[:2] for l in run(self.root).stdout.splitlines()]
+
+    def test_legend_on_the_page_accepts_its_abbreviations_only(self):
+        self.assertEqual(self.page(LEGEND_PAGE), [['hub.md:10', 'table-cell']])
+
+    def test_legend_outside_the_six_or_two_meanings_is_still_a_finding(self):
+        table = '\n| a | Grade |\n|---|---|\n| x | E |\n'
+        self.assertEqual(self.page('E = confirmed by a capture.\n' + table), [['hub.md:5', 'table-cell']])
+        self.assertEqual(self.page('**E** established, **E** inferred.\n' + table), [['hub.md:5', 'table-cell']])
+        self.assertEqual(self.page('No legend here.\n' + table), [['hub.md:5', 'table-cell']])
+
+    def test_marker_that_defines_a_legend_abbreviation_is_not_a_finding(self):
+        self.assertEqual(self.page('Grades: E established (read), I inferred, U unknown.\n\nGrade: R for rest.\n'),
+                         [['hub.md:3', 'marker-label']])
 
     def test_allow_file_covers_old_findings_but_not_new_ones(self):
         self.assertEqual(run(self.root, '--write-allow').returncode, 0)

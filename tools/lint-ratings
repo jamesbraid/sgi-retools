@@ -5,9 +5,15 @@
 
 The scale is established, observed, software expectation, inferred, approximation, unknown (the same one
 the register maps check). Reported, as file:line: rule: text, with exit status 1:
-  table-cell     a cell in a Grade or Rating column that does not begin with one of the six
-  marker-label   "Rating: X" or "Grade: X" where X is an abbreviation or a word off the scale (confirmed, likely, ...)
+  table-cell     a cell in a Grade or Rating column that does not begin with one of the six, or with an abbreviation
+                 the same page's legend maps to one of the six ("**E** established", "SE = software expectation")
+  marker-label   "Rating: X" or "Grade: X" where X is an abbreviation (unless the page's legend defines it) or a
+                 word off the scale (confirmed, likely, ...)
   partial-list   a list of three to five of the six, which reads as if the scale were that short
+A column counts as a rating column when its header, less any parenthetical, names a grade or rating and is not a
+compound: "Grade", "Rating", "QEMU rating", "Grade now", "Grade of the role". "Grade and source", "Grade / note",
+"Source grade", "Seen use (offset: meaning, grade)" and the like mix other content in, so their cells are not checked.
+A legend that maps an abbreviation to anything outside the six, or to two of them, does not make it acceptable.
 Generated pages are skipped. tools/config/lint-ratings-allow.txt (PATH<TAB>RULE<TAB>COUNT<TAB>REASON) tolerates
 COUNT findings of RULE in PATH, for justified exceptions and old debt; --write-allow rewrites it to cover what is found now.
 """
@@ -22,7 +28,19 @@ RATING = r'(?:established|observed|software expectations?|inferred|approximation
 STARTS_WITH_RATING = re.compile(RATING + r'\b', re.I)
 PLACEHOLDER = re.compile(r'^(?:|[-\u2013\u2014]+|n/?a|none|same|as above|see\b.*)$', re.I)
 GRADE_HEADER = re.compile(r'\b(?:grade|rating)s?\b', re.I)
-NOT_RATING_HEADER = re.compile(r'source|seen use|notes|upgrade', re.I)
+NOT_RATING_HEADER = re.compile(r'\b(?:and|or)\b|[,/;:]|source|seen use|notes?|upgrade|basis|evidence|cite', re.I)
+ABBREV = r'[A-Z]{1,2}'
+WORD = r'(?P<w>(?i:established|observed|software expectations?|inferred|approximations?|unknown))\b'
+ABB = r'(?P<a>%s)' % ABBREV
+LEGEND_FORMS = (
+    re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*(?:[=:\u2013\u2014-]\s*)?\*{0,2}%s' % (ABB, WORD)),
+    re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*\(\s*\*{0,2}%s' % (ABB, WORD)),
+    re.compile(r'%s\*{0,2}`?\s*\(\s*(?:\*\*|`)?%s(?:\*\*|`)?\s*[:;,)]' % (WORD, ABB)),
+    re.compile(r'(?<![\w*`/])%s\s*[=:]\s*\*{0,2}%s' % (ABB, WORD)),
+)
+BARE_ENTRY = re.compile(r'(?<![\w*`/])%s\s+(?:=\s*)?%s' % (ABB, WORD))
+EQUALS = re.compile(r'(?<![\w*`/])\*{0,2}%s\*{0,2}\s*=\s*\*{0,2}(?P<w>[A-Za-z][A-Za-z ]*)' % ABB)
+LABEL_WORD = re.compile(r'\b(?:grade|rating|label)s?\b', re.I)
 MARKER = re.compile(r'\b(?:rating|grade)s?\*{0,2}\s*[:=]\s*\*{0,2}\s*([A-Za-z][A-Za-z-]*)\b', re.I)
 OFF_SCALE = re.compile(r'^(?:[eiurosEIUROS]|se|confirmed|verified|likely|probable|probably|tentative|speculative|guess|assumed|certain|'
                        r'uncertain|high|medium|low|partial|unconfirmed|unverified|proven|documented|derived|plausible|suspected)$')
@@ -34,17 +52,63 @@ def word(w):
     return 'approximation' if w.startswith('approx') else w
 
 
-def table_cells(lines, i):
+def paragraphs(root, rel):
+    """Prose outside code with each run of non-table lines joined, so a legend wrapped across lines is read whole."""
+    para = []
+    for _, line in _lint.prose(root, rel):
+        if line.strip() and not line.lstrip().startswith('|'):
+            para.append(line.strip())
+            continue
+        if para:
+            yield ' '.join(para)
+            para = []
+        if line.strip():
+            yield line
+    if para:
+        yield ' '.join(para)
+
+
+def legend(root, rel):
+    """{abbreviation: rating} for the abbreviations this page defines as one of the six and nothing else."""
+    maps = {}
+    for text in paragraphs(root, rel):
+        entries = []
+        if text.lstrip().startswith('|'):
+            c = [re.sub(r'[*`]', '', x).strip() for x in _lint.cells(text)]
+            if len(c) >= 2 and re.fullmatch(ABBREV, c[0]):
+                entries += [(c[0], m.group('w')) for m in [re.match(WORD, c[1], re.I)] if m]
+                entries += [(c[0], m.group('w')) for x in c[2:] for m in [re.fullmatch(WORD, x, re.I)] if m]
+        else:
+            for rx in LEGEND_FORMS:
+                entries += [(m.group('a'), m.group('w')) for m in rx.finditer(text)]
+            bare = [(m.group('a'), m.group('w')) for m in BARE_ENTRY.finditer(text)]
+            if LABEL_WORD.search(text) and len({a for a, _ in bare}) >= 2:
+                entries += bare
+            for m in EQUALS.finditer(text):
+                if not re.match(WORD, m.group('w'), re.I):
+                    entries.append((m.group('a'), None))
+        for a, w in entries:
+            maps.setdefault(a, set()).add(word(w) if w else None)
+    return {a: next(iter(r)) for a, r in maps.items() if len(r) == 1 and None not in r}
+
+
+def rating_header(h):
+    h = re.sub(r'\([^)]*\)', '', h)
+    return bool(GRADE_HEADER.search(h)) and not NOT_RATING_HEADER.search(h)
+
+
+def table_cells(lines, i, abbrevs):
     """Findings for the Grade columns of the table whose header is lines[i]; returns them and the next line index."""
     hdr = _lint.cells(lines[i][1])
-    cols = [k for k, h in enumerate(hdr) if GRADE_HEADER.search(h) and not NOT_RATING_HEADER.search(h)]
+    cols = [k for k, h in enumerate(hdr) if rating_header(h)]
     found, j = [], i + 2
     while j < len(lines) and lines[j][1].lstrip().startswith('|'):
         row = _lint.cells(lines[j][1])
         for k in cols:
             if k < len(row):
                 text = re.sub(r'[*`_]', '', row[k]).strip()
-                if not STARTS_WITH_RATING.match(text) and not PLACEHOLDER.match(text):
+                abbr = re.match(r'[A-Z]{1,3}\b', text)
+                if not STARTS_WITH_RATING.match(text) and not PLACEHOLDER.match(text) and not (abbr and abbr.group(0) in abbrevs):
                     found.append((lines[j][0], 'table-cell', row[k][:80]))
         j += 1
     return found, j
@@ -53,17 +117,18 @@ def table_cells(lines, i):
 def scan(root):
     for rel in _lint.pages(root):
         lines = list(_lint.prose(root, rel))
+        abbrevs = legend(root, rel)
         i = 0
         while i < len(lines):
             n, line = lines[i]
             if line.lstrip().startswith('|') and i + 1 < len(lines) and re.match(r'^\s*\|?\s*:?-{2,}', lines[i + 1][1]):
-                found, i = table_cells(lines, i)
+                found, i = table_cells(lines, i, abbrevs)
                 for n2, rule, text in found:
                     yield rel, n2, rule, text
                 continue
             if not line.lstrip().startswith('|'):
                 for m in MARKER.finditer(line):
-                    if OFF_SCALE.match(m.group(1).lower()) and not STARTS_WITH_RATING.match(m.group(1)):
+                    if OFF_SCALE.match(m.group(1).lower()) and not STARTS_WITH_RATING.match(m.group(1)) and m.group(1) not in abbrevs:
                         yield rel, n, 'marker-label', line.strip()[max(0, m.start() - 10):m.start() + 60]
                 for m in LIST.finditer(line):
                     got = {word(w) for w in re.findall(RATING, m.group(0), re.I)}
