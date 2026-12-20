@@ -1876,7 +1876,9 @@ def partial_word(mn, ops, val):
     else:
         o2, z2 = known_bits(val(ops[2]))
         ones, zeros = (o1 & o2, z1 | z2) if mn == 'and' else (o1 | o2, z1 & z2)
-    if ones | zeros == full:
+    # Only a 32-bit shift gives a whole register (its result is the sign extension of the low word); the other
+    # operations leave bits 63:32 unknown even when the low word is known.
+    if ones | zeros == full and mn in ('sll', 'srl'):
         return ('c', s32(ones))
     return ('k', ones, zeros) if ones | zeros else None
 

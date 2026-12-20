@@ -941,6 +941,16 @@ class FirstStoreTokens(unittest.TestCase):
         self.assertEqual(self.tokens(body, value_mask='0xffff', partial_words=True), {})
         self.assertEqual(self.tokens(body, value_mask='0xff', partial_words=True), {0x8e: 1})
 
+    def test_only_a_32_bit_shift_gives_an_exact_constant(self):
+        """`andi x,y,0` zeroes the low word but not bits 63:32, so an `sd` of it is not the constant 0."""
+        val = {'$4': ('k', 0xff, 0), '$5': None}.get
+        for mn, ops, kind in (('andi', ['$2', '$5', '0'], 'k'), ('ori', ['$2', '$4', '0xff00'], 'k'),
+                              ('sll', ['$2', '$4', '24'], 'k'), ('srl', ['$2', '$4', '0'], 'k')):
+            got = inv.partial_word(mn, ops, val)
+            self.assertEqual(got and got[0], kind, (mn, got))
+        got = inv.partial_word('sll', ['$2', '$4', '24'], {'$4': ('k', 0xff, 0xffffff00)}.get)
+        self.assertEqual(got, ('c', inv.s32(0xff000000)))
+
     def test_a_byte_masked_into_the_word_leaves_the_bits_above_it_known(self):
         body = [('sll', ['$2', '$4', '24']), ('andi', ['$3', '$5', '0xff']), ('sll', ['$3', '$3', '16']),
                 ('or', ['$2', '$2', '$3']), ('ori', ['$2', '$2', '0x61']), ('sw', ['$2', '16384($0)']),
