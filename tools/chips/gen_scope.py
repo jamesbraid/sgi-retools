@@ -84,7 +84,7 @@ def base(label):
 
 
 def is_big(label):
-    return label.endswith('/unix') or base(label) in ('kernel.o', 'sbin/stand/symmon.IP32')
+    return re.search(r'(?:^|/)unix(?:\.IP\d+)?$', label) is not None or base(label) in ('kernel.o', 'sbin/stand/symmon.IP32')
 
 
 def census_functions(funcs, spans, labels):
