@@ -4,6 +4,11 @@
 # submodules that must never be cloned, so never use --recursive.
 # The job needs python3 and gcc for the checks and builds, and rustc for the Rust
 # crate in generated/rust; Debian's rustc (1.63) is enough, cargo is not used.
+# Every step runs even when an earlier one failed, so one run lists all the problems.
+# Each lint keeps its old findings in tools/config/<tool>-allow.txt: a new finding fails, and
+# `python3 retools/tools/<tool> --write-allow` rewrites the file after a deliberate change.
+# check-held-docs reads the Library catalogue from the origami repository with RETOOLS_READ_TOKEN.
+# Leaving the private term list out (no HOMELAB_DENYLIST variable) leaves only the built-in patterns.
 name: re-check
 on:
   push:
@@ -23,12 +28,48 @@ jobs:
         uses: https://code.forgejo.org/actions/checkout@v4
         with:
           submodules: false
-      - name: Fetch retools only
+      - name: Fetch retools and the siblings at their pins
         # The job token reads only this repository; the secret is a read-only
-        # token for the private retools. The header is scoped to this one command.
+        # token for the private retools and the siblings. The header is scoped to these commands.
         env:
           RETOOLS_READ_TOKEN: ${{ secrets.RETOOLS_READ_TOKEN }}
         run: |
-          git -c "http.${{ github.server_url }}/.extraheader=Authorization: token $RETOOLS_READ_TOKEN" submodule update --init --depth 1 retools
+          auth="http.${{ github.server_url }}/.extraheader=Authorization: token $RETOOLS_READ_TOKEN"
+          git -c "$auth" submodule update --init --depth 1 retools
+          for pair in $(python3 -c "import json; print(' '.join('%s=%s' % kv for kv in json.load(open('tools/config/inventory-siblings.json')).items()))"); do
+            name=${pair%%=*}; sha=${pair#*=}
+            git init -q ".cache/siblings/$name"
+            git -C ".cache/siblings/$name" -c "$auth" fetch -q --depth=1 "${{ github.server_url }}/${{ github.repository_owner }}/$name.git" "$sha"
+          done
       - name: Check decode headers
         run: retools/tools/defs/ci-check
+      - name: Check the device checklists
+        if: always()
+        run: python3 retools/tools/checklist.py --check
+      - name: Check relative links
+        if: always()
+        run: python3 retools/tools/check-links
+      - name: Check for internal hosts and paths
+        if: always()
+        env:
+          DENYLIST: ${{ vars.HOMELAB_DENYLIST }}
+        run: |
+          if [ -z "$DENYLIST" ]; then
+            echo "::warning::no private term list in CI (the HOMELAB_DENYLIST variable is unset): only the built-in patterns are checked"
+          fi
+          python3 retools/tools/leakcheck.py
+      - name: Check the committed inventory status
+        # The re-inventory workflow regenerates the status on the default branch, so only other refs are checked.
+        if: always() && (github.event_name != 'push' || github.ref_name != github.event.repository.default_branch)
+        run: python3 retools/tools/inventory.py status --check
+      - name: Check headings and labels for page history
+        if: always()
+        run: python3 retools/tools/lint-headings
+      - name: Check rating labels
+        if: always()
+        run: python3 retools/tools/lint-ratings
+      - name: Check "not held" claims against the Library catalogue
+        if: always()
+        env:
+          RETOOLS_READ_TOKEN: ${{ secrets.RETOOLS_READ_TOKEN }}
+        run: python3 retools/tools/check-held-docs
