@@ -12,6 +12,7 @@ sources, check them, write the outputs and prove the outputs build.
 | `defs-import` | converts a repo's annotated headers (`*_DECODE.h`, census headers) to register-map sources |
 | `defs-names dups REPO...` | fails when two QEMU headers, in one repository or several, define the same name |
 | `defs-names unchecked [--count]` | lists every register, word, field and constant whose name is still `imported-unchecked`, for the identifier audit before a public release |
+| `defs-overlap REPO...` | report only, for several repositories at once: where units that describe the same hardware (same unit name, or three shared register names) differ in a register's rating, name, width, reset value or access, or in a field's bits, name or rating; `--check` exits 1 on any difference |
 | `defs-compare` | compares an old header with its replacement macro by macro with the C compiler |
 | `ci-check` | the one command CI runs: `defs-check --build` when the repo has register maps, the older decode-header path otherwise |
 | `forgejo-workflow.yml` | template for `.forgejo/workflows/re-check.yml` |

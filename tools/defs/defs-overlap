@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Report where repositories that describe the same hardware disagree about a register.
+
+    defs-overlap [--check] REPO_DIR REPO_DIR [REPO_DIR ...]
+
+Loads each repository's register maps. A unit in one repository overlaps a unit in another when they have the same
+unit name, or share at least --min-shared register names. Registers with the same name are compared; each difference
+in width, reset value, rating, reset rating or access is printed as
+    <repo>/<source file>:<line>: <kind>: <repo>.<unit>.<reg> has X, <repo>.<unit>.<reg> has Y
+Fields of those registers are compared by name (bit positions, rating) and by position (name). For units with the same
+name, a differing offset and a different register name at the same offset are reported too. It needs several
+repositories at once, so no repository's CI runs it. Exit status 0 after a report, 1 with --check when anything differs, 2 when a repository does not load.
+"""
+import argparse
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+from defslib import loader  # noqa: E402
+from defslib.model import block_of  # noqa: E402
+
+SCALARS = ('width', 'reset', 'grade', 'reset_grade', 'access')
+
+
+def line_of(repo, unit, reg):
+    """repo-relative file:line of [registers.<reg>] in the unit's sources, or the unit's file."""
+    pat = re.compile(r'^\s*\[registers\.%s\]' % re.escape(reg))
+    for rel in [unit.path] + [p for p in unit.layers if p != unit.path]:
+        try:
+            with open(os.path.join(repo.root, rel), encoding='utf-8') as f:
+                for n, text in enumerate(f, 1):
+                    if pat.match(text):
+                        return '%s/%s:%d' % (os.path.basename(repo.root), rel, n)
+        except OSError:
+            pass
+    return '%s/%s:1' % (os.path.basename(repo.root), unit.path)
+
+
+def show(v):
+    return hex(v) if isinstance(v, int) and not isinstance(v, bool) else repr(v)
+
+
+def compare(ra, ua, rb, ub, same_unit):
+    """Differences between the registers two overlapping units share, matched by name (and by offset when
+    the units have the same name, since only then does an address mean the same thing)."""
+    na, nb = os.path.basename(ra.root), os.path.basename(rb.root)
+    regs_a, regs_b = ua.model['registers'], ub.model['registers']
+    by_pos_b = {(r.get('space') or '', r['offset']): n for n, r in regs_b.items()}
+    for name, a in sorted(regs_a.items(), key=lambda kv: kv[1]['offset']):
+        who_a = '%s.%s.%s' % (na, ua.name, name)
+        where = line_of(ra, ua, name)
+        b = regs_b.get(name)
+        if b is None:
+            other = by_pos_b.get((a.get('space') or '', a['offset'])) if same_unit else None
+            if other:
+                yield where, 'name', '%s and %s.%s.%s are both at %s' % (who_a, nb, ub.name, other, show(a['offset']))
+            continue
+        who_b = '%s.%s.%s' % (nb, ub.name, name)
+        keys = SCALARS + (('offset',) if same_unit else ())
+        for key in keys:
+            if a.get(key) != b.get(key):
+                yield where, key, '%s has %s, %s has %s' % (who_a, show(a.get(key)), who_b, show(b.get(key)))
+        fa, fb = a.get('fields', {}), b.get('fields', {})
+        for f, fv in sorted(fa.items()):
+            for key in ('bits', 'grade'):
+                if f in fb and fv.get(key) != fb[f].get(key):
+                    yield where, 'field-' + key, '%s.%s has %s, %s.%s has %s' % (who_a, f, show(fv.get(key)), who_b, f, show(fb[f].get(key)))
+        pos_b = {tuple(v['bits']): f for f, v in fb.items()}
+        for f, fv in sorted(fa.items()):
+            other = pos_b.get(tuple(fv['bits']))
+            if other and other != f and f not in fb:
+                yield where, 'field-name', '%s bits %s are %s, %s calls them %s' % (who_a, fv['bits'], f, who_b, other)
+
+
+def overlapping(repos, min_shared):
+    """(repo, unit, repo, unit, same_unit) for units with the same name, or that share min_shared register names."""
+    for i, ra in enumerate(repos):
+        for rb in repos[i + 1:]:
+            for ua in ra.units.values():
+                for ub in rb.units.values():
+                    shared = set(ua.model['registers']) & set(ub.model['registers'])
+                    if ua.name == ub.name or len(shared) >= min_shared:
+                        yield ra, ua, rb, ub, ua.name == ub.name
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('repos', nargs='+', metavar='REPO_DIR')
+    ap.add_argument('--min-shared', type=int, default=3, metavar='N',
+                    help='units with different names overlap when they share N register names (default 3)')
+    ap.add_argument('--check', action='store_true', help='exit 1 when anything differs')
+    args = ap.parse_args()
+    repos = []
+    for path in args.repos:
+        repo = loader.load_repo(os.path.abspath(path))
+        if repo.errors:
+            print('%s does not load: %s' % (path, repo.errors[0]), file=sys.stderr)
+            return 2
+        repos.append(repo)
+    found, pairs, kinds = [], 0, {}
+    for ra, ua, rb, ub, same in overlapping(repos, args.min_shared):
+        pairs += 1
+        found += compare(ra, ua, rb, ub, same)
+    for where, kind, text in sorted(found):
+        kinds[kind] = kinds.get(kind, 0) + 1
+        print('%s: %s: %s' % (where, kind, text))
+    print('defs-overlap: %d overlapping unit pair(s), %d difference(s) (%s)' % (
+        pairs, sum(kinds.values()), ', '.join('%s %d' % kv for kv in sorted(kinds.items())) or 'none'), file=sys.stderr)
+    return 1 if args.check and kinds else 0
+
+
+sys.exit(main())
