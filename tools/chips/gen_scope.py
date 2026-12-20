@@ -91,7 +91,7 @@ def census_functions(funcs, spans, labels):
     """{binary label: set of function names} for every census access site."""
     image_path = {}
     for f in glob.glob(os.path.join(REPO, 'tools', 'configs', '*.json')):
-        for i in json.load(open(f))['images']:
+        for i in json.load(open(f)).get('images', []):   # a reset-values config has no images
             image_path[i['label']] = i['path']
     sites = collections.defaultdict(set)
     for f in sorted(glob.glob(os.path.join(REPO, 'devices', '*', 'census', 'census-sites.tsv')) +

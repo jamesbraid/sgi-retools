@@ -29,6 +29,8 @@ jobs:
         run: python3 -m unittest discover -s tools/defs -p 'test_defslib_*.py'
       - name: Run the census header naming tests
         run: python3 tools/chips/test_gen_headers.py
+      - name: Run the census scope tests
+        run: python3 tools/chips/test_gen_scope.py
       - name: Run the host-interface microcode reader tests
         run: python3 tools/gr4/test_hq_ucode_disasm.py
       - name: Run the inventory tests
