@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Fail on a page that says a document is not held when the Library catalogue holds it.
+
+    retools/tools/re-run python3 retools/tools/check-held-docs [--repo DIR] [--catalogue DIR|URL] [--notes]
+                                                                [--allow FILE] [--write-allow]
+
+Finds document citations in the pages (SGI part numbers 007-NNNN[-RRR], NEC numbers like U10278EJ4V0UM, MIPS MDnnnnn,
+six-digit Intel numbers beside "Intel", "document" or "SDM", and quoted titles of three or more words) and every
+sentence that says a document is "not held", "not in the Library" or that no copy is held. A claim whose own sentence
+(or, when the sentence starts with "It", "This" and the like, the sentence before it) cites a document the catalogue holds is reported as
+file:line: not-held-but-held: ... and exits 1. A part cited without its revision is held when any revision is.
+
+The catalogue is the Library's docs/library/docs.tsv (rows with status have), docs/library/techpubs.tsv and the
+identifiers on rows of docs/references.md that do not say "not held". --catalogue names a checkout of the repository
+holding them, or the URL their raw files are served under; with neither, the raw files of the "origami" repository of
+$GITHUB_REPOSITORY_OWNER on $GITHUB_SERVER_URL are fetched with the token in $RETOOLS_READ_TOKEN. Exit status 2 when the
+catalogue cannot be read. Citations of a held document that name no revision are counted, and listed with --notes; they never fail.
+Exceptions go in tools/config/check-held-docs-allow.txt (PATH<TAB>RULE<TAB>COUNT<TAB>REASON, as for lint-headings).
+"""
+import os
+import re
+import sys
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _lint  # noqa: E402
+
+FILES = ('docs/library/docs.tsv', 'docs/library/techpubs.tsv', 'docs/references.md')
+SGI = re.compile(r'\b((?:007|108)-\d{4})(?:-(\d{3}))?\b')
+NEC = re.compile(r'\b(U\d{5}E[A-Z]\d+V\d)[A-Z0-9]*\b')
+MIPS = re.compile(r'\b(MD\d{5})\b')
+INTEL = re.compile(r'(?:Intel|[Dd]ocument|SDM|order)[^.\n]{0,40}?\b([23]\d{5})\b|\b([23]\d{5})\b[^.\n]{0,12}?(?:Intel|SDM)')
+TITLE = re.compile(r'[\u201c"]([^"\u201d\n]{12,120})[\u201d"]')
+CLAIM = re.compile(r"\bnot held\b|\bnot (?:yet )?in the library\b|\bno (?:held )?cop(?:y|ies) (?:is |are )?(?:held|in the library|on file)"
+                   r"|\b(?:we|the library|the workspace) (?:do(?:es)? not|don't) (?:hold|have|retain)\b|\babsent from the library\b", re.I)
+PRONOUN = re.compile(r'^\W*(?:It|This|That|They|These|Those|Not held|The (?:document|manual|guide|sheet|spec\w*|book|data ?sheet)s?)\b')
+NEGATIVE_ROW = re.compile(r'not held|not in the library|open gap|absent', re.I)
+SENTENCE = re.compile(r'(?<=[.;!?])\s+(?=[A-Z*`(\[])')
+NEAR_BEFORE, NEAR_AFTER = 90, 25
+WORDS = re.compile(r'[a-z0-9]+')
+
+
+def keys(text, loose=False):
+    """Identifiers cited in text as {key: has_revision}; an SGI part is 'part' or 'part-rev'.
+    loose also takes any bare six-digit number, for a catalogue row that names its document."""
+    out = {}
+    for m in SGI.finditer(text):
+        out[m.group(1) + ('-' + m.group(2) if m.group(2) else '')] = bool(m.group(2))
+    for rx in (NEC, MIPS):
+        for m in rx.finditer(text):
+            out[m.group(1)] = True
+    for m in INTEL.finditer(text):
+        out[m.group(1) or m.group(2)] = True
+    if loose:
+        out.update((n, True) for n in re.findall(r'(?<![\d.])[23]\d{5}(?!\d)', text))
+    return out
+
+
+def norm(title):
+    w = WORDS.findall(title.lower())
+    return ' '.join(w[1:] if w and w[0] == 'the' else w)
+
+
+def fetch(source, rel):
+    if os.path.isdir(source):
+        with open(os.path.join(source, rel), encoding='utf-8', errors='replace') as f:
+            return f.read()
+    req = urllib.request.Request('%s/%s' % (source.rstrip('/'), rel))
+    token = os.environ.get('RETOOLS_READ_TOKEN')
+    if token:
+        req.add_header('Authorization', 'token ' + token)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read().decode('utf-8', errors='replace')
+
+
+class Catalogue:
+    def __init__(self, source):
+        self.held, self.titles, self.by_start = {}, [], {}
+        docs, pubs, refs = (fetch(source, f) for f in FILES)
+        for line in docs.splitlines():
+            f = line.split('\t')
+            if f[0] == 'have' and len(f) >= 2:
+                self.add(' '.join(f[1:2] + f[4:5]), 'docs.tsv ' + f[1], f[4] if len(f) > 4 else '')
+        for line in pubs.splitlines()[1:]:
+            f = line.split('\t')
+            if len(f) >= 4:
+                self.add('%s-%s' % (f[0], f[1]), 'techpubs.tsv', f[3])
+        for line in refs.splitlines():
+            if not NEGATIVE_ROW.search(line):
+                self.add(line, 'references.md', '')
+
+    def add(self, text, where, title):
+        for k in keys(text, loose=where.startswith('docs.tsv')):
+            self.held.setdefault(k, where)
+            self.held.setdefault(k.rsplit('-', 1)[0] if k[:3] in ('007', '108') and k.count('-') == 2 else k, where)
+        for t in re.findall(r'["\u201c]([^"\u201d]{12,140})["\u201d]', title) or [title]:
+            t = norm(t)
+            if len(t.split()) >= 3:
+                self.titles.append((t, where))
+                self.by_start.setdefault(' '.join(t.split()[:3]), []).append((t, where))
+
+    def lookup(self, key):
+        return self.held.get(key)
+
+    def named_in(self, text):
+        """The catalogue entry whose full title the text spells out, or None."""
+        t = norm(text)
+        words = t.split()
+        for i in range(len(words) - 2):
+            for known, where in self.by_start.get(' '.join(words[i:i + 3]), ()):
+                if known in t:
+                    return known, where
+        return None
+
+    def lookup_title(self, title):
+        t = norm(title)
+        if len(t.split()) >= 3:
+            for known, where in self.titles:
+                if t in known:
+                    return where
+        return None
+
+
+def units(root, rel):
+    """(first line number, text) of each paragraph, list item and table row of a page."""
+    cur, start = [], 0
+    for n, line in _lint.prose(root, rel):
+        if not line.strip() or re.match(r'^\s*(?:[-*+]\s|\d+[.)]\s|\||#)', line):
+            if cur:
+                yield start, ' '.join(cur)
+            cur, start = [], n
+        if line.strip():
+            if not cur:
+                start = n
+            cur.append(line.strip())
+    if cur:
+        yield start, ' '.join(cur)
+
+
+def scan(root, cat, notes):
+    for rel in _lint.pages(root):
+        for n, unit in units(root, rel):
+            if unit.lstrip().startswith('#'):
+                continue
+            for k, has_rev in keys(unit).items():
+                if not has_rev and cat.lookup(k):
+                    notes.append((rel, n, k))
+            if not CLAIM.search(unit):
+                continue
+            unit = re.sub(r'\*([^*]+)\*', r'"\1"', unit.replace('**', '').replace('`', ''))
+            clauses = [c for sent in SENTENCE.split(unit) for c in re.split(r'[;|]', sent)]
+            for i, clause in enumerate(clauses):
+                for claim in CLAIM.finditer(clause):
+                    lo = max(0, claim.start() - NEAR_BEFORE)
+                    hi = claim.end() + (NEAR_AFTER if clause[claim.end():].startswith(':') else 0)
+                    scope = clause[lo:hi] + (' ' + clauses[i - 1] if i and PRONOUN.match(clause) else '')
+                    for k in keys(scope):
+                        where = cat.lookup(k)
+                        if where:
+                            yield rel, n, 'not-held-but-held', '%s is held (%s): %s' % (k, where, clause.strip()[:80])
+                    named = cat.named_in(scope)
+                    if named:
+                        yield rel, n, 'not-held-but-held', '"%s" is held (%s): %s' % (named[0][:50], named[1], clause.strip()[:60])
+                    for m in TITLE.finditer(scope):
+                        where = cat.lookup_title(m.group(1))
+                        if where:
+                            yield rel, n, 'not-held-but-held', '"%s" is held (%s): %s' % (m.group(1)[:50], where, clause.strip()[:60])
+
+
+def main():
+    ap = _lint.parser(__doc__)
+    ap.add_argument('--catalogue', help='checkout or raw-file URL of the repository holding the Library catalogue')
+    ap.add_argument('--notes', action='store_true', help='list citations of held documents that name no revision')
+    args = _lint.parse(ap)
+    source = args.catalogue
+    if not source and os.environ.get('GITHUB_SERVER_URL'):
+        source = '%s/%s/origami/raw/branch/main' % (os.environ['GITHUB_SERVER_URL'], os.environ.get('GITHUB_REPOSITORY_OWNER', ''))
+    if not source:
+        print('check-held-docs: no catalogue: pass --catalogue DIR|URL', file=sys.stderr)
+        return 2
+    try:
+        cat = Catalogue(source)
+    except (OSError, ValueError) as e:
+        print('check-held-docs: cannot read the catalogue: %s' % e, file=sys.stderr)
+        return 2
+    notes = []
+    status = _lint.finish(args, 'check-held-docs', list(scan(args.root, cat, notes)),
+                          '# Old findings of check-held-docs. PATH<TAB>RULE<TAB>COUNT<TAB>REASON.')
+    if args.notes:
+        for rel, n, k in notes:
+            print('%s:%d: no-revision: %s' % (rel, n, k))
+    print('check-held-docs: %d citation(s) of a held document name no revision' % len(notes), file=sys.stderr)
+    return status
+
+
+sys.exit(main())
