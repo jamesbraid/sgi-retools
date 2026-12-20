@@ -1,4 +1,4 @@
-"""Shared parts of the Markdown lint tools: the page list, prose without code fences, and counted allowances.
+"""Shared parts of the Markdown lint tools: the page list, prose without code fences or generated regions, and counted allowances.
 
 An allow file holds PATH<TAB>RULE<TAB>COUNT<TAB>REASON, one per line, '#' for comments. It tolerates
 COUNT findings of RULE in PATH; a file with more is reported in full, so the new one can be found.
@@ -15,6 +15,7 @@ from _workspace import find_workspace  # noqa: E402
 
 SKIP = ('root/', 'retools/', 'references/code/', '.cache/')
 GENERATED = re.compile(r'<!--\s*generated\b|^\s*generated\b', re.I)
+REGION_BEGIN = re.compile(r'<!--\s*([\w.-]+):begin\b')
 
 
 def pages(root):
@@ -32,12 +33,20 @@ def pages(root):
 
 
 def prose(root, rel):
-    """(line number, line) for the lines of a page outside fenced code."""
-    fence = False
+    """(line number, line) for the lines of a page outside fenced code and outside tool-written regions
+    (the text between <!-- NAME:begin ... --> and <!-- NAME:end -->, which a generator rewrites)."""
+    fence, region = False, None
     with open(os.path.join(root, rel), encoding='utf-8', errors='replace') as f:
         for n, line in enumerate(f, 1):
             line = line.rstrip('\n')
-            if line.lstrip().startswith(('```', '~~~')):
+            if region:
+                if re.search(r'<!--\s*%s:end\b' % re.escape(region), line):
+                    region = None
+                continue
+            m = None if fence else REGION_BEGIN.search(line)
+            if m:
+                region = m.group(1)
+            elif line.lstrip().startswith(('```', '~~~')):
                 fence = not fence
             elif not fence:
                 yield n, line
