@@ -63,6 +63,11 @@ class LintFixTest(unittest.TestCase):
         self.assertEqual(self.read('b/other.md'), 'See [checks](../a/bridge.md#sources), [dated](../a/bridge.md#from-the-header) '
                          'and [here](../a/bridge.md#registers).\n')
 
+    def test_source_check_that_records_a_review_keeps_its_name(self):
+        self.write('a/bridge.md', '## Source check\n\nChecked 2026-11-21, not by the author. Re-read from the image.\n')
+        self.fix('headings')
+        self.assertTrue(self.read('a/bridge.md').startswith('## Source check\n'))
+
     def test_heading_that_would_repeat_another_is_kept(self):
         self.write('a/bridge.md', '## Sources\n\n## Source check\n')
         self.fix('headings')

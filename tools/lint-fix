@@ -4,7 +4,8 @@
     retools/tools/re-run python3 retools/tools/lint-fix [--repo DIR] [--dry-run] [--letters E=established,I=inferred,U=unknown] RULE...
 
 RULE is one or more of:
-  headings      "Source check(s)" becomes "Sources", "Added from X" becomes "From X", and a trailing "(read 2026-11-25)"
+  headings      "Source check(s)" becomes "Sources" unless the section under it is itself a check record (a "Checked ..."
+                label line), "Added from X" becomes "From X", and a trailing "(read 2026-11-25)"
                 is dropped; links to a renamed heading, in the page and in any other page, are rewritten to match.
                 A heading is left alone when the new name would repeat another heading of the page.
   rating-lists  "established, inferred or unknown" after "Labels", "Grades" or "Ratings" becomes the six ratings, for a
@@ -48,9 +49,19 @@ CELL_WORDS = re.compile(r'^(%s) (%s)((?:[;,] %s %s)*)\.?$' % (PHRASE, WORD, PHRA
 CELL_TAIL = re.compile(r'[;,] (%s) (%s)' % (PHRASE, WORD))
 
 
-def new_heading(text):
+def records_history(lines, n):
+    """True when the section that starts after line n holds a label line such as "Checked 2026-11-21, not by the author."."""
+    for line in lines[n:]:
+        if HEADING.match(line):
+            break
+        if HEADS.LABEL_LINE.match(line):
+            return True
+    return False
+
+
+def new_heading(text, history):
     if re.fullmatch(r'(?i)source checks?', text):
-        return 'Sources'
+        return text if history else 'Sources'
     m = re.match(r'Added from (.+)', text)
     if m:
         return 'From ' + m.group(1)
@@ -79,7 +90,7 @@ def fix_headings(root, rel, lines, eligible, moved):
         if not m:
             continue
         text = m.group(2)
-        new = new_heading(text)
+        new = new_heading(text, records_history(lines, n))
         if new == text or not new:
             continue
         trial = list(lines)
