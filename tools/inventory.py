@@ -1413,8 +1413,8 @@ class Unit:
                 off &= ~a['bit']
                 alias = True
         self.sites[self.img['label']] += 1
-        if value is not None and acc == 'w' and value[0] == 'c':
-            self.sink(win, off, value[1], width, addr)
+        if value is not None and acc == 'w' and value[0] in ('c', 'k'):
+            self.sink(win, off, value, width, addr)
         for d in self.m.decoders:
             if d['window'] != win:
                 continue
@@ -1449,13 +1449,21 @@ class Unit:
         if e['ex'] is None or ex < e['ex']:
             e['ex'] = ex
 
-    def sink(self, win, off, v, width, addr):
+    def sink(self, win, off, value, width, addr):
         for s in self.m.sinks:
             if s.get('window') != win or not self.applies(s, self.img):
                 continue
             lo, hi = num(s.get('lo', 0)), num(s.get('hi', 1 << 40))
             if not (lo <= off < hi):
                 continue
+            if value[0] == 'c':
+                v = value[1]
+            else:
+                # a word with variable payload bits and the token in known bits: `(x << 16) | 0x61`
+                m = num(s.get('value_mask', 0xffffffff))
+                if not s.get('partial_words') or width != 4 or (value[1] | value[2]) & m != m:
+                    continue
+                v = value[1]
             reg = off if s.get('register') else None
             if s.get('first_store_only'):
                 if self.mode != 'shadow':
@@ -1757,6 +1765,8 @@ class Unit:
                 v = s
         elif mn in ('movn', 'movz'):
             v = None
+        if v is None and n == 3 and mn in PARTIAL_OPS:
+            v = partial_word(mn, ops, val)
         setr(d, v)
         if moved:
             regs[('pp', moved[0])] = moved[1]
@@ -1831,6 +1841,44 @@ class Unit:
             if c is not None:
                 return ('c', c)
         return None
+
+
+PARTIAL_OPS = ('sll', 'srl', 'andi', 'ori', 'and', 'or')
+
+
+def known_bits(v):
+    """(bits known to be 1, bits known to be 0) in the low 32 bits of a register value."""
+    if v and v[0] == 'c':
+        u = v[1] & 0xffffffff
+        return u, ~u & 0xffffffff
+    if v and v[0] == 'k':
+        return v[1], v[2]
+    return 0, 0
+
+
+def partial_word(mn, ops, val):
+    """The result of a shift, mask or `or` whose operands are not all constants, as ('k', ones, zeros): the
+    bits it has in common with every value the operands could hold. None when no bit is known."""
+    full = 0xffffffff
+    o1, z1 = known_bits(val(ops[1]))
+    if mn in ('sll', 'srl'):
+        sa = num(ops[2]) & 31
+        if mn == 'sll':
+            ones, zeros = (o1 << sa) & full, ((z1 << sa) & full) | ((1 << sa) - 1)
+        else:
+            ones, zeros = o1 >> sa, (z1 >> sa) | (full & ~(full >> sa))
+    elif mn in ('andi', 'ori'):
+        imm = num(ops[2]) & 0xffff
+        if mn == 'andi':
+            ones, zeros = o1 & imm, z1 | (full & ~imm)
+        else:
+            ones, zeros = o1 | imm, z1 & ~imm
+    else:
+        o2, z2 = known_bits(val(ops[2]))
+        ones, zeros = (o1 & o2, z1 | z2) if mn == 'and' else (o1 | o2, z1 & z2)
+    if ones | zeros == full:
+        return ('c', s32(ones))
+    return ('k', ones, zeros) if ones | zeros else None
 
 
 def meet(a, b):

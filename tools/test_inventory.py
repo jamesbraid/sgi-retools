@@ -900,15 +900,16 @@ class FirstStoreTokens(unittest.TestCase):
            'tokens': {'sources': [{'type': 'stores', 'label': 'fifo', 'window': 'pipe', 'lo': '0x0', 'hi': '0x4000',
                                    'first_store_only': True}]}}
 
-    def tokens(self, body):
+    def tokens(self, body, **source):
         """The constants counted for `body`, one function, each with its site count."""
+        cfg = dict(self.CFG, tokens={'sources': [dict(self.CFG['tokens']['sources'][0], **source)]})
         insns = [[0x1000 + 4 * i] + list(x) + [None, None] for i, x in enumerate(body)]
         img = {'elf': ELFFile(io.BytesIO(GpLiterals.kernel())), 'tmp': 'unused', 'label': 'x/gl.so',
                'path': 'x/gl.so', 'group': {}, 'functab': {}}
         saved = inv.run_objdump, inv.split_runs
         inv.run_objdump, inv.split_runs = (lambda path: [('f', insns)]), (lambda funcs, tab: funcs)
         try:
-            u = inv.Unit(inv.Model(self.CFG), self.CFG, [img]).run()
+            u = inv.Unit(inv.Model(cfg), cfg, [img]).run()
         finally:
             inv.run_objdump, inv.split_runs = saved
         return {k[2]: e['sites'] for k, e in u.tokens.items()}
@@ -925,6 +926,26 @@ class FirstStoreTokens(unittest.TestCase):
                            ('sw', ['$2', '16384($0)']), ('li', ['$5', '9']), ('sw', ['$5', '16384($0)']),
                            ('jr', ['$31']), ('nop', [])])
         self.assertEqual(got, {228: 1, 17: 1})
+
+    PAYLOAD_WORD = [('sll', ['$2', '$4', '16']), ('sll', ['$3', '$5', '16']), ('ori', ['$2', '$2', '0x8e']),
+                    ('sw', ['$2', '16384($0)']), ('jr', ['$31']), ('sw', ['$3', '16384($0)'])]
+
+    def test_a_word_with_payload_above_the_token_counts_when_the_source_asks(self):
+        """`(x << 16) | token`: the low 16 bits are known although the word is not a constant."""
+        self.assertEqual(self.tokens(self.PAYLOAD_WORD, value_mask='0xffff', partial_words=True), {0x8e: 1})
+        self.assertEqual(self.tokens(self.PAYLOAD_WORD, value_mask='0xffff'), {})
+
+    def test_a_word_with_unknown_bits_under_the_mask_does_not_count(self):
+        body = [('sll', ['$2', '$4', '8']), ('ori', ['$2', '$2', '0x8e']), ('sw', ['$2', '16384($0)']),
+                ('jr', ['$31']), ('nop', [])]
+        self.assertEqual(self.tokens(body, value_mask='0xffff', partial_words=True), {})
+        self.assertEqual(self.tokens(body, value_mask='0xff', partial_words=True), {0x8e: 1})
+
+    def test_a_byte_masked_into_the_word_leaves_the_bits_above_it_known(self):
+        body = [('sll', ['$2', '$4', '24']), ('andi', ['$3', '$5', '0xff']), ('sll', ['$3', '$3', '16']),
+                ('or', ['$2', '$2', '$3']), ('ori', ['$2', '$2', '0x61']), ('sw', ['$2', '16384($0)']),
+                ('jr', ['$31']), ('nop', [])]
+        self.assertEqual(self.tokens(body, value_mask='0xffff', partial_words=True), {0x61: 1})
 
 
 @unittest.skipIf(ELFFile is None, 'pyelftools is not installed')
