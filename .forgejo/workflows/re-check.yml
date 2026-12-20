@@ -75,6 +75,8 @@ jobs:
         run: python3 tools/test_check_links.py
       - name: Run the heading lint tests
         run: python3 tools/test_lint_headings.py
+      - name: Run the rating lint tests
+        run: python3 tools/test_lint_ratings.py
       - name: Run the PROM toolkit tests
         run: |
           python3 tools/prom/tests/test_prom.py

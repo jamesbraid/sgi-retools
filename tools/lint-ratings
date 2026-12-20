@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Report rating words in prose and tables that do not follow the six-rating scale.
+
+    retools/tools/re-run python3 retools/tools/lint-ratings [--repo DIR] [--allow FILE] [--write-allow]
+
+The scale is established, observed, software expectation, inferred, approximation, unknown (the same one
+the register maps check). Reported, as file:line: rule: text, with exit status 1:
+  table-cell     a cell in a Grade or Rating column that does not begin with one of the six
+  marker-label   "Rating: X" or "Grade: X" where X is an abbreviation or a word off the scale (confirmed, likely, ...)
+  partial-list   a list of three to five of the six, which reads as if the scale were that short
+Generated pages are skipped. tools/config/lint-ratings-allow.txt (PATH<TAB>RULE<TAB>COUNT<TAB>REASON) tolerates
+COUNT findings of RULE in PATH, for justified exceptions and old debt; --write-allow rewrites it to cover what is found now.
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _lint  # noqa: E402
+
+RATING = r'(?:established|observed|software expectations?|inferred|approximations?|unknown)'
+STARTS_WITH_RATING = re.compile(RATING + r'\b', re.I)
+PLACEHOLDER = re.compile(r'^(?:|[-\u2013\u2014]+|n/?a|none|same|as above|see\b.*)$', re.I)
+GRADE_HEADER = re.compile(r'\b(?:grade|rating)s?\b', re.I)
+NOT_RATING_HEADER = re.compile(r'source|seen use|notes|upgrade', re.I)
+MARKER = re.compile(r'\b(?:rating|grade)s?\*{0,2}\s*[:=]\s*\*{0,2}\s*([A-Za-z][A-Za-z-]*)\b', re.I)
+OFF_SCALE = re.compile(r'^(?:[eiurosEIUROS]|se|confirmed|verified|likely|probable|probably|tentative|speculative|guess|assumed|certain|'
+                       r'uncertain|high|medium|low|partial|unconfirmed|unverified|proven|documented|derived|plausible|suspected)$')
+LIST = re.compile(r'\b%s(?:\*\*|`)?(?:\s*(?:,|;|/|,?\s+or|,?\s+and)\s*(?:\*\*|`)?%s(?:\*\*|`)?)+' % (RATING, RATING), re.I)
+
+
+def word(w):
+    w = re.sub(r's$', '', w.lower())
+    return 'approximation' if w.startswith('approx') else w
+
+
+def table_cells(lines, i):
+    """Findings for the Grade columns of the table whose header is lines[i]; returns them and the next line index."""
+    hdr = _lint.cells(lines[i][1])
+    cols = [k for k, h in enumerate(hdr) if GRADE_HEADER.search(h) and not NOT_RATING_HEADER.search(h)]
+    found, j = [], i + 2
+    while j < len(lines) and lines[j][1].lstrip().startswith('|'):
+        row = _lint.cells(lines[j][1])
+        for k in cols:
+            if k < len(row):
+                text = re.sub(r'[*`_]', '', row[k]).strip()
+                if not STARTS_WITH_RATING.match(text) and not PLACEHOLDER.match(text):
+                    found.append((lines[j][0], 'table-cell', row[k][:80]))
+        j += 1
+    return found, j
+
+
+def scan(root):
+    for rel in _lint.pages(root):
+        lines = list(_lint.prose(root, rel))
+        i = 0
+        while i < len(lines):
+            n, line = lines[i]
+            if line.lstrip().startswith('|') and i + 1 < len(lines) and re.match(r'^\s*\|?\s*:?-{2,}', lines[i + 1][1]):
+                found, i = table_cells(lines, i)
+                for n2, rule, text in found:
+                    yield rel, n2, rule, text
+                continue
+            if not line.lstrip().startswith('|'):
+                for m in MARKER.finditer(line):
+                    if OFF_SCALE.match(m.group(1).lower()) and not STARTS_WITH_RATING.match(m.group(1)):
+                        yield rel, n, 'marker-label', line.strip()[max(0, m.start() - 10):m.start() + 60]
+                for m in LIST.finditer(line):
+                    got = {word(w) for w in re.findall(RATING, m.group(0), re.I)}
+                    if 3 <= len(got) < 6:
+                        yield rel, n, 'partial-list', m.group(0)[:80]
+            i += 1
+
+
+def main():
+    args = _lint.parse(_lint.parser(__doc__))
+    return _lint.finish(args, 'lint-ratings', list(scan(args.root)),
+                        '# Old findings of lint-ratings. PATH<TAB>RULE<TAB>COUNT<TAB>REASON; fix the page and lower the count.')
+
+
+sys.exit(main())
