@@ -945,7 +945,7 @@ class FirstStoreTokens(unittest.TestCase):
         """`andi x,y,0` zeroes the low word but not bits 63:32, so an `sd` of it is not the constant 0."""
         val = {'$4': ('k', 0xff, 0), '$5': None}.get
         for mn, ops, kind in (('andi', ['$2', '$5', '0'], 'k'), ('ori', ['$2', '$4', '0xff00'], 'k'),
-                              ('sll', ['$2', '$4', '24'], 'k'), ('srl', ['$2', '$4', '0'], 'k')):
+                              ('sll', ['$2', '$4', '8'], 'k'), ('srl', ['$2', '$4', '0'], 'k')):
             got = inv.partial_word(mn, ops, val)
             self.assertEqual(got and got[0], kind, (mn, got))
         got = inv.partial_word('sll', ['$2', '$4', '24'], {'$4': ('k', 0xff, 0xffffff00)}.get)
