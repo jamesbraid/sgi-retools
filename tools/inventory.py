@@ -1120,9 +1120,11 @@ class Unit:
             blocks.append((st, starts[k + 1] if k + 1 < len(starts) else n))
         bindex = {st: k for k, (st, en) in enumerate(blocks)}
         preds = collections.defaultdict(int)
+        edges = []
         for k, (st, en) in enumerate(blocks):
             for succ, _ in self.block_succ(insns, index, bindex, st, en, None):
                 preds[succ] += 1
+                edges.append((k, succ))
         IN = [None] * len(blocks)
         IN[0] = dict(entry)
         FIRST = [None] * len(blocks)
@@ -1169,11 +1171,40 @@ class Unit:
                 for _ in self.block_succ(insns, index, bindex, st, en, dict(FIRST[k]), seeds_ret):
                     pass
         self.mode = 'record'
-        self.first_store = set()
+        self.first_stores = collections.defaultdict(list)
         for k, (st, en) in enumerate(blocks):
+            self.cur_block = k
             for _ in self.block_succ(insns, index, bindex, st, en, dict(IN[k] or {}), seeds_ret):
                 pass
+        self.first_stores_flush(len(blocks), edges)
         self.packets_flush()
+
+    def first_stores_flush(self, nblocks, edges):
+        """Count each first-store candidate that no store to the same sink window can have preceded on
+        some path from the function's entry: a function that sends a different token down each branch
+        sends each of them first on its own path."""
+        cands = self.first_stores
+        if not cands:
+            return
+        keys = {c[0] for lst in cands.values() for c in lst}
+        stored = {k: frozenset(c[0] for c in lst) for k, lst in cands.items()}
+        has_pred = {b for _, b in edges}
+        before = [frozenset(keys) if k in has_pred else frozenset() for k in range(nblocks)]
+        before[0] = frozenset()
+        changed = True
+        while changed:
+            changed = False
+            for a, b in edges:
+                new = before[b] & (before[a] | stored.get(a, frozenset()))
+                if new != before[b]:
+                    before[b] = new
+                    changed = True
+        for k, lst in cands.items():
+            seen = set(before[k])
+            for key, args in lst:
+                if key not in seen:
+                    seen.add(key)
+                    self.token(*args)
 
     def block_succ(self, insns, index, bindex, st, en, regs, seeds_ret=None):
         """Run one block; yield (successor block, state on that edge). With regs None, only
@@ -1425,12 +1456,12 @@ class Unit:
             lo, hi = num(s.get('lo', 0)), num(s.get('hi', 1 << 40))
             if not (lo <= off < hi):
                 continue
+            reg = off if s.get('register') else None
             if s.get('first_store_only'):
-                k = (win, lo)
-                if k in self.first_store:
-                    continue
-                self.first_store.add(k)
-            self.token(v, width, s, off if s.get('register') else None)
+                if self.mode != 'shadow':
+                    self.first_stores[self.cur_block].append(((win, lo), (v, width, s, reg)))
+                continue
+            self.token(v, width, s, reg)
 
     def token(self, v, width, s, reg):
         if not self.recording or self.mode == 'shadow':

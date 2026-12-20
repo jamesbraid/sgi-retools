@@ -892,6 +892,42 @@ class GpLiterals(unittest.TestCase):
 
 
 @unittest.skipIf(ELFFile is None, 'pyelftools is not installed')
+class FirstStoreTokens(unittest.TestCase):
+    """A `first_store_only` token source counts the first constant a function stores to its window on each
+    path, not only the first in address order."""
+    CFG = {'windows': [{'name': 'pipe', 'size': '0x10000'}],
+           'bases': [{'type': 'constant', 'lo': '0x4000', 'hi': '0x8000', 'window': 'pipe', 'label': 'fifo'}],
+           'tokens': {'sources': [{'type': 'stores', 'label': 'fifo', 'window': 'pipe', 'lo': '0x0', 'hi': '0x4000',
+                                   'first_store_only': True}]}}
+
+    def tokens(self, body):
+        """The constants counted for `body`, one function, each with its site count."""
+        insns = [[0x1000 + 4 * i] + list(x) + [None, None] for i, x in enumerate(body)]
+        img = {'elf': ELFFile(io.BytesIO(GpLiterals.kernel())), 'tmp': 'unused', 'label': 'x/gl.so',
+               'path': 'x/gl.so', 'group': {}, 'functab': {}}
+        saved = inv.run_objdump, inv.split_runs
+        inv.run_objdump, inv.split_runs = (lambda path: [('f', insns)]), (lambda funcs, tab: funcs)
+        try:
+            u = inv.Unit(inv.Model(self.CFG), self.CFG, [img]).run()
+        finally:
+            inv.run_objdump, inv.split_runs = saved
+        return {k[2]: e['sites'] for k, e in u.tokens.items()}
+
+    def test_each_branch_counts_its_own_first_store(self):
+        got = self.tokens([('li', ['$3', '228']), ('li', ['$2', '17']), ('beq', ['$4', '$0', '101c']), ('nop', []),
+                           ('sw', ['$3', '16384($0)']), ('jr', ['$31']), ('nop', []),
+                           ('sw', ['$2', '16384($0)']), ('sw', ['$0', '16384($0)']), ('jr', ['$31']), ('nop', [])])
+        self.assertEqual(got, {228: 1, 17: 1})
+
+    def test_a_store_after_the_paths_rejoin_is_payload(self):
+        got = self.tokens([('li', ['$3', '228']), ('li', ['$2', '17']), ('beq', ['$4', '$0', '101c']), ('nop', []),
+                           ('sw', ['$3', '16384($0)']), ('j', ['1020']), ('nop', []),
+                           ('sw', ['$2', '16384($0)']), ('li', ['$5', '9']), ('sw', ['$5', '16384($0)']),
+                           ('jr', ['$31']), ('nop', [])])
+        self.assertEqual(got, {228: 1, 17: 1})
+
+
+@unittest.skipIf(ELFFile is None, 'pyelftools is not installed')
 class PacketHeaders(unittest.TestCase):
     """A constant that fits a command-packet header form counts as a site of the register it names when it is
     stored through a buffer pointer, the data words follow it and the pointer is stepped past the packet."""
