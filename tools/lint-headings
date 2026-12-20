@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Report headings and label lines that record how a page was reviewed or changed instead of what is true.
+
+    retools/tools/re-run python3 retools/tools/lint-headings [--repo DIR] [--allow FILE] [--write-allow]
+
+A page states facts. "Review", "Checked against ...", "Not yet checked", "Corrections", dated headings and
+"(added ...)" describe the page's history and belong in the commit log. Prints file:line: rule: text and exits 1 for
+each finding not covered by tools/config/lint-headings-allow.txt (PATH<TAB>RULE<TAB>COUNT<TAB>REASON; a count of
+findings tolerated, for justified exceptions and old debt). --write-allow rewrites that file to cover what is found now.
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _lint  # noqa: E402
+
+HEADING = re.compile(r'^#{1,6}\s+(.*?)\s*#*\s*$')
+HEADING_RULES = (
+    ('review', r'\breview(s|ed)?\b'),
+    ('check-record', r'\b(evidence|independent|source) checks?\b|\bcross-?check|(?<!byte-)\b(re-?)?checked\b|\bchecks (against|of)\b'
+                     r'|\bhow (the|this) page was checked\b'),
+    ('verification-record', r'\bverification (of|against)\b|\bre-?verified\b'),
+    ('review-pass', r'\b(second|third|fourth|fifth) (reading |decode )?pass\b|^pass \d+\b|\(reading pass\)|\(read pass\)'),
+    ('superseded', r'\bsuperseded\b'),
+    ('corrections', r'^corrections\b|\bcorrections? to\b'),
+    ('earlier-text', r'\bearlier (text|pages?|readings?)\b'),
+    ('dated', r'\b20\d\d-\d\d-\d\d\b|\(added\b|^added\b'),
+)
+LABELS = ('Checked and matching|Checked scope|Checked against|Checked \\d{4}|Not yet checked|Not checked|Cross-check|'
+          'Verification (?:note|state)|Corrections?|Superseded|Earlier text|Added|Review')
+LABEL_LINE = re.compile(r'^\s*(?:[-*]\s+)?(?:\*\*)?(?:%s)\b[^.:*]{0,60}\*{0,2}\s*[:.]' % LABELS)
+COMPILED = [(r, re.compile(p, re.I)) for r, p in HEADING_RULES]
+NUMBERING = re.compile(r'^\d+(\.\d+)*[.)]?\s+')
+
+
+def scan(root):
+    for rel in _lint.pages(root):
+        for n, line in _lint.prose(root, rel):
+            m = HEADING.match(line)
+            if m:
+                text = NUMBERING.sub('', re.sub(r'[`*_]', '', m.group(1)))
+                for rule, rx in COMPILED:
+                    if rx.search(text):
+                        yield rel, n, 'heading-' + rule, m.group(1)
+                        break
+            elif LABEL_LINE.match(line):
+                yield rel, n, 'label-line', line.strip()[:100]
+
+
+def main():
+    args = _lint.parse(_lint.parser(__doc__))
+    return _lint.finish(args, 'lint-headings', list(scan(args.root)),
+                        '# Old findings of lint-headings. PATH<TAB>RULE<TAB>COUNT<TAB>REASON; fix the page and lower the count.')
+
+
+sys.exit(main())
