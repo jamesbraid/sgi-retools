@@ -151,7 +151,7 @@ def build():
     cen = census_functions(funcs, spans, labels)
     prefix = re.compile(NAME_PREFIX)
     rules, keep_all = [], set(KEEP_OBJECTS)
-    whole = lambda l: base(l) in keep_all or base(l).startswith('crime.a(')
+    whole = lambda l: base(l) in keep_all or base(l).startswith('crime.a(') or l.startswith('firmware/')
     groups = collections.defaultdict(list)
     partial = []
     for l in labels:

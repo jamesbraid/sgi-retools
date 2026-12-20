@@ -24,6 +24,23 @@ class IsBig(unittest.TestCase):
         self.assertFalse(gen_scope.is_big('IP27/usr/cpu/sysgen/IP27boot/oncrpc.a(kauth_unix.o)'))
 
 
+class Build(unittest.TestCase):
+    def test_a_prom_image_stays_whole_in_scope(self):
+        """A firmware image is scanned for registers throughout and fits no object class."""
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'tools', 'configs'))
+            os.makedirs(os.path.join(tmp, 'generated', 'inventory'))
+            row = {'binary': 'firmware/p.img(p)', 'name': 'f', 'size': 0, 'address': '0x0'}
+            with open(os.path.join(tmp, 'generated', 'inventory', 'functions.jsonl'), 'w') as f:
+                f.write(json.dumps(row) + '\n')
+            saved = gen_scope.REPO, gen_scope.LAYOUT
+            gen_scope.REPO, gen_scope.LAYOUT = tmp, gen_scope.Layout(tmp)
+            try:
+                self.assertEqual(gen_scope.build()[0], [])
+            finally:
+                gen_scope.REPO, gen_scope.LAYOUT = saved
+
+
 class CensusFunctions(unittest.TestCase):
     def test_a_config_without_images_does_not_stop_the_scan(self):
         """A reset-values config sits beside the census configs in tools/configs and lists no images."""
