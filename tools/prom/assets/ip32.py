@@ -288,6 +288,18 @@ def bdf_glyph(code, e, rows):
             'yoffset': e.yoffset, 'advance': e.advance, 'rows': rows}
 
 
+def atlas_file(r, out, doc, rel, address, grade, rows, entries):
+    """Write the glyphs that have pixels as one sheet and record each cell in doc['atlas'] by entry index."""
+    items = [(i, rows[i]) for i in range(len(entries)) if rows[i]]
+    if not items:
+        return
+    sheet, cells = glyphs.atlas(items)
+    doc['atlas'] = {'file': rel.split('/')[-1], 'width': len(sheet[0]), 'height': len(sheet),
+                    'cells': [{'index': i, 'x': cells[i][0], 'y': cells[i][1], 'width': entries[i].width,
+                               'height': entries[i].height} for i, _ in items]}
+    r.add(out, 'font', rel.split('/')[-1][:-4] + ' atlas', rel, png.mask_png(sheet), address, grade, format='png mask')
+
+
 def fonts(r, out):
     routine, recs = find_font_records(r)
     lookup = find_lookup(r)
@@ -312,6 +324,7 @@ def fonts(r, out):
                                 advance=e.advance, **({} if rows[i] else {'drawable': False}))
                            for i, e in enumerate(entries)]}
         grade = 'inferred' if k == 1 else 'established'      # the page rates font 1's role inferred
+        atlas_file(r, out, doc, 'assets/font-%d.png' % k, bitmap, grade, rows, entries)
         r.add(out, 'font', 'font %d' % k, 'assets/font-%d.json' % k, dumps(doc), bitmap, grade)
         if k == 1:
             chars = [bdf_glyph(c, entries[c], rows[c]) for c in range(min(7, n)) if rows[c]]
@@ -365,6 +378,7 @@ def tagline(r, out):
            'index': lst, 'index_rule': 'one entry per character, spaces included; the list ends at a 0xff byte (not listed)',
            'entries': [dict(index=i, off=e.off, width=e.width, height=e.height, xoffset=e.xoffset, yoffset=e.yoffset,
                             advance=e.advance, **({} if rows[i] else {'drawable': False})) for i, e in enumerate(entries)]}
+    atlas_file(r, out, doc, 'assets/tagline.png', pool, 'established', rows, entries)
     r.add(out, 'font', 'tagline glyphs', 'assets/tagline.json', dumps(doc), pool, 'established')
     chars = [bdf_glyph(i, e, rows[i]) for i, e in enumerate(entries) if rows[i]]
     top = max(c['yoffset'] + c['height'] for c in chars)

@@ -434,8 +434,8 @@ it wants, or finds none, refuses the image rather than guessing.
 | `palette.json`, `palette.png` | the routine holding the three ramp increments, run to read its set-entry calls; the ramp's sums are recovered from the registers that hold them |
 | `gradient.json` | the one routine with the `0xa00000` divide, `0x600000` base and shift by 16 |
 | `layout.json` | the menu draw and background draw routines, by the 1051-pixel width test and their immediates |
-| `font-N.json`, `font-N.bdf` (N = 0 to 3) | the routine storing four `{bitmap, table, height, descent}` records; entry counts from the table layout; the character lookup routine's rule is recorded as data |
-| `tagline.json`, `tagline.bdf` | the routine that ends a byte list on `0xff`, and its three table pointers |
+| `font-N.json`, `font-N.bdf`, `font-N.png` (N = 0 to 3) | the routine storing four `{bitmap, table, height, descent}` records; entry counts from the table layout; the character lookup routine's rule is recorded as data; the PNG is an atlas of the drawable glyphs (white ink on transparent), each cell listed in the JSON's `atlas` |
+| `tagline.json`, `tagline.bdf`, `tagline.png` | the routine that ends a byte list on `0xff`, and its three table pointers |
 | `icons/icons.json`, `icons/*.png` | five-word icon objects in the data chunk; menu use from the menu builder's stores, dialog use from its table; a composite and one mask per layer |
 | `logo.png` | the 494 by 237 run-length rows ending at the words 494 and 237; an alpha mask (ink opaque white) |
 | `tunes.json` | the jump table the play routine bounds at 11, its stubs run to the shared path; 11 tunes and 64 voices with named fields |

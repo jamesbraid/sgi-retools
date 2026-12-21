@@ -54,6 +54,19 @@
   },
   {
    "kind": "font",
+   "name": "font-0 atlas",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105b970",
+    "offset": "0x5b980"
+   },
+   "file": "assets/font-0.png",
+   "grade": "established",
+   "sha256": "245aed6be29edaa7e615bffd97aa6d38c18c3c7452e3766d0cb5655f3f30e37b",
+   "format": "png mask"
+  },
+  {
+   "kind": "font",
    "name": "font 0",
    "address": {
     "segment": "firmware",
@@ -62,7 +75,7 @@
    },
    "file": "assets/font-0.json",
    "grade": "established",
-   "sha256": "b90ea3d47703b1a9289e6b3b38d0e166fe1aa76ef88e7068fb886613bfa11994"
+   "sha256": "322540b329134aeb3956dc49c7bde095d6480477048c5fd8da9c191a355f95cb"
   },
   {
    "kind": "font",
@@ -79,6 +92,19 @@
   },
   {
    "kind": "font",
+   "name": "font-1 atlas",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105cffc",
+    "offset": "0x5d00c"
+   },
+   "file": "assets/font-1.png",
+   "grade": "inferred",
+   "sha256": "2d70d80c94350d42de4b1eaf40018a03aa93175912a88508602794c0dff4bc3e",
+   "format": "png mask"
+  },
+  {
+   "kind": "font",
    "name": "font 1",
    "address": {
     "segment": "firmware",
@@ -87,7 +113,7 @@
    },
    "file": "assets/font-1.json",
    "grade": "inferred",
-   "sha256": "53f06f2a169fff5e1c7b42cf7b49dbdea2795f6f090393bbd71d6f8ee0963a3d"
+   "sha256": "85e9854efa93bacc30b39e9a366d550e1c5c4b3fd73d4295a3ab65301cc1cee9"
   },
   {
    "kind": "font",
@@ -104,6 +130,19 @@
   },
   {
    "kind": "font",
+   "name": "font-2 atlas",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105d08c",
+    "offset": "0x5d09c"
+   },
+   "file": "assets/font-2.png",
+   "grade": "established",
+   "sha256": "99c15e7b0b850c7446c1eaf447814d9274f7388dc69917f94fd67f9a9f57b620",
+   "format": "png mask"
+  },
+  {
+   "kind": "font",
    "name": "font 2",
    "address": {
     "segment": "firmware",
@@ -112,7 +151,7 @@
    },
    "file": "assets/font-2.json",
    "grade": "established",
-   "sha256": "747ac939a408d710ad9c7d4b7dd53a975eef1738495fc77e8faf144579b3bf9a"
+   "sha256": "ad593450c18a3552b414210e918404f3af90f1400d22f326ef3f74976fcc9512"
   },
   {
    "kind": "font",
@@ -129,6 +168,19 @@
   },
   {
    "kind": "font",
+   "name": "font-3 atlas",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105e2e4",
+    "offset": "0x5e2f4"
+   },
+   "file": "assets/font-3.png",
+   "grade": "established",
+   "sha256": "8e7a5b1a67d5bd1ed4a81a6a117a7135de417fd9fd06619f75f886c420b43f7d",
+   "format": "png mask"
+  },
+  {
+   "kind": "font",
    "name": "font 3",
    "address": {
     "segment": "firmware",
@@ -137,7 +189,7 @@
    },
    "file": "assets/font-3.json",
    "grade": "established",
-   "sha256": "cbc85358177dd7787ece17ae7f5dddc181c5a0d975898a398ed5c908a31d9b97"
+   "sha256": "81b8c488f82df7cff869f6363645df3f642eead04263122832b82b9274d1907a"
   },
   {
    "kind": "font",
@@ -154,6 +206,19 @@
   },
   {
    "kind": "font",
+   "name": "tagline atlas",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105fc90",
+    "offset": "0x5fca0"
+   },
+   "file": "assets/tagline.png",
+   "grade": "established",
+   "sha256": "8a07d09a7a57cfd3176772a679f76db68f1c87719c7e3a83785b5bda706a9fb6",
+   "format": "png mask"
+  },
+  {
+   "kind": "font",
    "name": "tagline glyphs",
    "address": {
     "segment": "firmware",
@@ -162,7 +227,7 @@
    },
    "file": "assets/tagline.json",
    "grade": "established",
-   "sha256": "ec0e2b8e1a2b1e08ccf46ee8867dd88d5c3850b3ac2c47f4689e35e45e64b297"
+   "sha256": "03cfb72a7db657763b9ccd81a29fddd8f014c39655664366cfcddad3765f858f"
   },
   {
    "kind": "font",

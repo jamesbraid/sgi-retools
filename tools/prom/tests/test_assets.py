@@ -103,6 +103,12 @@ class Glyphs(unittest.TestCase):
         self.assertIn('FONT_ASCENT 5\nFONT_DESCENT 2', text)
         self.assertIn('DWIDTH 5 0', text)
 
+    def test_atlas_packs_glyphs_with_a_gap_and_wraps_at_the_width(self):
+        a, b = [[1, 0], [1, 1]], [[1, 1, 1]]
+        sheet, cells = glyphs.atlas([('a', a), ('b', b)], width=4)
+        self.assertEqual(cells, {'a': (0, 0), 'b': (0, 3)})
+        self.assertEqual(sheet, [[1, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 0]])
+
 
 BASE = 0x81000000
 
@@ -309,6 +315,16 @@ class Ip32Fonts(unittest.TestCase):
         want = '\n'.join('%06X' % int(''.join('1' if v else '0' for v in row).ljust(24, '0'), 2) for row in reversed(rows))
         self.assertIn('ENCODING 33\nSWIDTH 0 0\nDWIDTH 18 0\nBBX 17 4 1 2\nBITMAP\n' + want + '\nENDCHAR', text)
         self.assertIn('CHARS 3', text)       # codes 0x20 to 0x22; every higher code is past the 3 entries
+
+    def test_the_atlas_png_holds_the_glyph_at_the_cell_the_json_gives(self):
+        self.run_fonts()
+        doc = self.doc(2)
+        with open(os.path.join(self.dir, 'assets/font-2.png'), 'rb') as f:
+            width, height, _, px = png.decode(f.read())
+        self.assertEqual((width, height), (doc['atlas']['width'], doc['atlas']['height']))
+        cell = doc['atlas']['cells'][1]
+        top = [[px[2 * ((cell['y'] + r) * width + cell['x'] + c)] and 1 for c in range(cell['width'])] for r in range(cell['height'])]
+        self.assertEqual(top, [[int(v) for v in row] for row in reversed(self.SPECS[2][1][0])])
 
     def test_font_1_entries_answer_to_the_codes_below_7_only(self):
         self.run_fonts()

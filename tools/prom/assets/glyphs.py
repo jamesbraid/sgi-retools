@@ -49,6 +49,24 @@ def decode_rle(data, width, height):
     return rows, pos
 
 
+def atlas(items, width=256):
+    """Pack glyph bitmaps left to right in rows with a one-pixel gap. items: (key, rows bottom first). Returns the
+    sheet's rows top first as lists of 0/1 and {key: (x, y)} of each glyph's top-left corner."""
+    cells, x, y, band = {}, 0, 0, 0
+    for key, rows in items:
+        w, h = len(rows[0]), len(rows)
+        if x and x + w > width:
+            x, y, band = 0, y + band + 1, 0
+        cells[key] = (x, y)
+        x, band = x + w + 1, max(band, h)
+    sheet = [[0] * max(width, 1) for _ in range(y + band)]
+    for key, rows in items:
+        cx, cy = cells[key]
+        for r, row in enumerate(rows[::-1]):
+            sheet[cy + r][cx:cx + len(row)] = row
+    return sheet, cells
+
+
 def bdf(name, height, descent, glyphs):
     """A BDF 2.1 font. glyphs: dicts with encoding, name, width, height, xoffset, yoffset, advance, rows (bottom
     row first). The bitmap origin and offsets are the PROM's: the glyph's bottom-left is at pen + (xoffset, yoffset)."""

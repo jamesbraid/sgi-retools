@@ -204,7 +204,7 @@ class RealAssets(unittest.TestCase):
     def test_every_output_is_listed_with_its_hash_and_source_address(self):
         for _ in self.each():
             files, out = assets_of(load(self.full(_)))
-            self.assertEqual(len(files), 106)
+            self.assertEqual(len(files), 111)
             for f in files:
                 with open(os.path.join(out, f['file']), 'rb') as g:
                     self.assertEqual(hashlib.sha256(g.read()).hexdigest(), f['sha256'])
@@ -293,7 +293,7 @@ class RealAssets(unittest.TestCase):
                 with open(os.path.join(out, os.path.basename(path) + '.prom.json')) as f:
                     doc = json.load(f)
                 validate(doc)
-                self.assertEqual(len(doc['assets']), 106)
+                self.assertEqual(len(doc['assets']), 111)
                 self.assertEqual(doc['assets'], assets_of(load(self.full(prefix)))[0])
 
 
