@@ -50,6 +50,15 @@ headings need no renaming; the table points at them.
 
 `Checklist: complete` in that section declares the page done. Leave it out while the page is in progress.
 
+## Recording a cold read
+
+A page can end with a `## Cold read` section holding a line that reads
+`Last read at <commit> on <YYYY-MM-DD>: <N> gaps fixed, <M> hardware-only, <K> model approximations listed below.`,
+followed by one bullet per model approximation. The report marks the page current when its text outside that
+section is unchanged since that commit, stale when it was edited or the commit cannot be shown, and none when
+there is no section. A repository that wants `--check` to fail a complete page without a current cold read sets
+`{"require_cold_read": true}` in `tools/config/checklist.json`.
+
 ## Checking
 
 ```sh
@@ -57,6 +66,7 @@ retools/tools/re-run python3 retools/tools/checklist.py            # report
 retools/tools/re-run python3 retools/tools/checklist.py --check    # fail on a complete page with an absent row
 ```
 
-The report counts filled, not applicable, unknown and absent sections per page and in total, then lists
-the devices with no checklist table: the to-do list. `--check` fails only for pages that declare
-themselves complete, so a repository can run it in CI as a report first and rely on it once it is done.
+The report counts filled, not applicable, unknown and absent sections per page and in total, adds the cold read
+counts with the stale and unread pages, then lists the devices with no checklist table: the to-do list.
+`--check` fails only for pages that declare themselves complete, so a repository
+can run it in CI as a report first and rely on it once it is done.

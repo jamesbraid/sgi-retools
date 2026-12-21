@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -100,6 +101,38 @@ class ChecklistTest(unittest.TestCase):
     def test_complete_page_passes(self):
         self.page('ok', '# Ok\n\n## Registers\n\n' + table(full(), '\nChecklist: complete\n'))
         self.assertEqual(self.run_tool('--check')[0], 0)
+
+    def commit(self, msg):
+        git = ['git', '-C', self.tmp.name, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
+        subprocess.run([*git, 'add', '-A'], check=True)
+        subprocess.run([*git, 'commit', '-qm', msg], check=True)
+        return subprocess.run([*git, 'rev-parse', '--short=12', 'HEAD'], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_cold_read_current_then_stale(self):
+        subprocess.run(['git', '-C', self.tmp.name, 'init', '-q'], check=True)
+        body = '# X\n\n## Registers\n\n' + table(full(), '\nChecklist: complete\n')
+        self.page('x', body)
+        self.page('y', body)
+        sha = self.commit('pages')
+        stamp = '\n## Cold read\nLast read at %s on 2026-12-21: 3 gaps fixed, 2 hardware-only, 1 model approximations listed below.\n- a\n'
+        self.page('x', body + stamp % sha)                    # the stamp's own commit must not make it stale
+        self.commit('stamp x')
+        rc, out, _ = self.run_tool()
+        self.assertIn('cold read: current 1, stale 0, none 1', out)
+        self.assertIn('cold read current 2026-12-21', out)
+        self.page('x', body.replace('# X', '# X changed') + stamp % sha)
+        self.commit('edit x')
+        rc, out, _ = self.run_tool()
+        self.assertIn('cold read: current 0, stale 1, none 1', out)
+        self.assertIn('stale cold read: x\n', out)
+        self.assertEqual(self.run_tool('--check')[0], 0)      # report only, unless the repository opts in
+        os.makedirs(os.path.join(self.tmp.name, 'tools', 'config'))
+        with open(os.path.join(self.tmp.name, 'tools', 'config', 'checklist.json'), 'w') as f:
+            f.write('{"require_cold_read": true}')
+        rc, _, err = self.run_tool('--check')
+        self.assertEqual(rc, 1)
+        self.assertIn('x: declared complete without a current cold read (stale)', err)
 
 
 if __name__ == '__main__':

@@ -9,10 +9,14 @@ One line, "Not applicable (algorithms, board wiring): reason", marks several sec
 Prints one line per page with a table, the repository totals, and the devices with no checklist yet:
 that list is the to-do list. --check also fails when a page that says "Checklist: complete" has a
 section that is neither answered, not applicable nor marked unknown with a settling route.
+A "Cold read" section (docs/checklist.md) dates a review: each line also says whether the page has one and
+whether the page changed since. A repository can make --check require a current one (tools/config/checklist.json).
 """
 import argparse
+import json
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +32,8 @@ STATES = ('filled', 'not applicable', 'unknown', 'absent')
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 CHECKLIST = re.compile(r'behaviou?r checklist', re.I)
 NA_LINE = re.compile(r'^\s*not applicable\s*\(([^)]*)\)\s*:\s*\S', re.I | re.M)
+COLD_READ = re.compile(r'^cold read$', re.I)
+STAMP = re.compile(r'last read at\s+`?([0-9a-f]{7,40})`?\s+on\s+(\d{4}-\d{2}-\d{2})', re.I)
 COMPLETE = re.compile(r'^\s*checklist:\s*complete\b', re.I | re.M)
 LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)\)')
 
@@ -53,19 +59,25 @@ def headings(text):
     return out
 
 
+def section_span(lines, title):
+    """(heading index, end index) of the section whose heading matches title: it ends at the next heading of
+    the same rank or higher."""
+    start = rank = None
+    for i, line in enumerate(lines):
+        m = HEADING.match(line)
+        if start is None:
+            if m and title.search(m.group(2)):
+                start, rank = i, len(m.group(1))
+        elif m and len(m.group(1)) <= rank:
+            return start, i
+    return None if start is None else (start, len(lines))
+
+
 def checklist_section(text):
     """The lines under the Behaviour checklist heading, up to the next heading of the same rank or higher."""
-    lines, body, rank = text.splitlines(), None, 0
-    for line in lines:
-        m = HEADING.match(line)
-        if body is None:
-            if m and CHECKLIST.search(m.group(2)):
-                body, rank = [], len(m.group(1))
-        elif m and len(m.group(1)) <= rank:
-            break
-        else:
-            body.append(line)
-    return body
+    lines = text.splitlines()
+    span = section_span(lines, CHECKLIST)
+    return None if span is None else lines[span[0] + 1:span[1]]
 
 
 def cells(line):
@@ -123,6 +135,47 @@ def read_page(page):
     return counts, bool(COMPLETE.search('\n'.join(body))), missing
 
 
+def cold_read(page):
+    """('none' | 'stale' | 'current', date) from the page's Cold read section.
+
+    Current means the page outside that section is what it was at the stamped commit. Comparing text, not the
+    page's last commit, keeps the commit that adds the stamp from making it stale. A commit git cannot show
+    is stale.
+    """
+    lines = read(page).splitlines()
+    span = section_span(lines, COLD_READ)
+    m = span and STAMP.search('\n'.join(lines[span[0]:span[1]]))
+    if not m:
+        return 'none', None
+    sha, date = m.groups()
+    then = subprocess.run(['git', '-C', os.path.dirname(page), 'show', '%s:./%s' % (sha, os.path.basename(page))],
+                          capture_output=True, text=True, errors='replace')
+    if then.returncode:
+        return 'stale', date
+    old = then.stdout.splitlines()
+    gone = section_span(old, COLD_READ)
+    if gone:
+        old = old[:gone[0]] + old[gone[1]:]
+    same = '\n'.join(old).rstrip() == '\n'.join(lines[:span[0]] + lines[span[1]:]).rstrip()
+    return ('current' if same else 'stale'), date
+
+
+def require_cold_read(root):
+    """True when tools/config/checklist.json sets "require_cold_read": --check then fails a complete page
+    without a current cold read."""
+    path = os.path.join(root, 'tools', 'config', 'checklist.json')
+    if not os.path.isfile(path):
+        return False
+    with open(path, encoding='utf-8') as f:
+        try:
+            cfg = json.load(f)
+        except ValueError as e:
+            sys.exit('%s: %s' % (path, e))
+    if set(cfg) - {'require_cold_read'}:
+        sys.exit('%s: unknown key %s' % (path, ', '.join(sorted(set(cfg) - {'require_cold_read'}))))
+    return bool(cfg.get('require_cold_read'))
+
+
 def scan(root):
     """{unit: result of read_page, or None} for every directory under devices/."""
     top = os.path.join(root, 'devices')
@@ -143,8 +196,11 @@ def main(argv=None):
     ap.add_argument('--check', action='store_true',
                     help='fail when a page that declares itself complete has an absent section')
     args = ap.parse_args(argv)
-    results = scan(find_workspace(args.repo))
+    root = find_workspace(args.repo)
+    results = scan(root)
+    need_read = require_cold_read(root)
     total = dict.fromkeys(STATES, 0)
+    reads = {'current': [], 'stale': [], 'none': []}
     todo, bad = [], 0
     for unit, res in results.items():
         if res is None:
@@ -153,15 +209,24 @@ def main(argv=None):
         counts, complete, missing = res
         for s in STATES:
             total[s] += counts[s]
-        print('%-28s filled %2d  not applicable %2d  unknown %2d  absent %2d%s' % (
+        state, date = cold_read(os.path.join(root, 'devices', unit, 'README.md'))
+        reads[state].append(unit)
+        print('%-28s filled %2d  not applicable %2d  unknown %2d  absent %2d%s  cold read %s%s' % (
             unit, counts['filled'], counts['not applicable'], counts['unknown'], counts['absent'],
-            '  complete' if complete else ''))
+            '  complete' if complete else '', state, ' ' + date if date else ''))
+        if args.check and need_read and complete and state != 'current':
+            print('%s: declared complete without a current cold read (%s)' % (unit, state), file=sys.stderr)
+            bad += 1
         if args.check and complete and missing:
             print('%s: declared complete but lacks: %s' % (unit, ', '.join(missing)), file=sys.stderr)
             bad += 1
     print('devices %d, with a checklist %d, without %d; sections filled %d, not applicable %d, unknown %d, absent %d' % (
         len(results), len(results) - len(todo), len(todo), total['filled'], total['not applicable'],
         total['unknown'], total['absent']))
+    print('cold read: current %d, stale %d, none %d' % tuple(len(reads[k]) for k in ('current', 'stale', 'none')))
+    for label, key in (('stale cold read', 'stale'), ('no cold read', 'none')):
+        if reads[key]:
+            print('%s: %s' % (label, ' '.join(reads[key])))
     if todo:
         print('no checklist yet: ' + ' '.join(todo))
     return 1 if bad else 0
