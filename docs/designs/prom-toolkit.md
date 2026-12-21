@@ -88,7 +88,7 @@ code. The result is that container decoding has been written several times and t
 | `src/dev/prom_image.rs`, `iris-prom` | iris, Rust | Emulator-side decoder (installer header, promgen64 container, nested records, banners); `iris-prom download`, `pack`, `show`, `extract --segment` | Left alone; an emulator needs its own runtime decoder. Hand-run agreement checks are described under [Tests](#tests) |
 | `hw/mips/sgi/prom-image.c` | QEMU, C | The decoder iris's was ported from; its manual page is `docs/system/mips/sgi/prom-image.rst` | Left alone, same reason |
 | `src/coffdump.rs` | iris, Rust | ECOFF header and symbolic-header dumper | Left alone |
-| `ESTFBINR` readers (`tools/sysco/`, `objects.py est_layout`) | sgi-retools, Origami | System-controller firmware containers | Out of scope; already served by `firmware_layout.py` |
+| `ESTFBINR` readers (`tools/sysco/`, `objects.py est_layout`) | sgi-retools, Origami | System-controller firmware containers | Covered by the `estf` plug-in (below); `firmware_layout.py` and the sysco readers stay for the inventory |
 
 So the 64-bit promgen container has four implementations (QEMU in C, iris in Rust, sgi-retools and
 Origami in Python), banner scanning two, and ECOFF reading three. The O2 flash segments (`SHDR`), the IO4
@@ -261,7 +261,48 @@ compression, decoded length, decoded sha256, load, entry, format, regions, check
 | `io4-segmented` (`JKSW`, `SEG2`, `_LZW`) | chips IO4 payload page | record halfword sums; decoded length and byte sum; the `0xce0` offset bias is applied and recorded, not hidden |
 | `promgen64` | QEMU manual page; existing sgi-retools and Origami scripts | decoded length and additive byte sum; nested segments found by magic search |
 | `visws-flash` (`SHDR` section table, byte-pair packed modules; the Visual Workstation 320/540) | chips Visual Workstation firmware page | each packed module expands to its table length and ends within three bytes of the next source; the table and module words sum to zero |
+| `estf` (`ESTFBINR`, the L1 and L2 controller images) | sysco `software/firmware/l1/image-layout.md` and `l2/image-layout.md`; the bytes of the ten catalogued images | last address minus load plus one equals the body length; the L2 image record sums to zero |
 | `elf`, `ecoff`, `gzip`, `lzw` | public formats | ELF and ECOFF header consistency; gzip CRC; decoded length |
+
+### Controller firmware (L1 and L2)
+
+Evidence for the `estf` plug-in, read from the five L1 and five L2 images the catalogue holds (IRIX 6.5.9 to 6.5.14
+installs; boards `l1` and `l2`, unpublished) and from the 6.5.30 pair for the package directory. Grades follow the
+chips pages: established is read from the bytes here and agrees with sysco's separate reading.
+
+- **Container (established).** `ESTFBINR`, then big-endian words: load address at 0x08, last address at 0x0c (inclusive,
+  so body length is last minus load plus one), `0xff000000`, zero, and load and last again. Where the body starts
+  depends on the header form: a word other than `0xffffffff` at 0x20 means a 0x20-byte header (6.5.9); otherwise 0x24
+  is a revision and a revision below 3 means a 0x28-byte header, 3 and above 0x2c bytes, plus a package directory
+  (count at 0x2c, offset and length pairs from 0x30) when bit 1 of the flags at 0x28 is set. The rule puts every body
+  where file size minus body length says it starts, in all ten images, and agrees with the updater's header test
+  that sysco read.
+- **L1 CPU (established).** Load address `0xffe00000`; the body opens with a stack pointer `0x301017fc` and a reset
+  vector `0xffe00400` inside the body, the 68k-family vector table; the image carries the copyright string of the
+  Nucleus PLUS real-time kernel for the `MCF5204/06` (ColdFire). Big-endian. The body is two copies of the program
+  (banks 0x70000 apart), so every string and table appears twice.
+- **L2 CPU (established).** Load address `0xfe000000`; the code at body+0x100 is big-endian PowerPC: it writes MSR and SRR1,
+  then loads SPR 0x27e (the MPC8xx internal memory map base) with `0xfa200000`, and `blr` words follow. Two 256 KiB
+  loader slots, then the kernel as a gzip stream that inflates (CRC checked) to a Linux 2.2.13 or 2.4.x kernel
+  linked at 0, then a root file system (a gzip ext2 RAM disk in 6.5.9 to 6.5.12, ext2 magic checked on 6.5.9 and
+  6.5.12; a cramfs from 6.5.13) and the image record. The record's address is the first word of the second slot; its eight words sum to zero in
+  all five images, and its fifth and sixth words point at the build stamp and the release strings.
+- **What promkit writes.** `identify` names the container `estf` and the CPU, and lists ARM segments it carves but
+  does not decode. `unpack` writes one segment per package (`l1`, `l2`, or `pkg0`... for a directory) and, for the L2,
+  the inflated `kernel` as a child. `facts` adds the banners (`SGI SN1 L1 Controller`, the Nucleus copyright, the L2
+  ROM and boot loader banners, the kernel's `Linux version`), the build stamp with its release (`20010322143728 1.4.1`),
+  and for the L1 the console command table: 284 to 326 records of 108 bytes (`l1.commands`, layout
+  `layouts/l1.toml`), each with its first two pattern words, handler address, help text and hidden flag.
+- **Not done.** The Linux packages of an L1 container (load address 0, little-endian cramfs) are carved, not decoded.
+  The L2 root file system is not carved. The command table finder covers the 108-byte record of 6.5.9 to 6.5.15; the
+  later 68-byte record (sysco `console-command-tables.md`) has no layout yet, so an image of that kind lists
+  strings and no table. The L2 command interpreter lives in the root file system's user-space daemon, so the L2
+  has no table. The `version` of the L1 is the string next to the build stamp, which differs from the release the
+  IRIX notes name in one image (6.5.14: `1.8.1` beside the stamp, `1.8.0` elsewhere).
+- **Families.** `l1` and `l2` publish into chips `software/firmware/l1-sysco/`. The IP6 PROM (4D/20) goes to `ip20/`: it
+  shares 210 of its 833 long strings with the IP12 monitor and 188 with IP20, and the family's asset page already reads
+  it with IP12. The IP5 PROM (Power Series, banner `IP5 OPT`, also naming IP7 and IP9) gets `ip5/`: it shares 25
+  of its 313 such strings with IP12 and 20 with IP20 (99 with IP17), and the board is a different machine line.
 
 The SN2 FIT is already handled by its own Ghidra import and is not repeated.
 
