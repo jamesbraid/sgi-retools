@@ -119,6 +119,17 @@ class LintFixTest(unittest.TestCase):
         self.assertEqual(self.read('a/bridge.md'), '## The window (established)\n\nSee [it](#the-window-established).\n')
         self.assertEqual(self.read('b/other.md'), 'See [it](../a/bridge.md#the-window-established).\n')
 
+    def test_labels_drop_the_article_of_a_bold_name_and_hedge_toward_inferred(self):
+        self.write('a/bridge.md', 'Labels follow [AGENTS.md](../AGENTS.md): %s.\n\nIt is an **observed**: a capture. For the chip it is at best an **software expectation**.\n' % SIX)
+        self.fix('labels')
+        self.assertEqual(self.read('a/bridge.md'), 'Labels follow [AGENTS.md](../AGENTS.md): established, inferred, unknown.\n\n'
+                         'It is **established**: a capture. For the chip it is at best **inferred**.\n')
+
+    def test_labels_recount_the_scale_unless_the_line_speaks_of_qemu(self):
+        self.write('a/bridge.md', 'Each fact carries one of six ratings.\n\nThe six ratings of the QEMU manual page.\n')
+        self.fix('labels')
+        self.assertEqual(self.read('a/bridge.md'), 'Each fact carries one of three labels.\n\nThe six ratings of the QEMU manual page.\n')
+
     def test_labels_in_a_register_map(self):
         self.write('d/registers.toml', 'a = { value = 1, grade = "software expectation", doc = "Read (observed, a capture)." }\n'
                    'reset_grade = "approximation"\ngrade = "established"\n')

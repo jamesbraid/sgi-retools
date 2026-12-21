@@ -89,6 +89,8 @@ CLOSED_BEFORE = re.compile(r'[,;]\s+(?:\*\*|\*|`)?\Z')
 CLOSED_AFTER = re.compile(r'(?:\*\*|\*|`)?(?:\s*[)\]|:;.]|,\s)')
 NOUN_BEFORE = re.compile(r'\b(?:the|this|that|these|those|of|any|no|each|every|such|its|their|our|per)\s+(?:\*\*|\*|`|")?\Z', re.I)
 ARTICLE_BEFORE = re.compile(r'\b(?:an?)\s+\Z', re.I)
+ARTICLE_MARK = re.compile(r'\b(an?)\s+((?:\*\*|\*|`)?)\Z', re.I)
+HEDGE_BEFORE = re.compile(r'\b(?:at\s+(?:best|most)|only|merely|just|no\s+more\s+than)\s+(?:an?\s+)?(?:\*\*|\*|`)?\Z', re.I)
 # A sentence that defines a finer label (the page needs it deleted, not moved to a label it does not define).
 DEFINES = re.compile(r'(?:%s)["*`]*\s+(?:means|names|is what|is the|are what|stands for)\b' % FINER_WORD, re.I)
 DUPLICATE = re.compile(r'\b(established|inferred)(\*\*|`)?(?:,%s(?:(?:and|or)%s)?|%s(?:and|or)%s)(?:\*\*|`)?\1\b(?![ \t]*\()'
@@ -177,7 +179,7 @@ def model_cells(text, counts):
 
 # Text that speaks of another scheme on purpose: the QEMU manual-page ratings, in a sentence about them or in a
 # "QEMU rating" column of a table that maps our grades onto them.
-OTHER_SCHEME = re.compile(r"\b(?:QEMU|emulator)\b['\u2019]?s?\s+(?:manual[- ]pages?\b(?:\s+(?:format|ratings?)\b)?|ratings?\b)|\bmanual[- ]page\s+(?:format|ratings?)\b|\bsix ratings\b", re.I)
+OTHER_SCHEME = re.compile(r"\b(?:QEMU|emulator)\b['\u2019]?s?\s+(?:manual[- ]pages?\b(?:\s+(?:format|ratings?)\b)?|ratings?\b)|\bmanual[- ]page\s+(?:format|ratings?)\b", re.I)
 
 
 def blank(text):
@@ -200,6 +202,19 @@ def mask(text):
         else:
             out.append(blank(line) if OTHER_SCHEME.search(line) else line)
     return '\n'.join(out)
+
+
+SIX_COUNT = re.compile(r'\b(?:six|6)([- ])(ratings?|grades?|labels?|point scale)\b', re.I)
+
+
+def six_counts(text):
+    """Spans of "six ratings" and the like on lines that do not speak of the QEMU scheme."""
+    pos = 0
+    for line in text.split('\n'):
+        if not OTHER_SCHEME.search(line) and not re.search(r'qemu|emulator|manual[- ]page', line, re.I):
+            for m in SIX_COUNT.finditer(line):
+                yield pos + m.start(), pos + m.end(), m
+        pos += len(line) + 1
 
 
 LEGEND_BEFORE = re.compile(r'\b(?:grades?|labels?|ratings?)\b[^.\n]{0,80}?(?:[:=]|\b(?:are|is|follow|follows)\b)\s*\Z', re.I)
@@ -262,8 +277,20 @@ def rewrite(text):
     for m in FINER_RE.finditer(seen):
         span = label_span(seen, m)
         if span and not any(a <= m.start() < b for a, b in covered) and not DEFINES.match(seen, m.start()):
-            counts[norm(m.group(0))] += 1
-            edits.append((span[0], span[1], case_like(text[span[0]:span[0] + 1], FINER[norm(m.group(0))])))
+            word = norm(m.group(0))
+            counts[word] += 1
+            new, a = FINER[word], span[0]
+            if HEDGE_BEFORE.search(seen[:a]):
+                new = 'inferred'        # "at best a software expectation" says the claim is not about the hardware
+            art = ARTICLE_MARK.search(seen[:a])
+            if art:
+                new, a = art.group(2) + new, art.start()    # the label is a name here, so "an **observed**" loses its article
+            edits.append((a, span[1], case_like(text[span[0]:span[0] + 1], new) if not art else new))
+    for a, b, m in six_counts(seen):
+        if not any(x <= a < y for x, y, _ in edits):
+            counts['six'] += 1
+            noun = re.sub(r'(?i)^rating', lambda r: 'Label' if r.group(0)[0].isupper() else 'label', m.group(2))
+            edits.append((a, b, case_like(m.group(0), 'three') + m.group(1) + noun))
     for a, b, new in sorted(edits, reverse=True):
         text = text[:a] + new + text[b:]
     return VOWEL.sub(lambda m: m.group(1) + 'n' + m.group(2), DUPLICATE.sub(lambda m: m.group(1), text)) if edits else text, counts
@@ -274,5 +301,5 @@ def finer_positions(text):
     text = mask(text)
     spans = [(m.start(), m.end()) for m in LIST.finditer(text)
              if rewrite_list(m.group(0), collections.Counter(), text[:m.start()]) != m.group(0)]
-    return sorted({a for a, _ in spans} | {m.start() for m in FINER_RE.finditer(text)
+    return sorted({a for a, _ in spans} | {a for a, _, _ in six_counts(text)} | {m.start() for m in FINER_RE.finditer(text)
                                            if label_span(text, m) and not any(a <= m.start() < b for a, b in spans)})
