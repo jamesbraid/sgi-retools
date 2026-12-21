@@ -280,6 +280,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit identify IMAGE... [--cat
 retools/tools/re-run python3 retools/tools/prom/promkit unpack IMAGE [--out DIR] [--catalog FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit facts IMAGE [--out DIR] [--catalog FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit layouts [--out DIR] [--check]
+retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```
@@ -303,6 +304,15 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   manifest, so `--flat`, `--load`, `--header`, `--processor` and `--window` are refused beside it, as they
   are beside `--sn2-prom`. The OBJECT is the image the manifest describes. `--program` picks one of the manifest's Ghidra programs when there are several
   (each CPU payload of an IO4 container is its own program). `--facts` defaults to the `.prom.json` file's own tables and strings.
+
+- `publish --target REPO --source TREE` runs identify, unpack, facts and symbols for every image in the PROM index and
+  writes `software/firmware/<family>/generated/<image>.prom.json` and `.code.json`, plus
+  `software/firmware/generated-index.json` (image, family, sha256, version, which steps ran, tool commit), into REPO.
+  Published images are fetched and cached under `.cache/prom/images/`; `--images` and `--held` name directories of
+  local copies, matched by sha256, which is how an unpublished image is supplied (without one it is recorded as
+  skipped, as is a board with no family directory in REPO). Files carry sorted keys and no timestamp or path, so a
+  rerun on unchanged inputs changes nothing, and no segment bytes or assets are written (`assets` stays
+  regenerate-only). Nothing is written for an image whose output would carry a path or a source file name.
 
 Exit status follows the repository: 0 clean, 1 a check failed, 2 a usage or setup problem. Output is
 deterministic: the same image and tool revision give byte-identical files.

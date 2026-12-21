@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, symbols IMAGE --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -8,6 +8,7 @@ import sys
 from . import analyze, catalog, facts, layouts
 from .assets import AssetError, extract
 from .model import ContainerError, document, tool_revision
+from .publish import PublishError
 from .schema import SchemaError, validate
 
 
@@ -147,16 +148,27 @@ def main(argv=None):
     s.add_argument('--board', help='board whose source may name routines, e.g. ip22 (default: the PROM index row of the image)')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
+    s = sub.add_parser('publish', help="write every catalogued image's prom.json and code.json into a repository")
+    s.add_argument('--target', required=True, help='repository root; output goes under software/firmware/<family>/generated/')
+    s.add_argument('--source', required=True, help='directory of C and assembly source to take routine names from')
+    s.add_argument('--images', action='append', help='directory of local image copies, matched by sha256 (repeatable)')
+    s.add_argument('--held', action='append', help='directory holding unpublished images, matched by sha256 (repeatable)')
+    s.add_argument('--board', action='append', help='only this catalogue board (repeatable); other images keep their index entries')
+    s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
+    s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
     sub.add_parser('validate', help='check sgi-prom files against the schema').add_argument('files', nargs='+')
     lay = sub.add_parser('layouts', help='write generated/prom/<unit>.{h,rs,json} from tools/prom/layouts/')
     lay.add_argument('--out', help='output directory (default generated/prom)')
     lay.add_argument('--check', action='store_true', help='write nothing; exit 1 when a generated file is out of date')
     args = p.parse_args(argv)
     try:
+        if args.cmd == 'publish':
+            from . import publish
+            return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
         index = None if args.cmd in ('validate', 'layouts') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'symbols': symbols,
                 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
-    except (OSError, ValueError, ContainerError, SchemaError, AssetError) as e:
+    except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2

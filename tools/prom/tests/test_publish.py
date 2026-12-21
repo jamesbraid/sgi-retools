@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""promkit publish, against a MIPS blob and a source tree written here (never SGI bytes or text).
+
+Run: python3 tools/prom/tests/test_publish.py
+"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from prom import cli, publish  # noqa: E402
+from test_symbols import C_SOURCE, Tree, link, sample_blob  # noqa: E402
+
+PROMKIT = os.path.join(os.path.dirname(HERE), 'promkit')
+
+
+def catalogue(data, **row):
+    sha = hashlib.sha256(data).hexdigest()
+    return {'base_url': 'x', 'format': 1, 'proms': [dict({
+        'board': 'ip32', 'version': '1.0', 'rev': '', 'part': '', 'kind': 'shipped', 'name': 'prom/blob.img',
+        'size': len(data), 'sha256': sha, 'url': 'https://invalid.example/prom/blob.img'}, **row)]}
+
+
+class PublishTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = link(sample_blob)[0]
+        self.images = os.path.join(self.tmp.name, 'images')
+        os.makedirs(self.images)
+        with open(os.path.join(self.images, 'blob.img'), 'wb') as f:
+            f.write(self.data)
+        self.index = os.path.join(self.tmp.name, 'index.json')
+        with open(self.index, 'w') as f:
+            json.dump(catalogue(self.data), f)
+        self.src = Tree({'lib/secretdir/zzfile.c': C_SOURCE}, self)
+
+    def target(self, name):
+        path = os.path.join(self.tmp.name, name)
+        os.makedirs(os.path.join(path, 'software', 'firmware', 'ip32'))
+        return path
+
+    def publish(self, target, extra=(), env=None):
+        return subprocess.run([sys.executable, PROMKIT, 'publish', '--target', target, '--source', self.src.root,
+                               '--images', self.images, '--catalog', self.index, *extra],
+                              env=dict(os.environ, **(env or {})), capture_output=True, text=True, cwd=self.tmp.name)
+
+    @staticmethod
+    def tree(target):
+        out = {}
+        for d, _, files in os.walk(target):
+            for n in files:
+                with open(os.path.join(d, n), 'rb') as f:
+                    out[os.path.relpath(os.path.join(d, n), target)] = f.read()
+        return out
+
+    def test_two_runs_write_identical_bytes(self):
+        a, b = self.target('a'), self.target('b')
+        for t, seed in ((a, '1'), (b, '2')):       # a different hash seed too
+            r = self.publish(t, env={'PYTHONHASHSEED': seed})
+            self.assertEqual(r.returncode, 0, r.stderr)
+        files = self.tree(a)
+        self.assertEqual(files, self.tree(b))
+        self.assertEqual(sorted(files), ['software/firmware/generated-index.json',
+                                         'software/firmware/ip32/generated/blob.img.code.json',
+                                         'software/firmware/ip32/generated/blob.img.prom.json'])
+        again = self.publish(a)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(files, self.tree(a))
+
+    def test_index_names_the_steps_and_outputs_validate(self):
+        t = self.target('a')
+        self.assertEqual(self.publish(t).returncode, 0)
+        fw = os.path.join(t, 'software', 'firmware')
+        with open(os.path.join(fw, 'generated-index.json')) as f:
+            entry, = json.load(f)['images']
+        self.assertEqual((entry['image'], entry['family'], entry['sha256'], entry['version'], entry['steps']),
+                         ('blob.img', 'ip32', hashlib.sha256(self.data).hexdigest(), '1.0',
+                          ['identify', 'unpack', 'facts', 'symbols']))
+        with contextlib.redirect_stdout(io.StringIO()):
+            gen = os.path.join(fw, 'ip32', 'generated')
+            self.assertEqual(cli.main(['validate', *(os.path.join(gen, n) for n in sorted(os.listdir(gen)))]), 0)
+
+    def test_no_path_or_source_file_name_is_written(self):
+        t = self.target('a')
+        self.assertEqual(self.publish(t).returncode, 0)
+        text = b''.join(self.tree(t).values()).decode()
+        for leak in (self.src.root, self.tmp.name, 'secretdir', 'zzfile', os.path.expanduser('~')):
+            if len(leak) < 2:
+                continue
+            self.assertNotIn(leak, text)
+        self.assertIn('"name":"alpha"', text)       # the routine names do get through
+
+    def test_scan_refuses_a_path_or_a_source_file_name(self):
+        publish.scan('clean', {'/src'}, {'zzfile.c'}, 'x')
+        for text in ('at /src/lib', 'in zzfile.c'):
+            with self.assertRaises(publish.PublishError):
+                publish.scan(text, {'/src'}, {'zzfile.c'}, 'x')
+
+    def test_unpublished_image_not_held_is_skipped_and_a_board_without_a_family_too(self):
+        t = self.target('a')
+        for row in ({'url': None}, {'board': 'ip5', 'url': None}):
+            with open(self.index, 'w') as f:
+                json.dump(catalogue(b'not held', **row), f)
+            self.assertEqual(self.publish(t).returncode, 0)
+            with open(os.path.join(t, 'software', 'firmware', 'generated-index.json')) as f:
+                entry = [e for e in json.load(f)['images'] if e['sha256'] == hashlib.sha256(b'not held').hexdigest()][0]
+            self.assertEqual(entry['steps'], [])
+            self.assertIn('skipped', entry)
+
+
+if __name__ == '__main__':
+    unittest.main()

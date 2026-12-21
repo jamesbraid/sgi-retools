@@ -1,0 +1,186 @@
+"""promkit publish: write every catalogued image's decoded output into a repository, byte-for-byte reproducible.
+
+Per image: <family>/generated/<image>.prom.json (segments, tables, strings) and .code.json (routine names from a
+source tree), plus one generated-index.json. No segment or asset bytes, no timestamps, no paths, and no source file
+name or text are written: the symbols step keeps only routine names, and a final scan refuses to write any output
+that carries a path or a source file's name."""
+import hashlib
+import json
+import os
+import sys
+import urllib.request
+
+from . import analyze, catalog, facts
+from .model import ContainerError, document, tool_revision
+from .schema import SchemaError, validate
+from .symbols import code_document, source
+
+ROOT = os.path.join('software', 'firmware')
+INDEX = 'generated-index.json'
+# Catalogue board -> the chips family directory its pages live in. ip12 is the Indigo (R3000) and shares its
+# directory with the R4000 Indigo; the Indigo2 boards share one; the Origin base I/O board is the IP27 family's.
+FAMILY = {'io4': 'io4', 'ip17': 'ip17', 'ip12': 'ip20', 'ip20': 'ip20', 'ip22': 'ip22', 'ip24': 'ip22', 'ip26': 'ip22',
+          'ip28': 'ip22', 'ip27': 'ip27', 'io6': 'ip27', 'ip30': 'ip30', 'ip32': 'ip32', 'ip35': 'ip35'}
+CACHE = os.path.join('.cache', 'prom', 'images')
+FORBIDDEN_MIN = 4       # shortest source file name the scan looks for
+
+
+class PublishError(Exception):
+    pass
+
+
+def line_json(doc):
+    """JSON with sorted keys, one array element per line: small, and a change shows as a line diff."""
+    def one(v):
+        return json.dumps(v, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    parts = []
+    for k in sorted(doc):
+        v = doc[k]
+        if isinstance(v, list) and v:
+            parts.append('%s:[\n%s\n]' % (one(k), ',\n'.join(one(e) for e in v)))
+        else:
+            parts.append('%s:%s' % (one(k), one(v)))
+    return '{\n' + ',\n'.join(parts) + '\n}\n'
+
+
+def hash_dirs(dirs):
+    """sha256 -> path of every file directly in each directory."""
+    found = {}
+    for d in dirs:
+        for name in sorted(os.listdir(d)):
+            path = os.path.join(d, name)
+            if os.path.isfile(path):
+                with open(path, 'rb') as f:
+                    found.setdefault(hashlib.sha256(f.read()).hexdigest(), path)
+    return found
+
+
+def fetch(row, warn):
+    """Bytes of a published image, from the cache or its URL; checked against the row's size and sha256."""
+    path = os.path.join(CACHE, os.path.basename(row['name']))
+    if os.path.isfile(path):
+        with open(path, 'rb') as f:
+            data = f.read()
+    else:
+        warn('fetching %s' % row['url'])
+        with urllib.request.urlopen(row['url'], timeout=120) as r:
+            data = r.read()
+    if hashlib.sha256(data).hexdigest() != row['sha256']:
+        raise PublishError('%s: sha256 does not match the PROM index' % row['name'])
+    os.makedirs(CACHE, exist_ok=True)
+    if not os.path.isfile(path):
+        with open(path, 'wb') as f:
+            f.write(data)
+    return data
+
+
+def image_bytes(row, local, warn):
+    """The image's bytes: a local copy by sha256, else the published file; None when it is neither held nor published."""
+    path = local.get(row['sha256'])
+    if path:
+        with open(path, 'rb') as f:
+            return f.read()
+    return fetch(row, warn) if row.get('url') else None
+
+
+def forbidden_names(source_root):
+    """Source file names (with extension) and the paths a published file must not carry."""
+    names = set()
+    for _, _, files in os.walk(source_root):
+        names.update(n for n in files if len(n) >= FORBIDDEN_MIN and '.' in n)
+    return names
+
+
+def scan(text, paths, names, label):
+    for p in paths:
+        if p and len(p) > 1 and p in text:      # a home of / would match everything
+            raise PublishError('%s: carries the path %s' % (label, p))
+    for n in names:
+        if n in text:
+            raise PublishError('%s: carries a source file name' % label)
+
+
+def process(row, data, idx, revision, paths, names, family):
+    """(entry, {file name: text}) for one image. Raises ContainerError, ValueError or SchemaError on a bad one."""
+    an = analyze(data)
+    name = os.path.basename(row['name'])
+    files = {i: 'segments/%s.bin' % s.name for i, s in enumerate(an.segments)}
+    prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS}, '')
+    prom['tables'], prom['strings'] = facts.find(an.segments)
+    validate(prom)
+    code, _ = code_document(an, name, idx, '', None, row['board'])
+    validate(code)
+    out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code)}
+    for fname, text in out.items():
+        scan(text, paths, names if fname.endswith('.code.json') else (), fname)
+    entry = {'image': name, 'family': family, 'board': row['board'], 'version': row['version'], 'rev': row['rev'],
+             'sha256': an.sha256, 'size': an.size, 'container': '>'.join(an.containers), 'byte_order': an.byte_order,
+             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'], 'tool': revision}
+    return entry, out
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path, encoding='utf-8') as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+
+def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
+    """Publish into args.target. rows is the PROM index's rows (the full dicts, URL included). Returns the status."""
+    target = os.path.abspath(args.target)
+    fw = os.path.join(target, ROOT)
+    if not os.path.isdir(fw):
+        raise PublishError('%s has no %s directory' % (args.target, ROOT))
+    here = os.path.dirname(os.path.abspath(__file__))
+    revision = tool_revision(here)
+    local = hash_dirs((args.images or []) + (args.held or []))
+    src = os.path.abspath(args.source)
+    idx = source.build(src)
+    paths = {src, target, os.path.expanduser('~'), os.path.abspath('.cache')}
+    names = forbidden_names(src)
+    wanted = {b.lower() for b in args.board} if args.board else None
+    old = {}
+    try:
+        with open(os.path.join(fw, INDEX), encoding='utf-8') as f:
+            old = {(e['image'], e['sha256']): e for e in json.load(f)['images']}
+    except (OSError, ValueError, KeyError):
+        pass
+    entries, status = dict(old), 0
+    for row in sorted(rows, key=lambda r: (r['board'], r['name'])):
+        if wanted and row['board'] not in wanted:
+            continue
+        name = os.path.basename(row['name'])
+        key = (name, row['sha256'])
+        base = {'image': name, 'family': FAMILY.get(row['board']), 'board': row['board'], 'version': row['version'],
+                'rev': row['rev'], 'sha256': row['sha256'], 'size': row['size'], 'steps': [], 'tool': revision}
+        family = base['family']
+        if family is None or not os.path.isdir(os.path.join(fw, family)):
+            entries[key] = dict(base, skipped='no family directory for board %s' % row['board'])
+            continue
+        try:
+            data = image_bytes(row, local, warn)
+            if data is None:
+                entries[key] = dict(base, skipped='not held: unpublished and not found under --images or --held')
+                continue
+            entry, out = process(row, data, idx, revision, paths, names, family)
+        except (ContainerError, ValueError, SchemaError, PublishError, OSError) as e:
+            entries[key] = dict(base, failed=str(e))
+            warn('%s: %s' % (name, e))
+            status = 1
+            continue
+        for fname, text in out.items():
+            write(os.path.join(fw, family, 'generated', fname), text)
+        entries[key] = entry
+        print('%s/generated/%s' % (family, name))
+    index = {'schema': 'sgi-prom-index', 'version': 1,
+             'images': sorted(entries.values(), key=lambda e: (e['family'] or '', e['image'], e['sha256']))}
+    text = line_json(index)
+    scan(text, paths, (), INDEX)
+    write(os.path.join(fw, INDEX), text)
+    return status
