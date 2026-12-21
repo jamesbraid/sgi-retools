@@ -54,7 +54,8 @@ headings need no renaming; the table points at them.
 
 A page can end with a `## Cold read` section holding a line that reads
 `Last read at <commit> on <YYYY-MM-DD>: <N> gaps fixed, <M> hardware-only, <K> model approximations listed below.`,
-followed by one bullet per model approximation. The report marks the page current when its text outside that
+followed by one bullet per model approximation. A read that skipped part of the page adds `Partial:` and what it
+skipped to that line, and the report lists the page as partial rather than current. Otherwise the report marks the page current when its text outside that
 section is unchanged since that commit, stale when it was edited or the commit cannot be shown, and none when
 there is no section. A repository that wants `--check` to fail a complete page without a current cold read sets
 `{"require_cold_read": true}` in `tools/config/checklist.json`.

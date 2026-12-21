@@ -33,7 +33,8 @@ HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 CHECKLIST = re.compile(r'behaviou?r checklist', re.I)
 NA_LINE = re.compile(r'^\s*not applicable\s*\(([^)]*)\)\s*:\s*\S', re.I | re.M)
 COLD_READ = re.compile(r'^cold read$', re.I)
-STAMP = re.compile(r'last read at\s+`?([0-9a-f]{7,40})`?\s+on\s+(\d{4}-\d{2}-\d{2})', re.I)
+STAMP = re.compile(r'last read at\s+`?([0-9a-f]{7,40})`?\s+on\s+(\d{4}-\d{2}-\d{2})[^\n]*', re.I)
+PARTIAL = re.compile(r'\bpartial:', re.I)
 COMPLETE = re.compile(r'^\s*checklist:\s*complete\b', re.I | re.M)
 LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)\)')
 
@@ -136,7 +137,7 @@ def read_page(page):
 
 
 def cold_read(page):
-    """('none' | 'stale' | 'current', date) from the page's Cold read section.
+    """('none' | 'stale' | 'partial' | 'current', date) from the page's Cold read section.
 
     Current means the page outside that section is what it was at the stamped commit. Comparing text, not the
     page's last commit, keeps the commit that adds the stamp from making it stale. A commit git cannot show
@@ -157,7 +158,9 @@ def cold_read(page):
     if gone:
         old = old[:gone[0]] + old[gone[1]:]
     same = '\n'.join(old).rstrip() == '\n'.join(lines[:span[0]] + lines[span[1]:]).rstrip()
-    return ('current' if same else 'stale'), date
+    if not same:
+        return 'stale', date
+    return ('partial' if PARTIAL.search(m.group(0)) else 'current'), date
 
 
 def require_cold_read(root):
@@ -200,7 +203,7 @@ def main(argv=None):
     results = scan(root)
     need_read = require_cold_read(root)
     total = dict.fromkeys(STATES, 0)
-    reads = {'current': [], 'stale': [], 'none': []}
+    reads = {'current': [], 'partial': [], 'stale': [], 'none': []}
     todo, bad = [], 0
     for unit, res in results.items():
         if res is None:
@@ -223,8 +226,9 @@ def main(argv=None):
     print('devices %d, with a checklist %d, without %d; sections filled %d, not applicable %d, unknown %d, absent %d' % (
         len(results), len(results) - len(todo), len(todo), total['filled'], total['not applicable'],
         total['unknown'], total['absent']))
-    print('cold read: current %d, stale %d, none %d' % tuple(len(reads[k]) for k in ('current', 'stale', 'none')))
-    for label, key in (('stale cold read', 'stale'), ('no cold read', 'none')):
+    print('cold read: current %d, partial %d, stale %d, none %d' % tuple(
+        len(reads[k]) for k in ('current', 'partial', 'stale', 'none')))
+    for label, key in (('partial cold read', 'partial'), ('stale cold read', 'stale'), ('no cold read', 'none')):
         if reads[key]:
             print('%s: %s' % (label, ' '.join(reads[key])))
     if todo:

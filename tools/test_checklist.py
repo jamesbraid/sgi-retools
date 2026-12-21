@@ -119,12 +119,15 @@ class ChecklistTest(unittest.TestCase):
         self.page('x', body + stamp % sha)                    # the stamp's own commit must not make it stale
         self.commit('stamp x')
         rc, out, _ = self.run_tool()
-        self.assertIn('cold read: current 1, stale 0, none 1', out)
+        self.assertIn('cold read: current 1, partial 0, stale 0, none 1', out)
         self.assertIn('cold read current 2026-12-21', out)
+        self.page('y', body + (stamp % sha).replace('below.', 'below. Partial: skimmed z.md.'))
+        self.commit('stamp y partial')
+        self.assertIn('partial cold read: y\n', self.run_tool()[1])
         self.page('x', body.replace('# X', '# X changed') + stamp % sha)
         self.commit('edit x')
         rc, out, _ = self.run_tool()
-        self.assertIn('cold read: current 0, stale 1, none 1', out)
+        self.assertIn('cold read: current 0, partial 1, stale 1, none 0', out)
         self.assertIn('stale cold read: x\n', out)
         self.assertEqual(self.run_tool('--check')[0], 0)      # report only, unless the repository opts in
         os.makedirs(os.path.join(self.tmp.name, 'tools', 'config'))
