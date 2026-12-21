@@ -10,6 +10,10 @@ the register maps check). Reported, as file:line: rule: text, with exit status 1
   marker-label   "Rating: X" or "Grade: X" where X is an abbreviation (unless the page's legend defines it) or a
                  word off the scale (confirmed, likely, ...)
   partial-list   a list of three to five of the six, which reads as if the scale were that short
+  partial-legend a legend that opens a list of ratings and names some but not all six ("Grades: **established** (...),
+                 **inferred**, **unknown**", "Labels follow AGENTS.md: E established, I inferred"), however the list
+                 wraps or is glossed. A legend that lists all six or only points at AGENTS.md passes, and so does a
+                 per-claim annotation on one fact ("Grades: established for the address, inferred for the name")
 A column counts as a rating column when its header, less any parenthetical, names a grade or rating and is not a
 compound: "Grade", "Rating", "QEMU rating", "Grade now", "Grade of the role". "Grade and source", "Grade / note",
 "Source grade", "Seen use (offset: meaning, grade)" and the like mix other content in, so their cells are not checked.
@@ -47,25 +51,77 @@ OFF_SCALE = re.compile(r'^(?:[eiurosEIUROS]|se|confirmed|verified|likely|probabl
 LIST = re.compile(r'\b%s(?:\*\*|`)?(?:\s*(?:,|;|/|,?\s+or|,?\s+and)\s*(?:\*\*|`)?%s(?:\*\*|`)?)+' % (RATING, RATING), re.I)
 
 
+CODE = r'(?-i:[A-Z]{1,2})'
+ITEM = re.compile(r'(?:[-*]\s+)?(?:\*\*|`)?(?:(?P<code>%s)(?:\*\*|`)?\s*(?:[=:]|\s)\s*(?:\*\*|`)?)?%s' % (CODE, RATING), re.I)
+NEXT_ITEM = re.compile(r'(?:[-*]\s|\*\*|`|%s\b)' % CODE)
+LEGEND_CUE = re.compile(r'\b(?P<plural>grades|ratings|labels)\b(?:(?!\.\s)[^:=|]){0,80}?[:=]\s*|'
+                        r'\b(?:grade|rating|label)\b(?:(?!\.\s)[^:=|]){0,80}?[:=]\s*', re.I)
+DETERMINER = re.compile(r'\b(?:a|an|one|each|every|its|the)\s+(?:\*\*)?$', re.I)
+FOR_CLAIM = re.compile(RATING + r'(?:\*\*|`)?\s*(?:\([^)]*\)\s*)?(?:for|where|when)\b', re.I)
+
+
 def word(w):
     w = re.sub(r's$', '', w.lower())
     return 'approximation' if w.startswith('approx') else w
 
 
-def paragraphs(root, rel):
-    """Prose outside code with each run of non-table lines joined, so a legend wrapped across lines is read whole."""
+def runs(root, rel):
+    """Prose outside code as lists of (line number, line): each run of non-table lines, and each table line alone."""
     para = []
-    for _, line in _lint.prose(root, rel):
+    for n, line in _lint.prose(root, rel):
         if line.strip() and not line.lstrip().startswith('|'):
-            para.append(line.strip())
+            para.append((n, line.strip()))
             continue
         if para:
-            yield ' '.join(para)
+            yield para
             para = []
         if line.strip():
-            yield line
+            yield [(n, line)]
     if para:
-        yield ' '.join(para)
+        yield para
+
+
+def paragraphs(root, rel):
+    """Prose outside code with each run of non-table lines joined, so a legend wrapped across lines is read whole."""
+    for run in runs(root, rel):
+        yield ' '.join(line for _, line in run)
+
+
+def legend_end(text, i):
+    """Index where the sentence holding a legend's list ends; a sentence that goes on listing ratings is part of it."""
+    depth = 0
+    while i < len(text):
+        c = text[i]
+        if c in '([':
+            depth += 1
+        elif c in ')]':
+            depth = max(0, depth - 1)
+        elif c == '.' and depth == 0 and (i + 1 == len(text) or text[i + 1].isspace()) and not re.search(r'\b(?:e\.g|i\.e)\.$', text[:i + 1]):
+            nxt = text[i + 1:].lstrip()
+            if not (NEXT_ITEM.match(nxt) and ITEM.match(nxt)):
+                break
+        i += 1
+    return i
+
+
+def partial_legends(run):
+    """(first line, last line, start of the list) for each legend in a paragraph that names some but not all six."""
+    text = ' '.join(line for _, line in run)
+    starts, pos = [], 0
+    for n, line in run:
+        starts.append((pos, n))
+        pos += len(line) + 1
+    line_at = lambda off: [n for p, n in starts if p <= off][-1]
+    for cue in LEGEND_CUE.finditer(text):
+        item = ITEM.match(text, cue.end())
+        end = legend_end(text, cue.end())
+        body = text[cue.end():end]
+        named = {word(w) for w in re.findall(RATING, body, re.I)}
+        if not item or FOR_CLAIM.search(body) or not 2 <= len(named) < 6:
+            continue
+        if not cue.group('plural') and not item.group('code') and not DETERMINER.search(text[:cue.start()]):
+            continue
+        yield line_at(cue.start()), line_at(max(cue.end(), end - 1)), body[:60]
 
 
 def legend(root, rel):
@@ -118,6 +174,7 @@ def scan(root):
     for rel in _lint.pages(root):
         lines = list(_lint.prose(root, rel))
         abbrevs = legend(root, rel)
+        listed = set()
         i = 0
         while i < len(lines):
             n, line = lines[i]
@@ -133,8 +190,13 @@ def scan(root):
                 for m in LIST.finditer(line):
                     got = {word(w) for w in re.findall(RATING, m.group(0), re.I)}
                     if 3 <= len(got) < 6:
+                        listed.add(n)
                         yield rel, n, 'partial-list', m.group(0)[:80]
             i += 1
+        for run in runs(root, rel):
+            for first, last, text in [] if run[0][1].lstrip().startswith('|') else partial_legends(run):
+                if not any(first <= n <= last for n in listed):
+                    yield rel, first, 'partial-legend', text
 
 
 def main():
