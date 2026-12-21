@@ -1,0 +1,194 @@
+title = "ARC and ARCS firmware structures a PROM builds or serves"
+
+[[struct]]
+name = "system_parameter_block"
+doc = "The block the firmware builds at physical 0x1000 (KSEG1 0xa0001000); its signature is the ASCII word ARCS."
+  [[struct.field]]
+  name = "signature"
+  type = "u32"
+  doc = "0x53435241"
+  [[struct.field]]
+  name = "length"
+  type = "u32"
+  [[struct.field]]
+  name = "version"
+  type = "u16"
+  [[struct.field]]
+  name = "revision"
+  type = "u16"
+  [[struct.field]]
+  name = "restart_block"
+  type = "u32"
+  [[struct.field]]
+  name = "debug_block"
+  type = "u32"
+  [[struct.field]]
+  name = "general_exception_vector"
+  type = "u32"
+  [[struct.field]]
+  name = "utlb_miss_vector"
+  type = "u32"
+  [[struct.field]]
+  name = "firmware_vector_length"
+  type = "u32"
+  doc = "bytes"
+  [[struct.field]]
+  name = "firmware_vector"
+  type = "u32"
+  [[struct.field]]
+  name = "private_vector_length"
+  type = "u32"
+  doc = "bytes"
+  [[struct.field]]
+  name = "private_vector"
+  type = "u32"
+  [[struct.field]]
+  name = "adapter_count"
+  type = "u32"
+
+[[struct]]
+name = "component"
+doc = "An ARC configuration tree component, the first 0x24 bytes of a node."
+  [[struct.field]]
+  name = "class"
+  type = "u32"
+  [[struct.field]]
+  name = "type"
+  type = "u32"
+  [[struct.field]]
+  name = "flags"
+  type = "u32"
+  [[struct.field]]
+  name = "version"
+  type = "u16"
+  [[struct.field]]
+  name = "revision"
+  type = "u16"
+  [[struct.field]]
+  name = "key"
+  type = "u32"
+  [[struct.field]]
+  name = "affinity_mask"
+  type = "u32"
+  [[struct.field]]
+  name = "configuration_data_size"
+  type = "u32"
+  [[struct.field]]
+  name = "identifier_length"
+  type = "u32"
+  [[struct.field]]
+  name = "identifier"
+  type = "ptr"
+
+[[struct]]
+name = "memory_descriptor"
+doc = "One entry of the ARC memory map GetMemoryDescriptor walks."
+  [[struct.field]]
+  name = "type"
+  type = "u32"
+  [[struct.field]]
+  name = "base_page"
+  type = "u32"
+  [[struct.field]]
+  name = "page_count"
+  type = "u32"
+
+[[enum]]
+name = "firmware_vector"
+doc = "Slot roles in the published ARC order; an empty name is a reserved slot."
+names = ["Load", "Invoke", "Execute", "Halt", "PowerDown", "Restart", "Reboot", "EnterInteractiveMode", "",
+         "GetPeer", "GetChild", "GetParent", "GetConfigurationData", "AddChild", "DeleteComponent", "GetComponent",
+         "SaveConfiguration", "GetSystemId", "GetMemoryDescriptor", "", "GetTime", "GetRelativeTime",
+         "GetDirectoryEntry", "Open", "Close", "Read", "GetReadStatus", "Write", "Seek", "Mount",
+         "GetEnvironmentVariable", "SetEnvironmentVariable", "GetFileInformation", "SetFileInformation",
+         "FlushAllCaches"]
+
+[[struct]]
+name = "system_parameter_block64"
+doc = "The 64-bit build of the block; every field after the revision is widened to eight bytes."
+  [[struct.field]]
+  name = "signature"
+  type = "u64"
+  [[struct.field]]
+  name = "length"
+  type = "u64"
+  [[struct.field]]
+  name = "version"
+  type = "u16"
+  [[struct.field]]
+  name = "revision"
+  type = "u16"
+  [[struct.field]]
+  name = "restart_block"
+  type = "u64"
+  offset = 0x18
+  [[struct.field]]
+  name = "debug_block"
+  type = "u64"
+  [[struct.field]]
+  name = "general_exception_vector"
+  type = "u64"
+  [[struct.field]]
+  name = "utlb_miss_vector"
+  type = "u64"
+  [[struct.field]]
+  name = "firmware_vector_length"
+  type = "u64"
+  [[struct.field]]
+  name = "firmware_vector"
+  type = "u64"
+  [[struct.field]]
+  name = "private_vector_length"
+  type = "u64"
+  [[struct.field]]
+  name = "private_vector"
+  type = "u64"
+  [[struct.field]]
+  name = "adapter_count"
+  type = "u64"
+
+[[struct]]
+name = "device_name_entry32"
+table = "arcs.device_names"
+ptr_size = 4
+anchor = "keyword"
+anchor_names = ["scsi", "disk", "rdisk", "serial", "video", "keyboard", "pointer", "network", "multi", "tape", "line", "monitor", "eisa", "cdrom", "worm", "par", "key", "audio", "fdisk", "modem", "printer", "dti", "term", "other", "pci"]
+terminated = true
+min_entries = 8
+min_anchors = 8
+doc = "A path keyword of the ARC path grammar, the fewest characters that select it, and the component type it names."
+  [[struct.field]]
+  name = "keyword"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "minimum_length"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "component_type"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "device_name_entry64"
+table = "arcs.device_names"
+ptr_size = 8
+anchor = "keyword"
+anchor_names = ["scsi", "disk", "rdisk", "serial", "video", "keyboard", "pointer", "network", "multi", "tape", "line", "monitor", "eisa", "cdrom", "worm", "par", "key", "audio", "fdisk", "modem", "printer", "dti", "term", "other", "pci"]
+terminated = true
+min_entries = 8
+min_anchors = 8
+doc = "A path keyword of the ARC path grammar, the fewest characters that select it, and the component type it names."
+  [[struct.field]]
+  name = "keyword"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "minimum_length"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "component_type"
+  type = "u32"
+  match = "small"

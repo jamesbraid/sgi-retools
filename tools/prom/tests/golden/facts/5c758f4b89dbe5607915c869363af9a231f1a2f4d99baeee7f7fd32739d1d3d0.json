@@ -1,0 +1,42 @@
+{
+ "image": "5c758f4b89dbe5607915c869363af9a231f1a2f4d99baeee7f7fd32739d1d3d0",
+ "tables": [
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc31700",
+    "offset": "0x31700"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 25,
+   "terminated": true,
+   "entries_sha256": "a4e9662c3e094799c38c08f5a9209ab26911a553c204537a830be61cb7b52664"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc325b4",
+    "offset": "0x325b4"
+   },
+   "text": "SGI Version 4.0.1 Rev D LG1/GR2,  Mar 24, 1992",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc357e0",
+    "offset": "0x357e0"
+   },
+   "text": "PROM Monitor %s",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

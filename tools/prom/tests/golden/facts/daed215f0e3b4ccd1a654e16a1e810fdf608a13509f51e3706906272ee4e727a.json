@@ -1,0 +1,32 @@
+{
+ "image": "daed215f0e3b4ccd1a654e16a1e810fdf608a13509f51e3706906272ee4e727a",
+ "tables": [
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd40080",
+    "offset": "0x140080"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_id_usage64, anchored on pointers to known names",
+   "layout": "monitor.command_name_id_usage64",
+   "stride": 24,
+   "count": 11,
+   "terminated": true,
+   "entries_sha256": "ff72f860e31bf075aa2cd9ac08c85272111c1b0f7a38d68c83db8d76cdc175c7"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fc7d688",
+    "offset": "0x7d688"
+   },
+   "text": "SGI Version 6.211  built 04:16:18 PM Jan 25, 2008",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

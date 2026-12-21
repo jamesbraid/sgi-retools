@@ -1,0 +1,110 @@
+{
+ "image": "d2792ad241ee9ebd3b7bd88143f7a4e57fc38d38a7e651e9fcbd86d98ce47587",
+ "tables": [
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fc5e280",
+    "offset": "0x5e280"
+   },
+   "grade": "inferred",
+   "method": "structural search",
+   "stride": 8,
+   "count": 35,
+   "entries_sha256": "65e9469d9fabed30c507c50dbf7cf58d89a272b30fc138eb2a7d91bffa1d463f"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fc5e280",
+    "offset": "0x5e280"
+   },
+   "grade": "inferred",
+   "method": "structural search",
+   "stride": 8,
+   "count": 18,
+   "entries_sha256": "9db983be892f1850362004a93f69803fb0dc5bc619f1a1a693445df69367f0dc"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd06428",
+    "offset": "0x106428"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block64",
+   "entries_sha256": "2bcb3cdc4a054d83befa430aed5b5098a9f7aabb15c858673494748a61785292"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd8c690",
+    "offset": "0x18c690"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_id_usage64, anchored on pointers to known names",
+   "layout": "monitor.command_name_id_usage64",
+   "stride": 24,
+   "count": 8,
+   "terminated": true,
+   "entries_sha256": "2743478f6217bbf35135c56cc0b78c6f87b55d9510bffdeeb8058d6fb8a51ac0"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fc6e7b0",
+    "offset": "0x6e7b0"
+   },
+   "text": "SGI Version 6.88  built 11:01:27 AM Aug 30, 2001",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd1ccbf",
+    "offset": "0x11ccbf"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd1dfe9",
+    "offset": "0x11dfe9"
+   },
+   "text": "PROM Monitor to update the inventory",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd20e08",
+    "offset": "0x120e08"
+   },
+   "text": "SGI Version 6.88  built 10:59:37 AM Aug 30, 2001",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom",
+    "address": "0xc00000001fd21d50",
+    "offset": "0x121d50"
+   },
+   "text": "SGI Version 6.5 Rev  IP35,   Aug 30, 2001",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

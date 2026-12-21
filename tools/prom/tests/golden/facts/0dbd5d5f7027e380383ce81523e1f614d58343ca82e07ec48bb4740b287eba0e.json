@@ -1,0 +1,32 @@
+{
+ "image": "0dbd5d5f7027e380383ce81523e1f614d58343ca82e07ec48bb4740b287eba0e",
+ "tables": [
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "ip27prom",
+    "address": "0xc00000001fcd1ad8",
+    "offset": "0xd1ad8"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_id_usage64, anchored on pointers to known names",
+   "layout": "monitor.command_name_id_usage64",
+   "stride": 24,
+   "count": 8,
+   "terminated": true,
+   "entries_sha256": "313028e90dd3d17844ed744a850e1bb658ed8afc165ad88ff3f733acf5446010"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "ip27prom",
+    "address": "0xc00000001fc6ae58",
+    "offset": "0x6ae58"
+   },
+   "text": "SGI Version 6.156  built 11:27:56 AM Nov 18, 2003",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

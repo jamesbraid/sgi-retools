@@ -1,0 +1,413 @@
+{
+  "unit": "arcs",
+  "title": "ARC and ARCS firmware structures a PROM builds or serves",
+  "structs": [
+    {
+      "name": "system_parameter_block",
+      "ptr_size": 4,
+      "size": 48,
+      "doc": "The block the firmware builds at physical 0x1000 (KSEG1 0xa0001000); its signature is the ASCII word ARCS.",
+      "fields": [
+        {
+          "name": "signature",
+          "type": "u32",
+          "offset": 0,
+          "size": 4,
+          "doc": "0x53435241"
+        },
+        {
+          "name": "length",
+          "type": "u32",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "type": "u16",
+          "offset": 8,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "revision",
+          "type": "u16",
+          "offset": 10,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "restart_block",
+          "type": "u32",
+          "offset": 12,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "debug_block",
+          "type": "u32",
+          "offset": 16,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "general_exception_vector",
+          "type": "u32",
+          "offset": 20,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "utlb_miss_vector",
+          "type": "u32",
+          "offset": 24,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "firmware_vector_length",
+          "type": "u32",
+          "offset": 28,
+          "size": 4,
+          "doc": "bytes"
+        },
+        {
+          "name": "firmware_vector",
+          "type": "u32",
+          "offset": 32,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "private_vector_length",
+          "type": "u32",
+          "offset": 36,
+          "size": 4,
+          "doc": "bytes"
+        },
+        {
+          "name": "private_vector",
+          "type": "u32",
+          "offset": 40,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "adapter_count",
+          "type": "u32",
+          "offset": 44,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "component",
+      "ptr_size": 4,
+      "size": 36,
+      "doc": "An ARC configuration tree component, the first 0x24 bytes of a node.",
+      "fields": [
+        {
+          "name": "class",
+          "type": "u32",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "type",
+          "type": "u32",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "flags",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "type": "u16",
+          "offset": 12,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "revision",
+          "type": "u16",
+          "offset": 14,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "key",
+          "type": "u32",
+          "offset": 16,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "affinity_mask",
+          "type": "u32",
+          "offset": 20,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "configuration_data_size",
+          "type": "u32",
+          "offset": 24,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "identifier_length",
+          "type": "u32",
+          "offset": 28,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "identifier",
+          "type": "ptr",
+          "offset": 32,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "memory_descriptor",
+      "ptr_size": 4,
+      "size": 12,
+      "doc": "One entry of the ARC memory map GetMemoryDescriptor walks.",
+      "fields": [
+        {
+          "name": "type",
+          "type": "u32",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "base_page",
+          "type": "u32",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "page_count",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "system_parameter_block64",
+      "ptr_size": 4,
+      "size": 96,
+      "doc": "The 64-bit build of the block; every field after the revision is widened to eight bytes.",
+      "fields": [
+        {
+          "name": "signature",
+          "type": "u64",
+          "offset": 0,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "type": "u64",
+          "offset": 8,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "type": "u16",
+          "offset": 16,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "revision",
+          "type": "u16",
+          "offset": 18,
+          "size": 2,
+          "doc": ""
+        },
+        {
+          "name": "restart_block",
+          "type": "u64",
+          "offset": 24,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "debug_block",
+          "type": "u64",
+          "offset": 32,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "general_exception_vector",
+          "type": "u64",
+          "offset": 40,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "utlb_miss_vector",
+          "type": "u64",
+          "offset": 48,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "firmware_vector_length",
+          "type": "u64",
+          "offset": 56,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "firmware_vector",
+          "type": "u64",
+          "offset": 64,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "private_vector_length",
+          "type": "u64",
+          "offset": 72,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "private_vector",
+          "type": "u64",
+          "offset": 80,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "adapter_count",
+          "type": "u64",
+          "offset": 88,
+          "size": 8,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "device_name_entry32",
+      "ptr_size": 4,
+      "size": 12,
+      "doc": "A path keyword of the ARC path grammar, the fewest characters that select it, and the component type it names.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "minimum_length",
+          "type": "u32",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "component_type",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "device_name_entry64",
+      "ptr_size": 8,
+      "size": 16,
+      "doc": "A path keyword of the ARC path grammar, the fewest characters that select it, and the component type it names.",
+      "fields": [
+        {
+          "name": "keyword",
+          "type": "ptr",
+          "offset": 0,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "minimum_length",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "component_type",
+          "type": "u32",
+          "offset": 12,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    }
+  ],
+  "enums": [
+    {
+      "name": "firmware_vector",
+      "start": 0,
+      "names": [
+        "Load",
+        "Invoke",
+        "Execute",
+        "Halt",
+        "PowerDown",
+        "Restart",
+        "Reboot",
+        "EnterInteractiveMode",
+        "",
+        "GetPeer",
+        "GetChild",
+        "GetParent",
+        "GetConfigurationData",
+        "AddChild",
+        "DeleteComponent",
+        "GetComponent",
+        "SaveConfiguration",
+        "GetSystemId",
+        "GetMemoryDescriptor",
+        "",
+        "GetTime",
+        "GetRelativeTime",
+        "GetDirectoryEntry",
+        "Open",
+        "Close",
+        "Read",
+        "GetReadStatus",
+        "Write",
+        "Seek",
+        "Mount",
+        "GetEnvironmentVariable",
+        "SetEnvironmentVariable",
+        "GetFileInformation",
+        "SetFileInformation",
+        "FlushAllCaches"
+      ],
+      "doc": "Slot roles in the published ARC order; an empty name is a reserved slot."
+    }
+  ]
+}

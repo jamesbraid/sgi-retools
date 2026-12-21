@@ -59,12 +59,21 @@
       }
     },
     "table": {
+      "description": "A table the facts step found. method says how, layout names the element definition (unit.struct in tools/prom/layouts/), entries are the decoded elements. A table a routine builds in RAM carries run_time_address.",
       "type": "object", "required": ["name", "address", "grade"],
-      "properties": {"name": {"type": "string"}, "address": {"$ref": "#/$defs/address"}, "grade": {"$ref": "#/$defs/grade"}}
+      "properties": {
+        "name": {"type": "string"}, "address": {"$ref": "#/$defs/address"}, "grade": {"$ref": "#/$defs/grade"},
+        "method": {"type": "string"}, "layout": {"type": "string"}, "layout_grade": {"$ref": "#/$defs/grade"},
+        "roles": {"type": "string"}, "stride": {"type": "integer"},
+        "count": {"type": "integer"}, "terminated": {"type": "boolean"}, "run_time_address": {"$ref": "#/$defs/hex"},
+        "entries": {"type": "array", "items": {"type": "object"}}, "fields": {"type": "object"},
+        "stores": {"type": "array", "items": {"type": "object"}}
+      }
     },
     "string": {
       "type": "object", "required": ["address", "text"],
-      "properties": {"address": {"$ref": "#/$defs/address"}, "text": {"type": "string"}, "grade": {"$ref": "#/$defs/grade"}}
+      "properties": {"address": {"$ref": "#/$defs/address"}, "text": {"type": "string"}, "grade": {"$ref": "#/$defs/grade"},
+                     "kind": {"enum": ["banner", "version"]}}
     },
     "asset": {
       "type": "object", "required": ["kind", "address", "file", "grade"],

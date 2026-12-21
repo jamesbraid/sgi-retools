@@ -1,0 +1,130 @@
+{
+ "image": "024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9",
+ "tables": [
+  {
+   "name": "arcs.device_names",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011ca89c0",
+    "offset": "0xa89c0"
+   },
+   "grade": "established",
+   "method": "record array of layout arcs.device_name_entry64, anchored on pointers to known names",
+   "layout": "arcs.device_name_entry64",
+   "stride": 16,
+   "count": 33,
+   "terminated": true,
+   "entries_sha256": "6f48cfc45b604fa9bb230962fdf89f406c8f72c00b3f2012df4abbd152a2ed73"
+  },
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011cab130",
+    "offset": "0xab130"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 8,
+   "count": 35,
+   "entries_sha256": "9f72d6ff08b443b678c235c5118b0ccc77f4dc38ca239ff69a4ddd4567d9adad"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011cab248",
+    "offset": "0xab248"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 8,
+   "count": 18,
+   "entries_sha256": "275feb4a01e96c2d4d6c055cf19e9adb7499a055f6d872e02caaea1e004f6de5"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011c731d8",
+    "offset": "0x731d8"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block64",
+   "entries_sha256": "4237f2a31019ed0d5c613b4beaddd0d262203d53aca928fd9481d5c6e0437b9c"
+  },
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011ca7e28",
+    "offset": "0xa7e28"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_inline_name64, anchored on pointers to known names",
+   "layout": "monitor.nvram_inline_name64",
+   "stride": 48,
+   "count": 42,
+   "terminated": true,
+   "entries_sha256": "7fc81eaf9507fe1a1b13eedd754570f7da1fe866fa8caff08dd18cd5956ea9d4"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011ca2e30",
+    "offset": "0xa2e30"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage64, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage64",
+   "stride": 24,
+   "count": 50,
+   "terminated": true,
+   "entries_sha256": "6d7737f894eefe80dcef8e36c1c1a4dbcfc864474e00c77d6c0356e44a95e053"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011c89e9f",
+    "offset": "0x89e9f"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011c8b671",
+    "offset": "0x8b671"
+   },
+   "text": "PROM Monitor to update the inventory",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011c8ee90",
+    "offset": "0x8ee90"
+   },
+   "text": "SGI Version 6.156  built 11:26:28 AM Nov 18, 2003",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "io6prom",
+    "address": "0xc000000011c8ff38",
+    "offset": "0x8ff38"
+   },
+   "text": "SGI Version 6.5 Rev  IP27,   Nov 18, 2003",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

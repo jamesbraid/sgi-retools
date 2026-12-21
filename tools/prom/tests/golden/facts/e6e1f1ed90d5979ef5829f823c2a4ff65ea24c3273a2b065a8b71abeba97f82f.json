@@ -1,0 +1,139 @@
+{
+ "image": "e6e1f1ed90d5979ef5829f823c2a4ff65ea24c3273a2b065a8b71abeba97f82f",
+ "tables": [
+  {
+   "name": "arcs.device_names",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc5a500",
+    "offset": "0x5a500"
+   },
+   "grade": "established",
+   "method": "record array of layout arcs.device_name_entry32, anchored on pointers to known names",
+   "layout": "arcs.device_name_entry32",
+   "stride": 12,
+   "count": 29,
+   "terminated": true,
+   "entries_sha256": "a74b6cb0e8ac39591610dbfa46bc3258547461351317cfe7ffd86825b5cce088"
+  },
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc53340",
+    "offset": "0x53340"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 34,
+   "entries_sha256": "b6c49ad4d96be4a3eb426b8da15c2bb65e8acb9dee710eec0badb9a6f6fee940"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc533c8",
+    "offset": "0x533c8"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 10,
+   "entries_sha256": "36e86f1a24afc2022795622189ce3858e4fd642d83555d5a9c3b7fa188122a45"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc285f8",
+    "offset": "0x285f8"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block",
+   "entries_sha256": "7307a72a193c8c895ea3c23f878254573a08e83a4d0a10889f786754ff6fed38"
+  },
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc45760",
+    "offset": "0x45760"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_inline_name32, anchored on pointers to known names",
+   "layout": "monitor.nvram_inline_name32",
+   "stride": 44,
+   "count": 25,
+   "terminated": true,
+   "entries_sha256": "f182f31d2d5bcc7e207ee19c4cdfd608766f651acbacfe773f6b73f3b7b0354d"
+  },
+  {
+   "name": "environment.nvram.2",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc53b70",
+    "offset": "0x53b70"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_name_offset_length32, anchored on pointers to known names",
+   "layout": "monitor.nvram_name_offset_length32",
+   "stride": 12,
+   "count": 10,
+   "terminated": true,
+   "entries_sha256": "9d924f5901e4441807a1e369f85503781478252bff9b34e6633185a0547cfaed"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc42e24",
+    "offset": "0x42e24"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 22,
+   "terminated": true,
+   "entries_sha256": "07de024c19d72b30f8313c9941fda59d8abb9ec7d9de620d0c5cf014ff14efec"
+  },
+  {
+   "name": "monitor.menu",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc0b124",
+    "offset": "0xb124"
+   },
+   "grade": "established",
+   "method": "stores of known labels into a run-time record array of layout monitor.menu_entry32",
+   "layout": "monitor.menu_entry32",
+   "stride": 16,
+   "count": 5,
+   "entries_sha256": "462c47ca65030346971fd59a660c7bf855716b794c09d7ba16d4e1d89463b6ee"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc43254",
+    "offset": "0x43254"
+   },
+   "text": "PROM Monitor %s (BE)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc43c54",
+    "offset": "0x43c54"
+   },
+   "text": "SGI Version 4.0.5D Rev A IP20,  Aug 19, 1992",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

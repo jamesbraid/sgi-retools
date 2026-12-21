@@ -1,0 +1,57 @@
+{
+ "image": "46217a1c9a73f3e5eaec7eb955945ba4f5634c329e50063a7a08ddfa77d4ba33",
+ "tables": [
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc38120",
+    "offset": "0x38120"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_name_default_offset_length32, anchored on pointers to known names",
+   "layout": "monitor.nvram_name_default_offset_length32",
+   "stride": 16,
+   "count": 12,
+   "terminated": true,
+   "entries_sha256": "af18ef2be23e34e6808c2972d5aaed7ff7cf5787b216c4364833ef79e0f8b8a3"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc38540",
+    "offset": "0x38540"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 28,
+   "terminated": true,
+   "entries_sha256": "c36261c7fce87e1beb497b6019c857fcdc3994307dbf9d44104f61558c1f84e0"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc3bc90",
+    "offset": "0x3bc90"
+   },
+   "text": "PROM Monitor %s",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc46284",
+    "offset": "0x46284"
+   },
+   "text": "SGI Version 4.0.3 Rev  IP17,  Apr 30, 1992",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

@@ -1,0 +1,303 @@
+{
+  "unit": "monitor",
+  "title": "Command monitor and environment tables a PROM carries",
+  "structs": [
+    {
+      "name": "command_name_handler_usage32",
+      "ptr_size": 4,
+      "size": 12,
+      "doc": "A monitor command: name, handler routine, usage text. A leading dot hides the command from help.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "handler",
+          "type": "ptr",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "usage",
+          "type": "ptr",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "command_name_handler_usage64",
+      "ptr_size": 8,
+      "size": 24,
+      "doc": "A monitor command: name, handler routine, usage text. A leading dot hides the command from help.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "handler",
+          "type": "ptr",
+          "offset": 8,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "usage",
+          "type": "ptr",
+          "offset": 16,
+          "size": 8,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "command_name_id_usage64",
+      "ptr_size": 8,
+      "size": 24,
+      "doc": "A node-PROM monitor command: name, identifier, usage text; the handler is chosen by the identifier.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "reserved",
+          "type": "u32",
+          "offset": 12,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "usage",
+          "type": "ptr",
+          "offset": 16,
+          "size": 8,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "env_name_default_flags32",
+      "ptr_size": 4,
+      "size": 12,
+      "doc": "A variable the PROM defines and its default text; a null default means empty.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "default",
+          "type": "ptr",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "flags",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "nvram_name_offset_length32",
+      "ptr_size": 4,
+      "size": 12,
+      "doc": "A variable stored in NVRAM: name, byte offset in the store and field length.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "offset",
+          "type": "u32",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "nvram_name_default_offset_length32",
+      "ptr_size": 4,
+      "size": 16,
+      "doc": "An NVRAM variable with its default text, byte offset and field length.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "default",
+          "type": "ptr",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "offset",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "type": "u32",
+          "offset": 12,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "nvram_inline_name32",
+      "ptr_size": 4,
+      "size": 44,
+      "doc": "An NVRAM variable whose name sits in the record: name, default text, byte offset and field length.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "char[32]",
+          "offset": 0,
+          "size": 32,
+          "doc": ""
+        },
+        {
+          "name": "default",
+          "type": "ptr",
+          "offset": 32,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "offset",
+          "type": "u32",
+          "offset": 36,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "type": "u32",
+          "offset": 40,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "nvram_inline_name64",
+      "ptr_size": 8,
+      "size": 48,
+      "doc": "The same record with a 64-bit default pointer.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "char[32]",
+          "offset": 0,
+          "size": 32,
+          "doc": ""
+        },
+        {
+          "name": "default",
+          "type": "ptr",
+          "offset": 32,
+          "size": 8,
+          "doc": ""
+        },
+        {
+          "name": "offset",
+          "type": "u32",
+          "offset": 40,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "type": "u32",
+          "offset": 44,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "name": "menu_entry32",
+      "ptr_size": 4,
+      "size": 16,
+      "doc": "A boot menu entry the PROM builds in RAM: label, handler routine and the button image.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "handler",
+          "type": "ptr",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "reserved",
+          "type": "u32",
+          "offset": 8,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "image",
+          "type": "ptr",
+          "offset": 12,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    }
+  ],
+  "enums": []
+}

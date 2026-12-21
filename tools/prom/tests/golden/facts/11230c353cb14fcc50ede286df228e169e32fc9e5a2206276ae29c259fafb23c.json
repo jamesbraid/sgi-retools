@@ -1,0 +1,114 @@
+{
+ "image": "11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c",
+ "tables": [
+  {
+   "name": "arcs.device_names",
+   "address": {
+    "segment": "firmware",
+    "address": "0x8105fb00",
+    "offset": "0x5fb10"
+   },
+   "grade": "established",
+   "method": "record array of layout arcs.device_name_entry32, anchored on pointers to known names",
+   "layout": "arcs.device_name_entry32",
+   "stride": 12,
+   "count": 30,
+   "terminated": true,
+   "entries_sha256": "b8d9e4c989f27d268c77b10132c375604c01fdf7f2094e679cf1b781629b598a"
+  },
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "firmware",
+    "address": "0x81058840",
+    "offset": "0x58850"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 35,
+   "entries_sha256": "30774eb774d913037ffdf1459294df7c411750ae7d9b9f9eaa812aa47782e46d"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "firmware",
+    "address": "0x810588cc",
+    "offset": "0x588dc"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 13,
+   "entries_sha256": "01c80696588eac9fd9ea9b7f07a4cab146a68371affcfad8553da0d94ec20833"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "firmware",
+    "address": "0x810174d8",
+    "offset": "0x174d8"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block",
+   "entries_sha256": "4a618927ca4181705336d8a97e72ecbbae2331104c6ab09990b1d0808f301c80"
+  },
+  {
+   "name": "environment.defaults",
+   "address": {
+    "segment": "firmware",
+    "address": "0x810552f4",
+    "offset": "0x55304"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.env_name_default_flags32, anchored on pointers to known names",
+   "layout": "monitor.env_name_default_flags32",
+   "stride": 12,
+   "count": 26,
+   "terminated": true,
+   "entries_sha256": "488ed43eb2b6a45a1f3f187e1e16ffb9a6b1369657cdb0ad2627073e220967ce"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "firmware",
+    "address": "0x81054100",
+    "offset": "0x54110"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 28,
+   "terminated": true,
+   "entries_sha256": "b9260b54eeb5ad3501ec4ff5d3c5f08beb8662a25dd4335947d628d9efa7be8d"
+  },
+  {
+   "name": "monitor.menu",
+   "address": {
+    "segment": "firmware",
+    "address": "0x81012434",
+    "offset": "0x12434"
+   },
+   "grade": "established",
+   "method": "stores of known labels into a run-time record array of layout monitor.menu_entry32",
+   "layout": "monitor.menu_entry32",
+   "stride": 16,
+   "count": 6,
+   "entries_sha256": "821e1253399a783736d43edf56d52c94faa783c17ba09123d1574aab442ba350"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "firmware",
+    "address": "0x8104925a",
+    "offset": "0x49262"
+   },
+   "text": "PROM Monitor (BE)",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

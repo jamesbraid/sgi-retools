@@ -1,0 +1,87 @@
+{
+ "image": "1074f41692979c3b1ccd26b948ff64033a41eb5125b804af7ac7827c5db58db0",
+ "tables": [
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc2aec0",
+    "offset": "0x2aec0"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_name_default_offset_length32, anchored on pointers to known names",
+   "layout": "monitor.nvram_name_default_offset_length32",
+   "stride": 16,
+   "count": 10,
+   "terminated": true,
+   "entries_sha256": "4e1264ab8262dd346ae91f726dd590ab05256ffa75bb57290b60eebe9f85c1d3"
+  },
+  {
+   "name": "environment.nvram.2",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc6aec0",
+    "offset": "0x6aec0"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_name_default_offset_length32, anchored on pointers to known names",
+   "layout": "monitor.nvram_name_default_offset_length32",
+   "stride": 16,
+   "count": 10,
+   "terminated": true,
+   "entries_sha256": "4e1264ab8262dd346ae91f726dd590ab05256ffa75bb57290b60eebe9f85c1d3"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc2b6a0",
+    "offset": "0x2b6a0"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 22,
+   "terminated": true,
+   "entries_sha256": "3e7c118cb8abb16d411cf590e4a25fd3f0bff34219b01ff7d4111b3d4ee53cee"
+  },
+  {
+   "name": "monitor.commands.2",
+   "address": {
+    "segment": "image",
+    "address": "0xbfc6b6a0",
+    "offset": "0x6b6a0"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 22,
+   "terminated": true,
+   "entries_sha256": "3e7c118cb8abb16d411cf590e4a25fd3f0bff34219b01ff7d4111b3d4ee53cee"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc33370",
+    "offset": "0x33370"
+   },
+   "text": "PROM Monitor %s",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "image",
+    "address": "0xbfc73370",
+    "offset": "0x73370"
+   },
+   "text": "PROM Monitor %s",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

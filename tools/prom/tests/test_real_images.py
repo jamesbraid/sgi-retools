@@ -20,13 +20,14 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from prom import analyze, cli  # noqa: E402
+from prom import analyze, cli, facts  # noqa: E402
 from prom.assets import extract  # noqa: E402
 from prom.model import JR_RA, document  # noqa: E402
 from prom.schema import validate  # noqa: E402
 
 GOLDEN = os.path.join(HERE, 'golden')
 GOLDEN_ASSETS = os.path.join(GOLDEN, 'assets')
+GOLDEN_FACTS = os.path.join(GOLDEN, 'facts')
 _found = {}
 
 
@@ -332,6 +333,64 @@ def golden_test(name):
 for _name in sorted(os.listdir(GOLDEN)):
     if _name.endswith('.json'):
         setattr(RealImages, 'test_golden_' + _name[:16], golden_test(_name))
+
+
+def facts_of(data):
+    """The facts of an image reduced to derived numbers: each table's place, shape and a hash of its decoded entries."""
+    tables, strings = facts.find(analyze(data).segments)
+    rows = []
+    for t in tables:
+        row = {k: t[k] for k in ('name', 'address', 'grade', 'method', 'layout', 'stride', 'count', 'terminated') if k in t}
+        row['entries_sha256'] = hashlib.sha256(json.dumps(t.get('entries', t.get('fields')), sort_keys=True).encode()).hexdigest()
+        rows.append(row)
+    return {'tables': rows, 'strings': strings}
+
+
+class RealFacts(unittest.TestCase):
+    def tables(self, sha):
+        return {t['name']: t for t in facts_of(load(sha))['tables']}
+
+    def test_o2_418_tables_have_the_counts_the_chips_page_gives(self):
+        t = self.tables('11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c')
+        self.assertEqual([t[n]['count'] for n in ('monitor.commands', 'arcs.firmware_vector', 'arcs.private_vector')], [28, 35, 13])
+        self.assertEqual((t['arcs.device_names']['count'], t['environment.defaults']['count']), (30, 26))
+        self.assertEqual(t['arcs.firmware_vector']['address']['address'], '0x81058840')
+
+    def test_o2_48_has_one_fewer_environment_default(self):
+        t = self.tables('820585bed598df75dc2a1dda887b5cd336c560f0575aa065a7cdbc2edbccfab8')
+        self.assertEqual(t['environment.defaults']['count'], 25)
+
+    def test_ip22_53e_places_match_the_chips_page(self):
+        t = self.tables('7b3eb33889bcc40c3dadc7093c06d3e221b6e2a5073acc556f62932b08b6cd8a')
+        self.assertEqual([(n, t[n]['address']['address']) for n in ('arcs.firmware_vector', 'arcs.private_vector', 'environment.nvram')],
+                         [('arcs.firmware_vector', '0xbfc77770'), ('arcs.private_vector', '0xbfc777fc'),
+                          ('environment.nvram', '0xbfc69f60')])
+        self.assertEqual(t['environment.nvram']['count'], 28)
+
+    def test_ip30_417_variables_are_27_rows_at_the_chips_address(self):
+        t = self.tables('ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972')
+        self.assertEqual((t['environment.nvram']['address']['address'], t['environment.nvram']['count'], t['environment.nvram']['stride']),
+                         ('0xbfcd4de8', 27, 48))
+
+
+def facts_golden_test(name):
+    def test(self):
+        path = os.path.join(GOLDEN_FACTS, name)
+        with open(path) as f:
+            want = json.load(f)
+        got = dict(image=want['image'], **facts_of(load(want['image'])))
+        if os.environ.get('PROM_WRITE_GOLDEN'):
+            with open(path, 'w') as f:
+                json.dump(got, f, indent=1)
+                f.write('\n')
+        self.assertEqual(got, want)
+    return test
+
+
+if os.path.isdir(GOLDEN_FACTS):
+    for _name in sorted(os.listdir(GOLDEN_FACTS)):
+        setattr(RealFacts, 'test_golden_' + _name[:16], facts_golden_test(_name))
+
 
 if __name__ == '__main__':
     unittest.main()

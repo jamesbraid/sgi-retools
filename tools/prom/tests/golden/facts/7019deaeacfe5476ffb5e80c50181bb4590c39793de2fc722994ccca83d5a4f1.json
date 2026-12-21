@@ -1,0 +1,174 @@
+{
+ "image": "7019deaeacfe5476ffb5e80c50181bb4590c39793de2fc722994ccca83d5a4f1",
+ "tables": [
+  {
+   "name": "arcs.device_names",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff8187a0e0",
+    "offset": "0x7a0e0"
+   },
+   "grade": "established",
+   "method": "record array of layout arcs.device_name_entry32, anchored on pointers to known names",
+   "layout": "arcs.device_name_entry32",
+   "stride": 12,
+   "count": 29,
+   "terminated": true,
+   "entries_sha256": "a74b6cb0e8ac39591610dbfa46bc3258547461351317cfe7ffd86825b5cce088"
+  },
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff8186f410",
+    "offset": "0x6f410"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 35,
+   "entries_sha256": "8edbed707aa8774fe695ebb56f6505bab21ccf9d584ddf2f38139ea890a72399"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff8186f49c",
+    "offset": "0x6f49c"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 4,
+   "count": 13,
+   "entries_sha256": "8c65952ed4d2bfbbadc9a16feb49d0623b115ab0e47d304840eb3512fb73571b"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff8181d388",
+    "offset": "0x1d388"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block",
+   "entries_sha256": "ff5cd3472982f7e59874c8f62c6c603856dedde2df4467845cc056902593d890"
+  },
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff8186ea60",
+    "offset": "0x6ea60"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_inline_name32, anchored on pointers to known names",
+   "layout": "monitor.nvram_inline_name32",
+   "stride": 44,
+   "count": 31,
+   "terminated": true,
+   "entries_sha256": "248535d2f5823c11bedc6fbb6178fd9414c459515ed6cfdc08c92b0e29796a5d"
+  },
+  {
+   "name": "monitor.commands",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff81866514",
+    "offset": "0x66514"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage32, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage32",
+   "stride": 12,
+   "count": 34,
+   "terminated": true,
+   "entries_sha256": "5c5e803de75031a8f8886ecda3828f7b531b616866be81a166b25cf4ba59d260"
+  },
+  {
+   "name": "monitor.menu",
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff81813c74",
+    "offset": "0x13c74"
+   },
+   "grade": "established",
+   "method": "stores of known labels into a run-time record array of layout monitor.menu_entry32",
+   "layout": "monitor.menu_entry32",
+   "stride": 16,
+   "count": 5,
+   "entries_sha256": "5b12bdf2f3eaef45e72dc7fc24aedd24940fdc991566dc1e95695fc5f795afdc"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff818541b8",
+    "offset": "0x541b8"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip19",
+    "address": "0xffffffff81859000",
+    "offset": "0x59000"
+   },
+   "text": "SGI Version 4.21 Rev A IP19,   Sep  3, 1996",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip21",
+    "address": "0xa800000001863514",
+    "offset": "0x63514"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip21",
+    "address": "0xa800000001869d50",
+    "offset": "0x69d50"
+   },
+   "text": "SGI Version 4.21 Rev A IP21,   Sep  3, 1996",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip25",
+    "address": "0xa8000000018638fc",
+    "offset": "0x638fc"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip25",
+    "address": "0xa800000001869e80",
+    "offset": "0x69e80"
+   },
+   "text": "SGI Version 4.21 Rev A IP25,   Sep  3, 1996",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "loader",
+    "address": "0xa800000001b03eb8",
+    "offset": "0x3eb8"
+   },
+   "text": "SGI Version 2.1 Rev A MIPS3,   Sep  3, 1996",
+   "grade": "established",
+   "kind": "banner"
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 # A toolkit for SGI PROM images: identify, unpack, facts, assets and Ghidra loading
 
-Status: the decisions below are made; identify, unpack and the O2 asset step are built (`tools/prom/`), facts and
-Ghidra loading are not. `identify` is the same pipeline as `unpack` (`analyze`), reporting its result; the payload plug-in
+Status: the decisions below are made; identify, unpack, facts and the O2 asset step are built (`tools/prom/`), Ghidra
+loading is not. `identify` is the same pipeline as `unpack` (`analyze`), reporting its result; the payload plug-in
 kind is not yet generalised (`payloads/lzw.py` is a plain module). Names marked *(proposed name)* in the text were adopted as proposed.
 
 ## Decisions
@@ -278,7 +278,8 @@ Run through the container, from a workspace, like every sgi-retools tool:
 ```sh
 retools/tools/re-run python3 retools/tools/prom/promkit identify IMAGE... [--catalog FILE] [--json]
 retools/tools/re-run python3 retools/tools/prom/promkit unpack IMAGE [--out DIR] [--catalog FILE]
-retools/tools/re-run python3 retools/tools/prom/promkit facts MANIFEST [--segment NAME] [--out FILE]
+retools/tools/re-run python3 retools/tools/prom/promkit facts IMAGE [--out DIR] [--catalog FILE]
+retools/tools/re-run python3 retools/tools/prom/promkit layouts [--out DIR] [--check]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```
@@ -289,8 +290,11 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 - `unpack` writes `DIR/<image>.prom.json` and one file per segment under `DIR/segments/`, then prints the
   path of the `.prom.json` file. `DIR` defaults to `.cache/prom/<sha256 prefix>/`. It exits 1 when any check fails, after
   writing everything it could, so a damaged image is still readable.
-- `facts` reads a `.prom.json` file and fills its `tables` and `strings` sections for one segment or for
-  every segment the family covers.
+- `facts` does what `unpack` does and also fills the `tables` and `strings` sections, locating each table by its
+  structure and recording the method. Tables are described by the definitions in `tools/prom/layouts/*.toml`;
+  `layouts` generates `generated/prom/<unit>.{h,rs,json}` from them (`--check` fails when they are stale). The
+  design's `MANIFEST` argument is not built. Not yet found: configuration-tree builder records, ARC alias tables,
+  the IP12 and IP5 environment tables, and the ARCS tables in the IP35 base I/O payload.
 - `assets IMAGE [--out DIR]` does what `unpack` does and also fills the `assets` section, writing the asset
   files under `DIR/assets/`. Built for the O2 (`ip32-flash`) family; any other image is refused with exit 2.
   The design's `MANIFEST` argument and `--only KIND` filter are not built, and no WAV is written (shoji owns the

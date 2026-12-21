@@ -1,0 +1,212 @@
+title = "Command monitor and environment tables a PROM carries"
+
+[[struct]]
+name = "command_name_handler_usage32"
+table = "monitor.commands"
+ptr_size = 4
+anchor = "name"
+anchor_names = ["auto", "boot", "date", "exit", "get", "put", "help", "hinv", "init", "ls", "passwd", "printenv", "off", "resetenv", "resetpw", "setenv", "single", "unsetenv", "version", "clearalllogs", "initalllogs", "goto", "go"]
+terminated = true
+doc = "A monitor command: name, handler routine, usage text. A leading dot hides the command from help."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "handler"
+  type = "ptr"
+  match = "code"
+  [[struct.field]]
+  name = "usage"
+  type = "ptr"
+  match = "string_or_null"
+
+[[struct]]
+name = "command_name_handler_usage64"
+table = "monitor.commands"
+ptr_size = 8
+anchor = "name"
+anchor_names = ["auto", "boot", "date", "exit", "get", "put", "help", "hinv", "init", "ls", "passwd", "printenv", "off", "resetenv", "resetpw", "setenv", "single", "unsetenv", "version", "clearalllogs", "initalllogs", "goto", "go"]
+terminated = true
+doc = "A monitor command: name, handler routine, usage text. A leading dot hides the command from help."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "handler"
+  type = "ptr"
+  match = "code"
+  [[struct.field]]
+  name = "usage"
+  type = "ptr"
+  match = "string_or_null"
+
+[[struct]]
+name = "command_name_id_usage64"
+table = "monitor.commands"
+ptr_size = 8
+anchor = "name"
+anchor_names = ["auto", "boot", "date", "exit", "get", "put", "help", "hinv", "init", "ls", "passwd", "printenv", "off", "resetenv", "resetpw", "setenv", "single", "unsetenv", "version", "clearalllogs", "initalllogs", "goto", "go"]
+terminated = true
+doc = "A node-PROM monitor command: name, identifier, usage text; the handler is chosen by the identifier."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "id"
+  type = "u32"
+  match = "int"
+  [[struct.field]]
+  name = "reserved"
+  type = "u32"
+  match = "zero"
+  [[struct.field]]
+  name = "usage"
+  type = "ptr"
+  match = "string"
+
+[[struct]]
+name = "env_name_default_flags32"
+table = "environment.defaults"
+ptr_size = 4
+anchor = "name"
+anchor_names = ["AutoLoad", "console", "dbaud", "rbaud", "netaddr", "TimeZone", "sgilogo", "volume", "OSLoader", "OSLoadFilename", "OSLoadOptions", "OSLoadPartition", "SystemPartition", "diskless", "eaddr", "monitor", "keybd", "pagecolor", "nogfxkbd", "passwd_key", "netpasswd_key", "scsiretries", "scsihostid", "lang", "diagmode", "bootfile", "bootmode", "root", "autopower", "nogui", "crt_option", "sync_on_green", "rebound", "boottune", "fastfan", "bootmaster"]
+terminated = true
+doc = "A variable the PROM defines and its default text; a null default means empty."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "default"
+  type = "ptr"
+  match = "string_or_null"
+  [[struct.field]]
+  name = "flags"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "nvram_name_offset_length32"
+table = "environment.nvram"
+ptr_size = 4
+anchor = "name"
+anchor_names = ["AutoLoad", "console", "dbaud", "rbaud", "netaddr", "TimeZone", "sgilogo", "volume", "OSLoader", "OSLoadFilename", "OSLoadOptions", "OSLoadPartition", "SystemPartition", "diskless", "eaddr", "monitor", "keybd", "pagecolor", "nogfxkbd", "passwd_key", "netpasswd_key", "scsiretries", "scsihostid", "lang", "diagmode", "bootfile", "bootmode", "root", "autopower", "nogui", "crt_option", "sync_on_green", "rebound", "boottune", "fastfan", "bootmaster"]
+terminated = true
+doc = "A variable stored in NVRAM: name, byte offset in the store and field length."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "offset"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "length"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "nvram_name_default_offset_length32"
+table = "environment.nvram"
+ptr_size = 4
+anchor = "name"
+anchor_names = ["AutoLoad", "console", "dbaud", "rbaud", "netaddr", "TimeZone", "sgilogo", "volume", "OSLoader", "OSLoadFilename", "OSLoadOptions", "OSLoadPartition", "SystemPartition", "diskless", "eaddr", "monitor", "keybd", "pagecolor", "nogfxkbd", "passwd_key", "netpasswd_key", "scsiretries", "scsihostid", "lang", "diagmode", "bootfile", "bootmode", "root", "autopower", "nogui", "crt_option", "sync_on_green", "rebound", "boottune", "fastfan", "bootmaster"]
+terminated = true
+doc = "An NVRAM variable with its default text, byte offset and field length."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "default"
+  type = "ptr"
+  match = "string_or_null"
+  [[struct.field]]
+  name = "offset"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "length"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "nvram_inline_name32"
+table = "environment.nvram"
+ptr_size = 4
+anchor = "name"
+anchor_names = ["AutoLoad", "console", "dbaud", "rbaud", "netaddr", "TimeZone", "sgilogo", "volume", "OSLoader", "OSLoadFilename", "OSLoadOptions", "OSLoadPartition", "SystemPartition", "diskless", "eaddr", "monitor", "keybd", "pagecolor", "nogfxkbd", "passwd_key", "netpasswd_key", "scsiretries", "scsihostid", "lang", "diagmode", "bootfile", "bootmode", "root", "autopower", "nogui", "crt_option", "sync_on_green", "rebound", "boottune", "fastfan", "bootmaster"]
+terminated = true
+doc = "An NVRAM variable whose name sits in the record: name, default text, byte offset and field length."
+  [[struct.field]]
+  name = "name"
+  type = "char[32]"
+  match = "string"
+  [[struct.field]]
+  name = "default"
+  type = "ptr"
+  match = "string_or_null"
+  [[struct.field]]
+  name = "offset"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "length"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "nvram_inline_name64"
+table = "environment.nvram"
+ptr_size = 8
+anchor = "name"
+anchor_names = ["AutoLoad", "console", "dbaud", "rbaud", "netaddr", "TimeZone", "sgilogo", "volume", "OSLoader", "OSLoadFilename", "OSLoadOptions", "OSLoadPartition", "SystemPartition", "diskless", "eaddr", "monitor", "keybd", "pagecolor", "nogfxkbd", "passwd_key", "netpasswd_key", "scsiretries", "scsihostid", "lang", "diagmode", "bootfile", "bootmode", "root", "autopower", "nogui", "crt_option", "sync_on_green", "rebound", "boottune", "fastfan", "bootmaster"]
+terminated = true
+doc = "The same record with a 64-bit default pointer."
+  [[struct.field]]
+  name = "name"
+  type = "char[32]"
+  match = "string"
+  [[struct.field]]
+  name = "default"
+  type = "ptr"
+  match = "string_or_null"
+  [[struct.field]]
+  name = "offset"
+  type = "u32"
+  match = "small"
+  [[struct.field]]
+  name = "length"
+  type = "u32"
+  match = "small"
+
+[[struct]]
+name = "menu_entry32"
+table = "monitor.menu"
+ptr_size = 4
+runtime = true
+anchor = "label"
+anchor_names = ["Start System", "Install System Software", "Run Diagnostics", "Recover System", "Enter Command Monitor", "Select Keyboard Layout"]
+min_entries = 4
+min_anchors = 4
+size = 16
+doc = "A boot menu entry the PROM builds in RAM: label, handler routine and the button image."
+  [[struct.field]]
+  name = "label"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "handler"
+  type = "ptr"
+  match = "code"
+  [[struct.field]]
+  name = "reserved"
+  type = "u32"
+  [[struct.field]]
+  name = "image"
+  type = "ptr"
+  match = "pointer"
