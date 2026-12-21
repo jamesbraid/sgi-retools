@@ -79,6 +79,8 @@ jobs:
         run: python3 tools/test_lint_ratings.py
       - name: Run the held-document check tests
         run: python3 tools/test_check_held_docs.py
+      - name: Run the MMSC asset extractor tests
+        run: python3 tools/sysco/test_mmsc_assets.py
       - name: Run the PROM toolkit tests
         run: |
           python3 tools/prom/tests/test_prom.py
