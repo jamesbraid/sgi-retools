@@ -75,15 +75,20 @@ class Machine:
         a, b = self.reg(c.rs), self.reg(c.rt)
         if c.op == 0:
             f = c.fn
-            if f in (0, 2, 3):
+            if f in (0, 2, 3, 0x38, 0x3a, 0x3b, 0x3c, 0x3e, 0x3f):
                 if b is None:
                     return self.put(c.rd, None)
-                self.put(c.rd, b << c.sh if f == 0 else b >> c.sh if f == 2 else s32(b) >> c.sh, self.tag.get(c.rt))
-            elif f in (0x21, 0x23, 0x25) and (a is None or b is None):
+                if f in (0x3c, 0x3e, 0x3f):
+                    sh = c.sh + 32
+                    v = (b << sh) if f == 0x3c else (b >> sh) if f == 0x3e else (s32(b) >> sh)
+                else:
+                    v = b << c.sh if f in (0, 0x38) else b >> c.sh if f in (2, 0x3a) else s32(b) >> c.sh
+                self.put(c.rd, v, self.tag.get(c.rt))
+            elif f in (0x21, 0x23, 0x25, 0x2c, 0x2d, 0x2f) and (a is None or b is None):
                 self.put(c.rd, None)
-            elif f == 0x21:
+            elif f in (0x21, 0x2c, 0x2d):
                 self.put(c.rd, a + b, self.tag.get(c.rt) if c.rs == 0 else self.tag.get(c.rs) if c.rt == 0 else None)
-            elif f == 0x23:
+            elif f in (0x23, 0x2f):
                 self.put(c.rd, a - b)
             elif f == 0x25:
                 self.put(c.rd, a | b, self.tag.get(c.rs) if c.rt == 0 else self.tag.get(c.rt) if c.rs == 0 else None)
@@ -91,10 +96,10 @@ class Machine:
                 raise Unknown('unhandled function %#x at %#x' % (f, c.pc))
         elif c.op == 0xf:
             self.put(c.rt, c.uimm << 16)
-        elif c.op in (9, 0xd, 0xc, 0xa, 0xb):
+        elif c.op in (9, 0xd, 0xc, 0xa, 0xb, 0x18, 0x19):
             if a is None:
                 return self.put(c.rt, None)
-            if c.op == 9:
+            if c.op in (9, 0x18, 0x19):
                 self.put(c.rt, a + c.imm, self.tag.get(c.rs) if c.imm == 0 else None)
             elif c.op == 0xd:
                 self.put(c.rt, a | c.uimm)
@@ -109,10 +114,10 @@ class Machine:
     def memory(self, c):
         base = self.reg(c.rs)
         addr = None if base is None else (base + c.imm) & 0xffffffff
-        size = {0x23: 4, 0x2b: 4, 0x29: 2, 0x21: 2, 0x25: 2, 0x28: 1, 0x20: 1, 0x24: 1}.get(c.op)
+        size = {0x23: 4, 0x2b: 4, 0x37: 8, 0x3f: 8, 0x29: 2, 0x21: 2, 0x25: 2, 0x28: 1, 0x20: 1, 0x24: 1}.get(c.op)
         if size is None:
             raise Unknown('unhandled opcode %#x at %#x' % (c.op, c.pc))
-        if c.op in (0x2b, 0x29, 0x28):
+        if c.op in (0x2b, 0x3f, 0x29, 0x28):
             if addr is None:
                 return
             value = self.reg(c.rt)
@@ -123,11 +128,11 @@ class Machine:
                 self.writes.append(Write(c.pc, addr, size, value & ((1 << 8 * size) - 1)))
         else:
             hit = self.mem.get(addr) if addr is not None else None
-            if hit and hit[2] == size and c.op == 0x23:
+            if hit and hit[2] == size and c.op in (0x23, 0x37):
                 self.put(c.rt, hit[0], hit[1].replace('slot:', 'out:') if hit[1] and hit[1].startswith('slot:') else hit[1])
             else:
                 self.put(c.rt, None)
-            if c.op == 0x23:
+            if c.op in (0x23, 0x37):
                 self.src[c.rt] = c.imm
 
     def call(self, c, target):
@@ -168,7 +173,7 @@ class Machine:
                 kind, dest = 'branch', pc + 4 + 4 * c.imm
                 likely = c.op in (0x14, 0x15)
             if kind is None:
-                if c.op in (0x23, 0x2b, 0x29, 0x28, 0x21, 0x25, 0x20, 0x24):
+                if c.op in (0x23, 0x2b, 0x37, 0x3f, 0x29, 0x28, 0x21, 0x25, 0x20, 0x24):
                     self.memory(c)
                 else:
                     self.alu(c)
@@ -191,7 +196,7 @@ class Machine:
         raise Unknown('step limit reached')
 
     def step(self, c):
-        if c.op in (0x23, 0x2b, 0x29, 0x28, 0x21, 0x25, 0x20, 0x24):
+        if c.op in (0x23, 0x2b, 0x37, 0x3f, 0x29, 0x28, 0x21, 0x25, 0x20, 0x24):
             self.memory(c)
         else:
             self.alu(c)
