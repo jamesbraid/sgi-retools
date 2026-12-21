@@ -1,0 +1,39 @@
+{
+ "schema": "sgi-prom",
+ "version": 1,
+ "kind": "prom",
+ "identity": {
+  "sha256": "b69671ddfc246ad55cf3162af0b9b86652ce74eba10cf9325a3fef8ee1d96fdd",
+  "size": 957104,
+  "byte_order": "big",
+  "transforms": [],
+  "container": "estf"
+ },
+ "segments": [
+  {
+   "name": "l1",
+   "id": null,
+   "parent": null,
+   "offset": "0x28",
+   "stored_length": "0xe9a88",
+   "compression": "none",
+   "length": "0xe9a88",
+   "sha256": "6e560e68a673766d56d716333f39ae79dca4b8779b59c7c97ef02741c822611d",
+   "format": "flat",
+   "load": "0xffe00000",
+   "entry": "0xffe00400",
+   "regions": [],
+   "checks": [
+    {
+     "rule": "body-length",
+     "ok": true
+    }
+   ],
+   "cpu": "coldfire",
+   "file": "segments/l1.bin"
+  }
+ ],
+ "tables": [],
+ "strings": [],
+ "assets": []
+}

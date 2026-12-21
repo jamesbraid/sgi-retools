@@ -61,6 +61,64 @@ def o2_flash(firmware=None):
     return flash
 
 
+def estf(body, load=0xffe00000, rev=None, flags=0, last=None):
+    """An ESTFBINR package: the header, then the body. rev None gives the 0x20-byte header, 1 or 2 the 0x28-byte,
+    3 and up the 0x2c-byte form."""
+    last = load + len(body) - 1 if last is None else last
+    head = b'ESTFBINR' + struct.pack('>IIIIII', load, last, 0xff000000, 0, load, last)
+    if rev is not None:
+        head += struct.pack('>II', 0xffffffff, rev) + (struct.pack('>I', flags) if rev >= 3 else b'')
+    return head + body
+
+
+def estf_container(bodies, loads=None):
+    """An L1 container: package 0's header carries the package directory, the others a plain 0x2c-byte header."""
+    loads = loads or [0xffe00000] * len(bodies)
+    sizes = [0x30 + 8 * len(bodies) + len(bodies[0])] + [0x2c + len(b) for b in bodies[1:]]
+    pairs = b''.join(struct.pack('>II', sum(sizes[:i]), n) for i, n in enumerate(sizes))
+    first = estf(struct.pack('>I', len(bodies)) + pairs + bodies[0], loads[0], rev=4, flags=2, last=loads[0] + len(bodies[0]) - 1)
+    return first + b''.join(estf(b, ld, rev=4, flags=1) for b, ld in zip(bodies[1:], loads[1:]))
+
+
+def l1_body(names, load=0xffe00000):
+    """A ColdFire L1 body: stack pointer and reset vector, a banner and a build stamp with its release, and a table of
+    108-byte command records (name, second pattern word, handler, help) closed by a zero record."""
+    code, text, table = load + 0x400, bytearray(), 0x1000
+    out = bytearray(table + 108 * (len(names) + 1))
+    out[0:8] = struct.pack('>II', 0x301017fc, code)
+    out[0x400:0x404] = b'NV\xff\xe8'
+    strings = {}
+    for s in ['\nSGI SN1 L1 Controller\n'] + [n for n in names] + ['help for ' + n for n in names]:
+        strings[s] = load + 0x500 + len(text)
+        text += s.encode() + b'\0'
+    out[0x500:0x500 + len(text)] = text
+    out[0x800:0x800 + 20] = b'20010322143728\0\0' + b'1.4.1\0'
+    for i, n in enumerate(names):
+        struct.pack_into('>II', out, table + 108 * i, strings[n], 3 if i % 2 else 0)
+        struct.pack_into('>I', out, table + 108 * i + 0x40, code)
+        struct.pack_into('>I', out, table + 108 * i + 0x64, strings['help for ' + n])
+    return bytes(out), strings
+
+
+def l2_body(kernel, stamp='20010101120000', version='1.2.3', load=0xfe000000):
+    """A PowerPC L2 body: two 256 KiB loader slots, the kernel as a gzip stream, the build stamp and release as strings,
+    and the image record the second slot's first word points at (eight words that sum to zero)."""
+    gz = gzip.compress(kernel, mtime=0)
+    text = stamp.encode() + b'\0\0' + version.encode() + b'\0\0'
+    start = 0x40100
+    text_at = start + len(gz)
+    rec_at = (text_at + len(text) + 3) & ~3
+    words = [0x30020, load + 0x40000, rec_at, rec_at, load + text_at, load + text_at + len(stamp) + 2, 0]
+    words.append(-sum(words) & 0xffffffff)
+    body = bytearray(rec_at + 32)
+    body[8:8 + 26] = b'SGI L2 Controller ROM 0.01'
+    struct.pack_into('>I', body, 0x40000, load + rec_at)
+    body[start:start + len(gz)] = gz
+    body[text_at:text_at + len(text)] = text
+    struct.pack_into('>8I', body, rec_at, *words)
+    return bytes(body)
+
+
 def installer(flash):
     head = b'PROM' + struct.pack('>III', 0, 0x4400, len(flash)).ljust(0xfc, b'\0')
     return head + flash

@@ -4,17 +4,24 @@ import hashlib
 import struct
 import zlib
 
-from .containers import CONTAINERS
+from .containers import CONTAINERS, estf
 from .model import JR_RA, JR_RA_LE, Analysis, ContainerError
 from .transforms import TRANSFORMS
 
 
 def byte_order(segments):
-    """Count `jr ra` words in each byte order over the unpacked segments."""
+    """Count `jr ra` words in each byte order over the unpacked MIPS segments; a segment that names its CPU
+    (the controller images) gives that CPU's order instead."""
     be = le = 0
+    cpus = {s.extra['cpu'] for s in segments if 'cpu' in s.extra}
     for s in segments:
+        if 'cpu' in s.extra:
+            continue
         be += sum(1 for i in range(0, len(s.data) - 3, 4) if s.data[i:i + 4] == JR_RA)
         le += sum(1 for i in range(0, len(s.data) - 3, 4) if s.data[i:i + 4] == JR_RA_LE)
+    orders = {estf.ORDER[c] for c in cpus if c in estf.ORDER}
+    if cpus and not be and not le:
+        return (orders.pop() if len(orders) == 1 else 'unknown'), {'cpu': sorted(cpus)}
     return ('big' if be > le else 'little' if le > be else 'unknown'), {'jr_ra_big': be, 'jr_ra_little': le}
 
 

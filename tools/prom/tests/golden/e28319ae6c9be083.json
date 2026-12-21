@@ -1,0 +1,62 @@
+{
+ "schema": "sgi-prom",
+ "version": 1,
+ "kind": "prom",
+ "identity": {
+  "sha256": "e28319ae6c9be08301098275c8e4473a858b30e50161c89faf83ff49769c8b22",
+  "size": 2752704,
+  "byte_order": "big",
+  "transforms": [],
+  "container": "estf"
+ },
+ "segments": [
+  {
+   "name": "l2",
+   "id": null,
+   "parent": null,
+   "offset": "0x2c",
+   "stored_length": "0x2a0094",
+   "compression": "none",
+   "length": "0x2a0094",
+   "sha256": "0c3349b4d3aa455b8cf3e0353daff35fc28324089951e6b52cd38f1496fef6a2",
+   "format": "flat",
+   "load": "0xfe000000",
+   "entry": null,
+   "regions": [],
+   "checks": [
+    {
+     "rule": "body-length",
+     "ok": true
+    },
+    {
+     "rule": "record-word-sum",
+     "ok": true
+    }
+   ],
+   "cpu": "powerpc",
+   "build": 20010917141004,
+   "version": "1.8.0",
+   "file": "segments/l2.bin"
+  },
+  {
+   "name": "kernel",
+   "id": null,
+   "parent": "l2",
+   "offset": "0x4a290",
+   "stored_length": "0x8ade2",
+   "compression": "gzip",
+   "length": "0x161274",
+   "sha256": "ed77f0cfeba5311037c6e1dda2718bf30f968bc4208fe03681423714c73f7d3b",
+   "format": "flat",
+   "load": "0x0",
+   "entry": null,
+   "regions": [],
+   "checks": [],
+   "cpu": "powerpc",
+   "file": "segments/kernel.bin"
+  }
+ ],
+ "tables": [],
+ "strings": [],
+ "assets": []
+}

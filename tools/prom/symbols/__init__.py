@@ -25,6 +25,8 @@ def units(an):
     regions is laid out at the regions' addresses; an ELF payload at its program headers'."""
     out = []
     for seg in an.segments:
+        if 'cpu' in seg.extra:      # controller firmware is not MIPS code
+            continue
         data = seg.data
         parsed = elf.parse(data) if data[:4] == b'\x7fELF' else None
         if parsed:

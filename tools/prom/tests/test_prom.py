@@ -290,6 +290,43 @@ class Promgen64(unittest.TestCase):
             analyze(fx.promgen64([('a', fx.mips_text(50), 0, False)])[:-8])
 
 
+class Estf(unittest.TestCase):
+    def test_a_coldfire_l1_package_has_its_body_load_and_reset_vector(self):
+        body, _ = fx.l1_body(['version|ver'])
+        for rev, hlen in ((None, 0x20), (2, 0x28), (3, 0x2c)):
+            with self.subTest(rev=rev):
+                an = analyze(fx.estf(body, rev=rev))
+                (s,) = an.segments
+                self.assertEqual((an.containers, s.name, s.offset, s.data, s.load, s.entry, s.extra['cpu'], an.byte_order),
+                                 (['estf'], 'l1', hlen, body, 0xffe00000, 0xffe00400, 'coldfire', 'big'))
+                self.assertTrue(an.ok)
+
+    def test_a_last_address_that_does_not_fit_the_body_fails_the_check(self):
+        body, _ = fx.l1_body(['version|ver'])
+        self.assertFalse(checks(analyze(fx.estf(body, rev=2, last=0xffe00000 + len(body))))[('l1', 'body-length')])
+
+    def test_a_package_directory_gives_one_segment_per_package(self):
+        one, two = fx.l1_body(['version|ver'])[0], fx.l1_body(['scan'])[0] + b'\0' * 16
+        an = analyze(fx.estf_container([one, two]))
+        self.assertEqual([(s.name, s.data, s.offset) for s in an.segments],
+                         [('pkg0', one, 0x40), ('pkg1', two, 0x40 + len(one) + 0x2c)])
+        self.assertTrue(an.ok)
+
+    def test_an_l2_image_gives_its_kernel_version_and_stamp(self):
+        kernel = b'\0' * 64 + b'Linux version 2.4.7-test (invented)\n'
+        an = analyze(fx.estf(fx.l2_body(kernel), 0xfe000000, rev=3))
+        flash, kern = an.segments
+        self.assertEqual((flash.name, flash.extra['version'], flash.extra['build'], an.byte_order),
+                         ('l2', '1.2.3', 20010101120000, 'big'))
+        self.assertEqual((kern.name, kern.parent, kern.compression, kern.load, kern.data), ('kernel', 'l2', 'gzip', 0, kernel))
+        self.assertTrue(an.ok)
+
+    def test_a_damaged_l2_record_fails_its_sum(self):
+        body = bytearray(fx.l2_body(b'kernel'))
+        body[-1] ^= 1
+        self.assertFalse(checks(analyze(fx.estf(bytes(body), 0xfe000000, rev=3)))[('l2', 'record-word-sum')])
+
+
 class Truncated(unittest.TestCase):
     def test_a_cut_header_is_a_container_error_not_a_traceback(self):
         cases = {'io4-flat': fx.jfk4(fx.mips_text(4))[:10], 'io4-segmented': fx.jksw([(0x105, fx.mips_text(4))])[:0x1e],
@@ -410,6 +447,17 @@ class Cli(unittest.TestCase):
         r = self.run_cli('identify', '--catalog', self.index(image), self.path('o2.image', image))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('ip32 9.9 rev A  unknown  installer>ip32-flash', r.stdout)
+
+    def test_identify_names_the_controller_cpu(self):
+        r = self.run_cli('identify', '--json', '--catalog', self.index(b''), self.path('l2.bin', fx.estf(fx.l2_body(b'k'), 0xfe000000, rev=3)))
+        doc = json.loads(r.stdout)
+        self.assertEqual((doc['container'], doc['cpu'], doc['byte_order'], doc['checks_ok']), ('estf', ['powerpc'], 'big', True))
+
+    def test_identify_says_which_arm_packages_are_carved_but_not_decoded(self):
+        arm = b'x' * 64 + b'\x45\x3d\xcd\x28' + b'y' * 64
+        r = self.run_cli('identify', '--catalog', self.index(b''), self.path('l1.bin', fx.estf_container([fx.l1_body(['scan'])[0], arm], [0xffe00000, 0])))
+        self.assertIn('estf(arm,coldfire)', r.stdout)
+        self.assertIn('undecoded: pkg1', r.stdout)
 
     def test_identify_json_and_an_uncatalogued_swapped_image(self):
         text = fx.mips_text()

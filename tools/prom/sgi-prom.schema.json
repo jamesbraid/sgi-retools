@@ -44,7 +44,8 @@
         "regions": {"type": "array", "items": {"$ref": "#/$defs/region"}},
         "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
         "file": {"type": "string"},
-        "version": {"type": "string"}, "build": {"type": "integer"}, "lzw_flag": {"type": "integer"},
+        "version": {"type": "string"}, "build": {"type": "integer"}, "cpu": {"enum": ["coldfire", "powerpc", "arm"]},
+        "lzw_flag": {"type": "integer"},
         "lzw_trimmed": {"type": "integer"}, "table_offset": {"$ref": "#/$defs/hex"}, "flags": {"$ref": "#/$defs/hex"}
       }
     },

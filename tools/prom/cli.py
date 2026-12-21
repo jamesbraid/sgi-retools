@@ -33,14 +33,18 @@ def identify(args, index):
         row = _row(index, an)
         doc = {'file': os.path.basename(path), 'sha256': an.sha256, 'catalog': row, 'byte_order': an.byte_order,
                'transforms': [t['name'] for t in an.transforms], 'container': '>'.join(an.containers),
-               'segments': len(an.segments), 'checks_ok': an.ok}
+               'segments': len(an.segments), 'checks_ok': an.ok,
+               'cpu': sorted({s.extra['cpu'] for s in an.segments if 'cpu' in s.extra}),
+               'carved_only': [s.name for s in an.segments if s.extra.get('cpu') == 'arm']}
         if args.json:
             print(json.dumps(doc, sort_keys=True))
         else:
             what = '%s %s%s' % (row['board'], row['version'], ' rev ' + row['rev'] if row['rev'] else '') if row else 'uncatalogued'
-            print('%s  %s  %s  %s  %s%s' % (an.sha256, what, an.byte_order, doc['container'],
-                                            ','.join(doc['transforms']) + ' ' if doc['transforms'] else '',
-                                            '' if an.ok else 'CHECK FAILED'))
+            print('%s  %s  %s  %s%s  %s%s%s' % (an.sha256, what, an.byte_order, doc['container'],
+                                                 '(%s)' % ','.join(doc['cpu']) if doc['cpu'] else '',
+                                                 ','.join(doc['transforms']) + ' ' if doc['transforms'] else '',
+                                                 'undecoded: %s ' % ','.join(doc['carved_only']) if doc['carved_only'] else '',
+                                                 '' if an.ok else 'CHECK FAILED'))
         status |= 0 if an.ok else 1
     return status
 
