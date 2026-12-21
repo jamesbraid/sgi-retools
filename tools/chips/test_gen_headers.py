@@ -157,7 +157,7 @@ class Resets(unittest.TestCase):
         self.config({'get_slice': {'value': 5, 'from': 'a table'}})
         unit, _ = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])
         reg = unit['registers']['get_slice']
-        self.assertEqual((reg['reset'], reg['reset_grade'], reg['reset_from']), (5, 'software expectation', 'a table'))
+        self.assertEqual((reg['reset'], reg['reset_grade'], reg['reset_from']), (5, 'established', 'a table'))
 
     def test_an_explicit_reset_grade_is_kept(self):
         self.config({'get_slice': {'value': 5, 'from': 'a table', 'grade': 'established'}})

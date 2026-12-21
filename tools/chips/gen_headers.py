@@ -442,7 +442,7 @@ def gen(chip, spec):
                 used_aliases.update(d['name'] for d in mine if d.get('field') == nm2[len(macro):])
     # Reset values a source states, kept beside the census because the census cannot see them: config
     # "register_resets" names a JSON file of {register name: {"value": N, "from": source, "grade": label}}. The
-    # grade defaults to software expectation: a source table is what software expects, not a measurement.
+    # grade defaults to established: a source table read in full is software read, not a hardware measurement.
     if cfg.get('register_resets'):
         resets = json.load(open(cfg['register_resets']))
         missing = sorted(set(resets) - set(regs))
@@ -450,7 +450,7 @@ def gen(chip, spec):
             raise SystemExit('%s: register_resets name registers the census does not have: %s' % (chip, ', '.join(missing)))
         for n, r in resets.items():
             regs[n]['reset'] = r['value']
-            regs[n]['reset_grade'] = r.get('grade', 'software expectation')
+            regs[n]['reset_grade'] = r.get('grade', 'established')
             regs[n]['reset_from'] = r['from']
     if unknown_access:
         raise SystemExit('%s: register_access names rows that are not registers: %s' % (chip, ', '.join(sorted(unknown_access))))
