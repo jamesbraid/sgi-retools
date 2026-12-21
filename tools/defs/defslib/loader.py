@@ -25,8 +25,10 @@ except ImportError:  # pragma: no cover
 
 from _layout import Layout  # noqa: E402  (tools/ is on sys.path: see __init__)
 
+import _labels  # noqa: E402
+
 from . import schema  # noqa: E402
-from .model import RE_UNIT, block_of, normalize  # noqa: E402
+from .model import RE_UNIT, block_of, normalize, use_grades  # noqa: E402
 
 
 class Unit:
@@ -180,6 +182,7 @@ def new_entries(repo):
 
 def load_repo(root):
     repo = Repo(os.path.abspath(root))
+    use_grades(_labels.load(repo.root).grades)
     load_settings(repo)
     entries = new_entries(repo) if repo.layout.defs_mode == "new" else old_entries(repo)
     bases, overlays = {}, []

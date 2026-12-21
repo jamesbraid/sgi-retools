@@ -7,9 +7,12 @@ notes and any source that is not in public_from.
 from .genutil import banner
 from .model import GRADES, block_of, eff_from, enum_values
 
-GRADE_NOTE = ("Every item has a grade: %s or %s. A grade says how the item was derived "
-              "from its source; it does not claim the item was measured on silicon."
-              % (", ".join(GRADES[:-1]), GRADES[-1]))
+
+
+def grade_note():
+    return ("Every item has a grade: %s or %s. A grade says how the item was derived "
+            "from its source; it does not claim the item was measured on silicon."
+            % (", ".join(GRADES[:-1]), GRADES[-1]))
 
 
 def _cell(s):
@@ -66,7 +69,7 @@ def gen_docs(u, src, profile="public", banner_first=False):
     out.append(meta[0] + ".")
     if u.get("from"):
         out.append("Default source: %s." % u["from"])
-    out += ["", GRADE_NOTE, ""]
+    out += ["", grade_note(), ""]
 
     if u["spaces"]:
         out += ["## Address spaces", ""]

@@ -41,12 +41,20 @@ class ChecksTest(RepoTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ok: 2 unit(s)", r.stdout)
 
-    def test_new_grades_pass_the_whole_check(self):
-        self.edit("defs/uart.toml", 'enable = { bits = [0, 0], grade = "established" }', 'enable = { bits = [0, 0], grade = "software expectation" }')
+    def test_a_configured_grade_passes_the_whole_check_and_names_itself_in_the_pages(self):
+        self.write("tools/config/labels.json", '{"labels": ["established", "secondary", "inferred", "unknown"], '
+                   '"grades": ["established", "secondary", "inferred", "unknown"]}')
+        self.edit("defs/uart.toml", 'enable = { bits = [0, 0], grade = "established" }', 'enable = { bits = [0, 0], grade = "secondary" }')
         self.generate()
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("software expectation", self.read("gen/docs/uart.md"))
+        self.assertIn("grade: established, secondary, inferred or unknown.", self.read("gen/docs/uart.md"))
+
+    def test_a_grade_outside_the_three_fails_without_configuration(self):
+        self.edit("defs/uart.toml", 'enable = { bits = [0, 0], grade = "established" }', 'enable = { bits = [0, 0], grade = "secondary" }')
+        r = run(GEN, "--root", self.root)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("must be one of established, inferred, unknown", r.stdout + r.stderr)
 
     # -- layout ---------------------------------------------------------
     def test_layout_error_is_reported_with_the_file(self):

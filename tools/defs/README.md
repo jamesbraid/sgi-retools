@@ -127,7 +127,8 @@ FIFO_DEPTH = { value = 16, grade = "established" }
 ```
 
 Every register, word, field, enum value and constant needs a grade: `established`,
-`observed`, `software expectation`, `inferred`, `approximation` or `unknown`. A grade says how the item was derived from its source, not
+`inferred` or `unknown`. A repository whose upstream grades differently names its own set under
+`grades` in `tools/config/labels.json` ([_labels.py](../_labels.py)). A grade says how the item was derived from its source, not
 that it was measured on silicon. Which source ranks highest, and when a reset value may be
 `established`, is set by the evidence order in [../README-analysis.md](../README-analysis.md#evidence-order). `from` is free text naming the source; it defaults
 from the file to the register or word, and an item sets its own only when it

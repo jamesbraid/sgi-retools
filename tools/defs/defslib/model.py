@@ -15,13 +15,15 @@ descriptor words, or a table of constants.
 
 `from` is free text naming where an item comes from. It defaults from the
 file, then from the register or word, and an item sets its own only when it
-differs. The grade is on every item: established, observed, software expectation, inferred,
-approximation or unknown.
+differs. The grade is on every item: established, inferred or unknown, or the set the repository's
+tools/config/labels.json names under "grades" (see tools/_labels.py).
 """
 import copy
 import re
 
-GRADES = ("established", "observed", "software expectation", "inferred", "approximation", "unknown")
+from _labels import DEFAULT  # noqa: E402  (tools/ is on sys.path: see __init__)
+
+GRADES = list(DEFAULT)      # changed in place by use_grades, so every importer sees the repository's set
 NAME_SOURCES = ("public", "ours", "imported-unchecked")
 # "unknown": no source gives the direction. Generators treat it as rw but keep the label.
 ACCESS = ("r", "w", "rw", "unknown")
@@ -32,6 +34,10 @@ RE_REG = re.compile(r"^[a-z][a-z0-9_]*$")
 RE_WORD = re.compile(r"^[A-Z][A-Z0-9_]*$")
 RE_CONST = re.compile(r"^[A-Z0-9][A-Z0-9_]*$")
 RE_LABEL = re.compile(r"^[a-z0-9][a-z0-9_]*$")
+
+
+def use_grades(grades):
+    GRADES[:] = grades
 
 
 class Problems(list):

@@ -122,7 +122,21 @@ class Map(Rule):
             self.val.check(x, "%s.%s" % (path, k), errs)
 
 
-GRADE = Choice(*GRADES)
+
+
+class Grade(Choice):
+    """One of the repository's grades, read when the check runs."""
+
+    @property
+    def values(self):
+        return tuple(GRADES)
+
+    @values.setter
+    def values(self, v):
+        pass
+
+
+GRADE = Grade()
 UINT = Int(0)
 TEXT = Str()
 SOURCE = Str(minlen=1)

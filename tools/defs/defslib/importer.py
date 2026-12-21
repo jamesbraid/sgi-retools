@@ -30,7 +30,6 @@ from .modelcheck import check_overlap, check_unit
 
 GRADE_RE = re.compile(r"\b(established|inferred|unknown)\b")
 CENSUS_GRADE = {"E": "established", "I": "inferred", "U": "unknown"}
-RANK = {g: i for i, g in enumerate(GRADES)}
 
 REG_RE = re.compile(r"^\s*/\*\s*REG:\s*(\w+)\.(\w+)\s+(0x[0-9a-fA-F]+)\s+(unknown|r|w|rw)(\d+)(?:\s+count=(\d+))?"
                     r"(?:\s+space=(\w+))?\s+reset=(\w+)\s+(\w+)\s*\*/\s*$")
@@ -104,9 +103,10 @@ def unit_name_for(path, taken):
 
 
 def weakest(grades):
-    gs = [g for g in grades if g in RANK]
-    # RANK counts up from the strongest grade, so the weakest is the highest rank
-    return max(gs, key=lambda g: RANK[g]) if gs else "established"
+    rank = {g: i for i, g in enumerate(GRADES)}
+    gs = [g for g in grades if g in rank]
+    # rank counts up from the strongest grade, so the weakest is the highest rank
+    return max(gs, key=lambda g: rank[g]) if gs else "established"
 
 
 def common_prefix(names):
