@@ -104,6 +104,14 @@ class PublishTests(unittest.TestCase):
             with self.assertRaises(publish.PublishError):
                 publish.scan(text, {'/src'}, {'zzfile.c'}, 'x')
 
+    def test_a_held_ip19_image_lands_in_the_io4_family(self):
+        t = self.target('a')
+        os.makedirs(os.path.join(t, 'software', 'firmware', 'io4'))
+        with open(self.index, 'w') as f:
+            json.dump(catalogue(self.data, board='ip19', url=None), f)
+        self.assertEqual(self.publish(t, ['--held', self.images]).returncode, 0)
+        self.assertTrue(os.path.isfile(os.path.join(t, 'software', 'firmware', 'io4', 'generated', 'blob.img.prom.json')))
+
     def test_unpublished_image_not_held_is_skipped_and_a_board_without_a_family_too(self):
         t = self.target('a')
         for row in ({'url': None}, {'board': 'ip5', 'url': None}):
