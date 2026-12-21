@@ -88,3 +88,24 @@ def command_table(rom, names):
     for i, n in enumerate(names):
         recs += [rom.text(n), ROM + 0x2000 + 0x40 * i, rom.text('usage of ' + n)]
     return rom.u32s(recs + [0, 0, 0])
+
+
+def spb_builder(rom, off, fv_src, fv_len, pv_src, pv_len, patch=None):
+    """Code that stores an ARCS block at 0xa0001000 and copies two vectors into it, as the real builders do."""
+    code = [JR_RA, NOP] + li32(T0, 0xa0001000) + li32(T1, 0x53435241) + [
+        sw(T1, 0, T0), addiu(T2, 0, 0x48), sw(T2, 4, T0),
+        addiu(T2, 0, 1), sh(T2, 8, T0), addiu(T2, 0, 10), sh(T2, 10, T0)]
+    code += li32(T3, 0xa0001800) + [addiu(T2, 0, fv_len), sw(T2, 0x1c, T0), sw(T3, 0x20, T0)]
+    code += li32(T3, 0xa0001c00) + [addiu(T2, 0, pv_len), sw(T2, 0x24, T0), sw(T3, 0x28, T0)]
+    code += [JR_RA, NOP]
+    # the copy calls: bcopy(src, dst, length) with the length in the delay slot
+    for src, dst, length in ((fv_src, 0xa0001800, fv_len), (pv_src, 0xa0001c00, pv_len)):
+        code += li32(A0, src) + li32(A1, dst) + [jal(ROM + 0x3000), addiu(A2, 0, length)]
+    code += [JR_RA, NOP]
+    if patch:               # a later store of a code address into vector slot 3
+        code += li32(T1, patch) + li32(T0, 0xa0001800) + [sw(T1, 12, T0), JR_RA, NOP]
+    rom.words(off, code)
+
+
+def vector(rom, n, zero=()):
+    return rom.u32s([0 if i in zero else ROM + 0x2400 + 8 * i for i in range(n)])

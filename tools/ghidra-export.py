@@ -116,6 +116,14 @@ An SGI SN2 (Altix, Prism) flash PROM is a flat image with its own layout:
                          to end at 4 GiB, laid out by SN2PromImport.java (FIT
                          components, PAL and SAL entries, the SAL dispatch table
                          as sal_<id> functions, SAL_B's gp), then analysed
+An unpacked SGI PROM image (tools/prom/promkit facts) loads with the memory map and labels it recorded:
+  --sgi-prom MANIFEST    read OBJECT, the image MANIFEST (<image>.prom.json) describes, as a big-endian MIPS
+                         program: a memory block per region at its run-time address, then the tables, vectors and
+                         strings the facts step found labelled, typed, and their handlers made functions
+                         (SgiPromImport.java). Beside it --flat, --load, --header, --processor and --window are refused
+  --program NAME         with --sgi-prom, which program to load: a segment's name (each CPU payload of an IO4 image
+                         is its own), or "all" for the segments of a one-program image (the default when there is one)
+  --facts FILE           with --sgi-prom, take the labels from this sgi-prom file instead of MANIFEST's own tables
   --sal-runtime          with --sn2-prom, also inflate the gzip SAL runtime component
                          (FIT type 0x12), map its IA-64 ELF at 0x100000000 (its link
                          address 0) and make its dynamic symbols functions, named as in
@@ -307,6 +315,9 @@ def parser():
     p.add_argument('--processor', default=None)
     p.add_argument('--window', type=lambda v: int(v, 0), default=None, metavar='ADDR')
     p.add_argument('--sn2-prom', action='store_true')
+    p.add_argument('--sgi-prom', metavar='MANIFEST')
+    p.add_argument('--program', metavar='NAME')
+    p.add_argument('--facts', metavar='FILE')
     p.add_argument('--sal-runtime', action='store_true')
     p.add_argument('--gzip-elfs', action='store_true')
     p.add_argument('--timeout', type=int, default=3600)
@@ -396,7 +407,7 @@ def prepare(argv):
         die('no object %s' % args.object)
     job = pathlib.Path(args.job).resolve()
     original = obj
-    if not (args.flat or args.sn2_prom) and original.open('rb').read(2) == b'\x1f\x8b':
+    if not (args.flat or args.sn2_prom or args.sgi_prom) and original.open('rb').read(2) == b'\x1f\x8b':
         # A compressed kernel (vmlinuz) is a gzip stream holding the ELF file.
         stage = job / 'inflated'
         stage.mkdir()
@@ -440,6 +451,20 @@ def prepare(argv):
         die('--sal-runtime reads the SAL runtime of an SN2 PROM: add --sn2-prom')
     if args.gzip_elfs and not args.sn2_prom:
         die('--gzip-elfs reads components of an SN2 PROM: add --sn2-prom')
+    sgi = None
+    if (args.program or args.facts) and not args.sgi_prom:
+        die('--program and --facts belong to --sgi-prom')
+    if args.sgi_prom:
+        if args.sn2_prom or args.flat or args.load is not None or args.processor or args.header or args.window is not None:
+            die('--sgi-prom sets the layout itself; drop --flat, --load, --header, --processor, --window and --sn2-prom')
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        from prom import ghidra_plan
+        try:
+            sgi = ghidra_plan.plan(args.sgi_prom, original, args.program, args.facts, job)
+        except ghidra_plan.PlanError as error:
+            die(str(error))
+        args.flat, args.processor, args.window, args.load = True, sgi['language'], 0, sgi['base']
+        obj = pathlib.Path(sgi['primary'])
     if args.sn2_prom:
         if args.flat or args.load is not None or args.processor or args.header:
             die('--sn2-prom sets the layout itself; drop --flat, --load, --processor and --header')
@@ -461,7 +486,7 @@ def prepare(argv):
             die('--window needs a 64-bit language')
         if window and args.load & window:
             die('--load %#x overlaps the window %#x' % (args.load, window))
-        flat = {'load': args.load, 'window': window, 'processor': args.processor, 'sn2': args.sn2_prom}
+        flat = {'load': args.load, 'window': window, 'processor': args.processor, 'sn2': args.sn2_prom, 'sgi': sgi}
         relocatable, language, spec = False, args.processor, None
     else:
         for opt in ('load', 'window'):
@@ -527,7 +552,7 @@ def prepare(argv):
              # The scripts that decompile before the export (IA64Signatures) read the same limits.
              'export RE_DECOMPILE_BUDGET=%d,%d,%d' % (budget['max_instructions'], budget['max_payload_mb'],
                                                        budget['max_jumptable_entries'])]
-    heap = args.heap or (heap_for(obj.stat().st_size) if flat else None)
+    heap = args.heap or (heap_for(sgi['size'] if sgi else obj.stat().st_size) if flat else None)
     if heap:
         lines.append('export GHIDRA_HEADLESS_MAXMEM=%s' % heap)
     if args.bsim_db:
@@ -559,6 +584,9 @@ def prepare(argv):
         if flat['sn2']:
             argv += ['-preScript', 'SN2PromImport.java'] + (['sal-runtime'] if args.sal_runtime else []) \
                 + (['gzip-elfs'] if args.gzip_elfs else [])
+        elif flat['sgi']:
+            argv += ['-preScript', 'SgiPromImport.java', str(job / 'prom'), '-preScript', 'ReMipsGp.java', 'auto',
+                     '0x%x' % flat['sgi']['entry']]
         elif flat['processor'].startswith('MIPS'):
             # No header states the global pointer or the entry: recover gp from
             # the code, and start disassembly at the first byte.
@@ -631,7 +659,7 @@ def prepare(argv):
         'bsim': bool(args.bsim_db), 'xref': xref, 'mdebug_seeds': len(seeds), 'object_path': args.object,
         'flat': flat, 'dbg': args.dbg, 'pdb': args.pdb, 'returning': returning, 'retype_rules': rules,
         'pre_scripts': [str(s) for s in pre_scripts], 'post_scripts': [str(s) for s in post_scripts],
-        'hand_functions': len(hand or [])}, indent=1) + '\n')
+        'hand_functions': len(hand or []), 'sgi_prom': sgi}, indent=1) + '\n')
     print('ghidra-export: %s (%s, %d .mdebug names seeded)'
           % (args.object, language or 'language from the %s header' % header_kind, len(seeds)),
           file=sys.stderr)

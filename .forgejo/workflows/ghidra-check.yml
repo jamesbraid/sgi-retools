@@ -57,3 +57,7 @@ jobs:
         env:
           ENGINE: docker
         run: sh ghidra/scripts/tests/re-scripts-check.sh
+      - name: Check the SGI PROM import on a synthetic image
+        env:
+          ENGINE: docker
+        run: sh ghidra/import/sgi-prom/tests/check.sh

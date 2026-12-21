@@ -53,6 +53,7 @@ COPY ghidra/processors/ia64/Module.manifest ghidra/processors/ia64/extension.pro
 COPY ghidra/processors/ia64/data /opt/ghidra/Ghidra/Processors/IA64/data
 COPY --from=ia64-slaspec /ia64.slaspec /opt/ghidra/Ghidra/Processors/IA64/data/languages/ia64.slaspec
 COPY ghidra/import/sn2-prom/ghidra_scripts/SN2PromImport.java /opt/re-scripts/
+COPY ghidra/import/sgi-prom/ghidra_scripts/SgiPromImport.java /opt/re-scripts/
 RUN /opt/ghidra/support/sleigh /opt/ghidra/Ghidra/Processors/IA64/data/languages/ia64.slaspec \
  && chmod -R a+rX /opt/ghidra/Ghidra/Processors/IA64 /opt/re-scripts
 WORKDIR /work

@@ -30,25 +30,7 @@ def tables(rom):
     return {t['name']: t for t in found}
 
 
-def spb_builder(rom, off, fv_src, fv_len, pv_src, pv_len, patch=None):
-    """Code that stores an ARCS block at 0xa0001000 and copies two vectors into it, as the real builders do."""
-    code = [fx.JR_RA, fx.NOP] + fx.li32(fx.T0, 0xa0001000) + fx.li32(fx.T1, 0x53435241) + [
-        fx.sw(fx.T1, 0, fx.T0), fx.addiu(fx.T2, 0, 0x48), fx.sw(fx.T2, 4, fx.T0),
-        fx.addiu(fx.T2, 0, 1), fx.sh(fx.T2, 8, fx.T0), fx.addiu(fx.T2, 0, 10), fx.sh(fx.T2, 10, fx.T0)]
-    code += fx.li32(fx.T3, 0xa0001800) + [fx.addiu(fx.T2, 0, fv_len), fx.sw(fx.T2, 0x1c, fx.T0), fx.sw(fx.T3, 0x20, fx.T0)]
-    code += fx.li32(fx.T3, 0xa0001c00) + [fx.addiu(fx.T2, 0, pv_len), fx.sw(fx.T2, 0x24, fx.T0), fx.sw(fx.T3, 0x28, fx.T0)]
-    code += [fx.JR_RA, fx.NOP]
-    # the copy calls: bcopy(src, dst, length) with the length in the delay slot
-    for src, dst, length in ((fv_src, 0xa0001800, fv_len), (pv_src, 0xa0001c00, pv_len)):
-        code += fx.li32(fx.A0, src) + fx.li32(fx.A1, dst) + [fx.jal(fx.ROM + 0x3000), fx.addiu(fx.A2, 0, length)]
-    code += [fx.JR_RA, fx.NOP]
-    if patch:               # a later store of a code address into vector slot 3
-        code += fx.li32(fx.T1, patch) + fx.li32(fx.T0, 0xa0001800) + [fx.sw(fx.T1, 12, fx.T0), fx.JR_RA, fx.NOP]
-    rom.words(off, code)
-
-
-def vector(rom, n, zero=()):
-    return rom.u32s([0 if i in zero else fx.ROM + 0x2400 + 8 * i for i in range(n)])
+spb_builder, vector = fx.spb_builder, fx.vector
 
 
 class Layouts(unittest.TestCase):

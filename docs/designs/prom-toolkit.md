@@ -1,7 +1,7 @@
 # A toolkit for SGI PROM images: identify, unpack, facts, assets and Ghidra loading
 
-Status: the decisions below are made; identify, unpack, facts and the O2 asset step are built (`tools/prom/`), Ghidra
-loading is not. `identify` is the same pipeline as `unpack` (`analyze`), reporting its result; the payload plug-in
+Status: the decisions below are made; identify, unpack, facts, the O2 asset step and Ghidra loading are built
+(`tools/prom/`, `ghidra/import/sgi-prom/`). `identify` is the same pipeline as `unpack` (`analyze`), reporting its result; the payload plug-in
 kind is not yet generalised (`payloads/lzw.py` is a plain module). Names marked *(proposed name)* in the text were adopted as proposed.
 
 ## Decisions
@@ -299,9 +299,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   files under `DIR/assets/`. Built for the O2 (`ip32-flash`) family; any other image is refused with exit 2.
   The design's `MANIFEST` argument and `--only KIND` filter are not built, and no WAV is written (shoji owns the
   synthesiser).
-- `--sgi-prom` (proposed name) joins the existing `--ghidra-export` options. It takes the layout from the
+- `--sgi-prom` joins the existing `--ghidra-export` options. It takes the layout from the
   manifest, so `--flat`, `--load`, `--header`, `--processor` and `--window` are refused beside it, as they
-  are beside `--sn2-prom`. `--program` picks one of the manifest's Ghidra programs when there are several
+  are beside `--sn2-prom`. The OBJECT is the image the manifest describes. `--program` picks one of the manifest's Ghidra programs when there are several
   (each CPU payload of an IO4 container is its own program). `--facts` defaults to the `.prom.json` file's own tables and strings.
 
 Exit status follows the repository: 0 clean, 1 a check failed, 2 a usage or setup problem. Output is
@@ -416,6 +416,10 @@ reads the `.prom.json` file and:
   command table (each handler a function named from its command), the environment tables, the walker
   records and the menu records, with a plate comment naming the rule and grade from its `tables` entry;
 - applies any names the payload carries (ELF or ECOFF symbol tables).
+
+Built: the memory blocks, and the labels, data and functions of every table the facts step reports (its
+[README](../../ghidra/import/sgi-prom/README.md) has the naming). Not built: names from a payload's own symbol
+table, and the configuration-tree and walker records, which the facts step does not find yet.
 
 `re-run` already includes the SN2 import script in the Ghidra image's tag hash; the new component's
 scripts join that list so a change rebuilds the image. The existing rule stands: decompiler output is

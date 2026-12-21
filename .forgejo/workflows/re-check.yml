@@ -84,6 +84,7 @@ jobs:
           python3 tools/prom/tests/test_prom.py
           python3 tools/prom/tests/test_assets.py
           python3 tools/prom/tests/test_facts.py
+          python3 tools/prom/tests/test_ghidra_plan.py
           python3 tools/prom/promkit layouts --check
           python3 tools/prom/tests/test_real_images.py
           python3 tools/prom/tests/test_symbols.py
