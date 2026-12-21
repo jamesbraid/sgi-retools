@@ -17,11 +17,11 @@ from .symbols import code_document, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
-# Catalogue board -> the chips family directory its pages live in. ip12 is the Indigo (R3000) and shares its
-# directory with the R4000 Indigo; the Indigo2 boards share one; the Origin base I/O board is the IP27 family's;
-# the Challenge/Onyx IP19 CPU PROM lives with the IO4 PROM that carries it.
+# Catalogue board -> the chips family directory its pages live in. Boards that share a monitor or a carrier
+# share a directory (ip12 and ip6 with ip20, ip19 with io4, l1 and l2 as l1-sysco); the reasons are in the commits.
 FAMILY = {'io4': 'io4', 'ip19': 'io4', 'ip17': 'ip17', 'ip12': 'ip20', 'ip20': 'ip20', 'ip22': 'ip22', 'ip24': 'ip22', 'ip26': 'ip22',
-          'ip28': 'ip22', 'ip27': 'ip27', 'io6': 'ip27', 'ip30': 'ip30', 'ip32': 'ip32', 'ip35': 'ip35'}
+          'ip28': 'ip22', 'ip27': 'ip27', 'io6': 'ip27', 'ip30': 'ip30', 'ip32': 'ip32', 'ip35': 'ip35',
+          'ip5': 'ip5', 'ip6': 'ip20', 'l1': 'l1-sysco', 'l2': 'l1-sysco'}
 CACHE = os.path.join('.cache', 'prom', 'images')
 FORBIDDEN_MIN = 4       # shortest source file name the scan looks for
 

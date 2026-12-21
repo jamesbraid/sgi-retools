@@ -16,6 +16,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import cli, publish  # noqa: E402
+import fixtures as fx  # noqa: E402
 from test_symbols import C_SOURCE, Tree, link, sample_blob  # noqa: E402
 
 PROMKIT = os.path.join(os.path.dirname(HERE), 'promkit')
@@ -111,6 +112,19 @@ class PublishTests(unittest.TestCase):
             json.dump(catalogue(self.data, board='ip19', url=None), f)
         self.assertEqual(self.publish(t, ['--held', self.images]).returncode, 0)
         self.assertTrue(os.path.isfile(os.path.join(t, 'software', 'firmware', 'io4', 'generated', 'blob.img.prom.json')))
+
+    def test_a_held_l1_image_lands_in_the_l1_sysco_family_with_its_command_table(self):
+        t = self.target('a')
+        os.makedirs(os.path.join(t, 'software', 'firmware', 'l1-sysco'))
+        image = fx.estf(fx.l1_body(['flash', 'reboot_l1', 'version|ver', 'pbay', 'test|tst', 'scan'])[0], rev=2)
+        with open(os.path.join(self.images, 'l1.bin'), 'wb') as f:
+            f.write(image)
+        with open(self.index, 'w') as f:
+            json.dump(catalogue(image, board='l1', url=None, name='prom/l1prom-unknown.bin'), f)
+        self.assertEqual(self.publish(t, ['--held', self.images]).returncode, 0)
+        with open(os.path.join(t, 'software', 'firmware', 'l1-sysco', 'generated', 'l1prom-unknown.bin.prom.json')) as f:
+            doc = json.load(f)
+        self.assertEqual(([x['name'] for x in doc['tables']], doc['identity']['container']), (['l1.commands'], 'estf'))
 
     def test_unpublished_image_not_held_is_skipped_and_a_board_without_a_family_too(self):
         t = self.target('a')
