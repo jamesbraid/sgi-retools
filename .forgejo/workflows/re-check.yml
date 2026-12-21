@@ -89,6 +89,7 @@ jobs:
           python3 tools/prom/tests/test_assets.py
           python3 tools/prom/tests/test_assets_arcs.py
           python3 tools/prom/tests/test_assets_bigiron.py
+          python3 tools/prom/tests/test_assets_audio.py
           python3 tools/prom/tests/test_facts.py
           python3 tools/prom/tests/test_ghidra_plan.py
           python3 tools/prom/promkit layouts --check
