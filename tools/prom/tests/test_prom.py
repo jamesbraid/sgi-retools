@@ -360,7 +360,7 @@ class Schema(unittest.TestCase):
         doc['segments'][0]['parent'] = doc['segments'][1]['name']
         validate(doc)
 
-    def test_a_grade_outside_the_six_ratings_is_refused(self):
+    def test_a_grade_outside_the_three_labels_is_refused(self):
         doc = self.code()
         doc['functions'][0]['grade'] = 'likely'
         self.refused(doc, "$.functions[0].grade: 'likely'")

@@ -344,8 +344,8 @@ Two files per image:
 
 Shared fields. An **address** names the segment (resolved against the `.prom.json` file for the same image sha256) and the address the segment runs at (`{"segment":
 "firmware", "address": "0x81048e70"}`), with an optional byte offset in the segment, so an address is the same
-in every file. A **grade** is one of the six ratings the QEMU manual pages use (established, observed,
-software expectation, inferred, approximation, unknown). The tool grades only what the bytes show.
+in every file. A **grade** is one of the three labels of the RE repositories: established, inferred or unknown.
+The tool grades only what the bytes show.
 
 Not in the schema: decompiled output stays in Ghidra's and m2c's own formats in private storage and is never
 committed; specs are chips Markdown pages; run traces live in shoji.

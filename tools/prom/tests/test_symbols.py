@@ -342,7 +342,7 @@ class ElfTests(unittest.TestCase):
         data = tiny_elf([('first', 0x80100000, 8), ('second', 0x80100008, 8)])
         doc, _ = code_document(analyze(data), 'tiny.elf', source.Index().finish(), 'test')
         named = [(f['name'], f['method'], f['confidence'], f['grade']) for f in doc['functions'] if 'name' in f]
-        self.assertEqual(named[:2], [('first', 'image-symtab', 100, 'observed'), ('second', 'image-symtab', 100, 'observed')])
+        self.assertEqual(named[:2], [('first', 'image-symtab', 100, 'established'), ('second', 'image-symtab', 100, 'established')])
 
 
 class CliTests(unittest.TestCase):

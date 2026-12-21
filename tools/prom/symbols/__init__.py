@@ -7,7 +7,7 @@ import sys
 
 from . import binary, elf, match, source
 
-SCHEMA_GRADE = {'image-symtab': 'observed', 'string-anchor': 'inferred', 'data-table': 'inferred',
+SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
 MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
 SYM_TYPES = {1: 'data', 2: 'function'}
@@ -108,7 +108,7 @@ def code_document(an, file, idx, revision, load=None, board=None):
                  'size': hexs(f.size), 'grade': 'unknown'}
             if f.start in sym:
                 name, _, _ = sym[f.start]
-                e.update(name=name, method='image-symtab', confidence=100, grade='observed')
+                e.update(name=name, method='image-symtab', confidence=100, grade='established')
             elif f.start in m.names:
                 nm = m.names[f.start]
                 e.update(name=nm.name, method=nm.method, confidence=round(nm.confidence * 100), grade=SCHEMA_GRADE[nm.method])
@@ -128,7 +128,7 @@ def code_document(an, file, idx, revision, load=None, board=None):
         for off, (name, size, kind) in sym.items():
             if off not in starts:
                 data.append((img.base + off, {'kind': kind, 'address': {'segment': seg, 'address': hexs(img.base + off)},
-                                                 'size': hexs(size) if size else None, 'grade': 'observed', 'name': name,
+                                                 'size': hexs(size) if size else None, 'grade': 'established', 'name': name,
                                                  'method': 'image-symtab', 'confidence': 100}))
         functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
