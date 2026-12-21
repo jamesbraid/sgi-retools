@@ -1,0 +1,117 @@
+{
+ "image": "b69671ddfc246ad55cf3162af0b9b86652ce74eba10cf9325a3fef8ee1d96fdd",
+ "tables": [
+  {
+   "name": "l1.commands",
+   "address": {
+    "segment": "l1",
+    "address": "0xffe1c5f0",
+    "offset": "0x1c5f0"
+   },
+   "grade": "established",
+   "method": "record array of layout l1.command_pattern_handler_help, anchored on pointers to known names",
+   "layout": "l1.command_pattern_handler_help",
+   "stride": 108,
+   "count": 295,
+   "terminated": true,
+   "entries_sha256": "6b71889304bd73b6fffcbc62aafa8424cfce59e27d0e766c00c03e4fa0b43cee"
+  },
+  {
+   "name": "l1.commands.2",
+   "address": {
+    "segment": "l1",
+    "address": "0xffe8c5f0",
+    "offset": "0x8c5f0"
+   },
+   "grade": "established",
+   "method": "record array of layout l1.command_pattern_handler_help, anchored on pointers to known names",
+   "layout": "l1.command_pattern_handler_help",
+   "stride": 108,
+   "count": 295,
+   "terminated": true,
+   "entries_sha256": "526639b4e23a9ce14e371098f342d1c40da3329303260452c97d6814d519305d"
+  }
+ ],
+ "strings": [
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffe3ff4e",
+    "offset": "0x3ff4e"
+   },
+   "text": "SGI SN1 L1 Controller",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffe3ff68",
+    "offset": "0x3ff68"
+   },
+   "text": "Firmware Image %c: Rev. %s, Built %.2s/%.2s/%.4s %.2s:%.2s:%.2s",
+   "grade": "established",
+   "kind": "version"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffe47318",
+    "offset": "0x47318"
+   },
+   "text": "Copyright (c) 1993-1999 ATI - Nucleus PLUS - MCF5204/06 Version 1.7.G1.3",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffe739c4",
+    "offset": "0x739c4"
+   },
+   "text": "20010620154617 1.6.0",
+   "grade": "established",
+   "kind": "version"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffeaff4e",
+    "offset": "0xaff4e"
+   },
+   "text": "SGI SN1 L1 Controller",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffeaff68",
+    "offset": "0xaff68"
+   },
+   "text": "Firmware Image %c: Rev. %s, Built %.2s/%.2s/%.4s %.2s:%.2s:%.2s",
+   "grade": "established",
+   "kind": "version"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffeb7318",
+    "offset": "0xb7318"
+   },
+   "text": "Copyright (c) 1993-1999 ATI - Nucleus PLUS - MCF5204/06 Version 1.7.G1.3",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l1",
+    "address": "0xffee39c4",
+    "offset": "0xe39c4"
+   },
+   "text": "20010620154617 1.6.0",
+   "grade": "established",
+   "kind": "version"
+  }
+ ]
+}

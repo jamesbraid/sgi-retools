@@ -3,7 +3,7 @@ bytes show. Each table entry names the method that found it; layouts come from t
 import functools
 
 from .. import layouts
-from . import arcs, menus, records, strings
+from . import arcs, menus, records, space as space_mod, strings
 from .code import Code
 from .space import Space
 
@@ -11,8 +11,8 @@ from .space import Space
 class Context:
     """One image's address space, with its code decoded and swept once for every finder that needs it."""
 
-    def __init__(self, segments):
-        self.space = Space(segments)
+    def __init__(self, segments, to_phys=space_mod.phys, cpu='mips'):
+        self.space, self.cpu = Space(segments, to_phys), cpu
 
     @functools.cached_property
     def codes(self):
@@ -27,10 +27,12 @@ def _entry(space, st, rec, index):
     out = {'index': index}
     for f in st.fields:
         v = rec.get(f.name)
-        if v is None:
+        if v is None or f.name.startswith('_'):     # a leading underscore marks bytes the table does not decode
             continue
         if f.match in ('string', 'string_or_null') and not isinstance(v, str):
             v = space.cstring(v) if v else ''
+        elif f.match == 'string_or_small':
+            v = space.cstring(v) if v >= 0x10000 else v
         elif f.match in ('code', 'code_or_null', 'pointer') or (f.type == 'ptr' and not isinstance(v, str)):
             v = '0x%x' % v if v else None
         out[f.name] = v
@@ -43,7 +45,7 @@ def _tables_from_records(ctx):
     found = []
     for unit in layouts.units():
         for st in unit.structs:
-            if st.table is None or st.anchor is None or st.runtime:
+            if st.table is None or st.anchor is None or st.runtime or st.cpu != ctx.cpu:
                 continue
             for run in records.find(ctx.space, st):
                 lo, hi = run['start'], run['start'] + len(run['records']) * st.size
@@ -86,8 +88,13 @@ def _menu_tables(ctx):
 
 
 def find(segments):
-    """(tables, strings) for the analysed segments of one image, in a stable order."""
-    ctx = Context(segments)
+    """(tables, strings) for the analysed segments of one image, in a stable order. The controller firmware's
+    segments each get their own address space, since a package's pointers name only that package."""
+    mips = [s for s in segments if 'cpu' not in s.extra]
+    ctx = Context(mips)
     tables = _tables_from_records(ctx) + _menu_tables(ctx) + arcs.find(ctx)
+    for s in segments:
+        if s.extra.get('cpu') in ('coldfire', 'powerpc'):
+            tables += _tables_from_records(Context([s], space_mod.flat, s.extra['cpu']))
     return sorted(tables, key=lambda t: (t['name'], t['address']['segment'], int(t['address']['address'], 16))), \
-        strings.find(ctx.space)
+        strings.find(Space(segments))

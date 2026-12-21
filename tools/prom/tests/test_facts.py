@@ -15,7 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import facts_fixtures as fx  # noqa: E402
-from prom import cli, facts, layouts  # noqa: E402
+import fixtures as images  # noqa: E402
+from prom import analyze, cli, facts, layouts  # noqa: E402
 from prom.facts import arcs, strings  # noqa: E402
 from prom.facts.code import Code, Sweeper  # noqa: E402
 from prom.facts.space import Space, phys  # noqa: E402
@@ -289,6 +290,30 @@ class Strings(unittest.TestCase):
         found = strings.find(Space([rom.segment()]))
         self.assertEqual([s['text'] for s in found], ['SGI Version 5.3 Rev E IP22 Jan 29, 1996', 'PROM Monitor (BE)'])
         self.assertTrue(all(s['grade'] == 'established' for s in found))
+
+
+class Controllers(unittest.TestCase):
+    NAMES = ['flash', 'reboot_l1', 'version|ver', 'pbay', 'test|tst', 'scan']
+
+    def test_the_l1_command_table_and_banners_are_found_at_their_addresses(self):
+        body, _ = images.l1_body(self.NAMES)
+        found, strs = facts.find(analyze(images.estf(body, rev=2)).segments)
+        (table,) = found
+        self.assertEqual((table['name'], table['address']['address'], table['count'], table['terminated'], table['stride']),
+                         ('l1.commands', '0xffe01000', 6, True, 108))
+        self.assertEqual(table['entries'][2], {'index': 2, 'name': 'version|ver', 'next': 0, 'handler': '0xffe00400',
+                                               'help': 'help for version|ver', 'hidden': 0})
+        self.assertEqual(table['entries'][1]['next'], 3)
+        self.assertEqual([(s['address']['address'], s['text']) for s in strs],
+                         [('0xffe00501', 'SGI SN1 L1 Controller'), ('0xffe00800', '20010322143728 1.4.1')])
+
+    def test_the_l2_kernel_banner_is_found_in_the_inflated_kernel(self):
+        kernel = b'\0' * 64 + b'Linux version 2.4.7-test (invented)\n'
+        _, strs = facts.find(analyze(images.estf(images.l2_body(kernel), 0xfe000000, rev=3)).segments)
+        self.assertEqual([(s['address']['segment'], s['text']) for s in strs],
+                         [('kernel', 'Linux version 2.4.7-test (invented)'), ('l2', 'SGI L2 Controller ROM 0.01'),
+                          ('l2', '20010101120000 1.2.3')])
+        self.assertEqual([s['address']['address'] for s in strs[:2]], ['0x40', '0xfe000008'])
 
 
 class Cli(unittest.TestCase):

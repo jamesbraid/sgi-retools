@@ -1,0 +1,66 @@
+{
+ "image": "89c1f17756c3ecbbf430a414a82dfd8155da59348ddfc87bdd752190d2c153be",
+ "tables": [],
+ "strings": [
+  {
+   "address": {
+    "segment": "kernel",
+    "address": "0xc7200",
+    "offset": "0xc7200"
+   },
+   "text": "Linux version 2.2.13 (dsd@eslinux2) (gcc version 2.95.2 19991024 (release)) #1 Wed Sep 13 07:05:06 CDT 2000",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l2",
+    "address": "0xfe000008",
+    "offset": "0x8"
+   },
+   "text": "SGI L2 Controller ROM 0.01",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l2",
+    "address": "0xfe002050",
+    "offset": "0x2050"
+   },
+   "text": "SGI L2 Controller Boot Loader",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l2",
+    "address": "0xfe040008",
+    "offset": "0x40008"
+   },
+   "text": "SGI L2 Controller ROM 0.01",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l2",
+    "address": "0xfe041fa0",
+    "offset": "0x41fa0"
+   },
+   "text": "SGI L2 Controller Boot Loader",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "l2",
+    "address": "0xfe249814",
+    "offset": "0x249814"
+   },
+   "text": "20000913085448 1.1.13",
+   "grade": "established",
+   "kind": "version"
+  }
+ ]
+}

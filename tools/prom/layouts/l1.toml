@@ -1,0 +1,38 @@
+title = "L1 controller command tables"
+
+[[struct]]
+name = "command_pattern_handler_help"
+table = "l1.commands"
+ptr_size = 4
+size = 0x6c
+cpu = "coldfire"
+anchor = "name"
+anchor_names = ["flash", "reboot_l1", "version|ver", "pbay", "test|tst", "trace|trc", "scan", "brick", "serial", "debug", "help|hlp"]
+terminated = true
+doc = "An L1 console command of IRIX 6.5.9 to 6.5.15. The typed pattern is sixteen words, each a literal (with `|` aliases) or an argument kind 1 to 11, ended by zero; the first two are decoded and the rest are the bytes in `_pattern`. Then the handler routine, four words it reads, the help text and a flag that hides the command from the listing."
+  [[struct.field]]
+  name = "name"
+  type = "ptr"
+  match = "string"
+  [[struct.field]]
+  name = "next"
+  type = "ptr"
+  match = "string_or_small"
+  [[struct.field]]
+  name = "_pattern"
+  type = "char[56]"
+  [[struct.field]]
+  name = "handler"
+  type = "ptr"
+  match = "code"
+  [[struct.field]]
+  name = "_arguments"
+  type = "char[32]"
+  [[struct.field]]
+  name = "help"
+  type = "ptr"
+  match = "string_or_null"
+  [[struct.field]]
+  name = "hidden"
+  type = "u32"
+  match = "small"

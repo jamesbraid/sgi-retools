@@ -20,9 +20,11 @@ def read_field(space, piece, o, f, st):
     if f.type == 'ptr' or m in ('string', 'string_or_null', 'code', 'code_or_null', 'pointer'):
         if m is None or m == 'int':
             return value, True
+        if m == 'string_or_small' and value < 0x10000:
+            return value, True
         if value == 0:
             return value, m in ('string_or_null', 'code_or_null', 'zero')
-        if m in ('string', 'string_or_null'):
+        if m in ('string', 'string_or_null', 'string_or_small'):
             return value, bool(space.cstring(value)) or (m == 'string_or_null' and space.cstring(value) is not None)
         if m in ('code', 'code_or_null'):
             return value, space.is_code(value)

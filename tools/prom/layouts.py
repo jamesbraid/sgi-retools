@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFINITIONS = os.path.join(HERE, 'layouts')
 GENERATED = os.path.join(os.path.dirname(os.path.dirname(HERE)), 'generated', 'prom')
 SCALARS = {'u8': 1, 'u16': 2, 'u32': 4, 'u64': 8}
-MATCHES = ('string', 'string_or_null', 'code', 'code_or_null', 'pointer', 'zero', 'int', 'small')
+MATCHES = ('string', 'string_or_null', 'string_or_small', 'code', 'code_or_null', 'pointer', 'zero', 'int', 'small')
 
 
 class LayoutError(Exception):
@@ -23,10 +23,10 @@ class Field:
 
 class Struct:
     def __init__(self, name, ptr_size, fields, size, doc, table, anchor, anchor_names, terminated, runtime, min_entries,
-                 min_anchors):
+                 min_anchors, cpu='mips'):
         self.name, self.ptr_size, self.fields, self.size, self.doc = name, ptr_size, fields, size, doc
         self.table, self.anchor, self.anchor_names, self.terminated = table, anchor, anchor_names, terminated
-        self.runtime, self.min_entries, self.min_anchors = runtime, min_entries, min_anchors
+        self.runtime, self.min_entries, self.min_anchors, self.cpu = runtime, min_entries, min_anchors, cpu
 
     def field(self, name):
         return next(f for f in self.fields if f.name == name)
@@ -85,7 +85,7 @@ def parse(doc, unit):
             raise LayoutError('%s: anchor %r is not a field' % (s['name'], s['anchor']))
         structs.append(Struct(s['name'], ptr_size, fields, size, s.get('doc', ''), s.get('table'), s.get('anchor'),
                               s.get('anchor_names', []), s.get('terminated', False), s.get('runtime', False),
-                              s.get('min_entries', 6), s.get('min_anchors', 4)))
+                              s.get('min_entries', 6), s.get('min_anchors', 4), s.get('cpu', 'mips')))
     for e in doc.get('enum', []):
         enums.append(Enum(e['name'], e.get('start', 0), e['names'], e.get('doc', '')))
     return Unit(unit, doc.get('title', unit), structs, enums)

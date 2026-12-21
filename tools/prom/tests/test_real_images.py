@@ -392,5 +392,25 @@ if os.path.isdir(GOLDEN_FACTS):
         setattr(RealFacts, 'test_golden_' + _name[:16], facts_golden_test(_name))
 
 
+class RealControllers(unittest.TestCase):
+    """The IRIX 6.5.12 L1 (release 1.4.1) and L2 (1.4.2) images."""
+    L1 = '8a6b608cdd4b28ab4758020afbcda5eea94429ffcc92d12fa401a6db41254add'
+    L2 = '19470c6256eb3563c96a48c335701bbe90dc419c1a29cce0091bc5e0e4c5abdb'
+
+    def test_l1_has_its_release_stamp_and_version_command_where_the_bytes_put_them(self):
+        tables, strs = facts.find(analyze(load(self.L1)).segments)
+        self.assertIn(('0xffe715bc', '20010322143728 1.4.1'), [(s['address']['address'], s['text']) for s in strs])
+        version = [e for e in tables[0]['entries'] if e['name'] == 'version|ver'][0]
+        self.assertEqual((tables[0]['count'], version['handler'], version['help']),
+                         (326, '0xffe3bb94', 'return the current firmware image version'))
+
+    def test_l2_has_its_release_and_a_kernel_that_inflates_to_the_length_the_stream_gives(self):
+        an = analyze(load(self.L2))
+        flash, kernel = an.segments
+        self.assertTrue(an.ok)
+        self.assertEqual((flash.extra['version'], flash.extra['build'], len(kernel.data), kernel.stored_length),
+                         ('1.4.2', 20010322111315, 1017936, 0x6a09c))
+
+
 if __name__ == '__main__':
     unittest.main()

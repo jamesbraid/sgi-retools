@@ -22,24 +22,30 @@ def printable(b):
     return bool(b) and all(32 <= c < 127 or c in (9, 10) for c in b)
 
 
+def flat(value):
+    """The address a 32-bit CPU's pointer names (controller firmware has no address windows); None for a wider value."""
+    return value if value >> 32 == 0 else None
+
+
 class Space:
-    def __init__(self, segments):
+    def __init__(self, segments, to_phys=phys):
+        self.phys = to_phys
         self.pieces = []
         self._index = {}
         for s in segments:
             runs = [(r['address'], r['offset'], r['length'], r['kind']) for r in s.regions if r['offset'] is not None] \
                 or [(s.load if s.load is not None else BOOT_ROM, 0, len(s.data), 'unknown')]
             for address, offset, length, kind in runs:
-                p = phys(address)
+                p = self.phys(address)
                 self.pieces.append(Piece(s.name, address, offset, s.data[offset:offset + length], kind,
                                          address if p is None else p))
 
     def find(self, value):
         """(piece, byte offset in the piece) of the address value names, or None."""
-        p = phys(value)
+        p = self.phys(value)
         key = value if p is None else p
         for piece in self.pieces:
-            if piece.key <= key < piece.key + len(piece.data) and (p is None) == (phys(piece.address) is None):
+            if piece.key <= key < piece.key + len(piece.data) and (p is None) == (self.phys(piece.address) is None):
                 return piece, key - piece.key
         return None
 
@@ -50,7 +56,7 @@ class Space:
             for piece in self.pieces:
                 n = len(piece.data) // width
                 for i, v in enumerate(struct.unpack('>%d%s' % (n, 'I' if width == 4 else 'Q'), piece.data[:n * width])):
-                    p = phys(v)
+                    p = self.phys(v)
                     if p is not None:
                         index.setdefault(p, []).append((piece, i * width))
             self._index[width] = index

@@ -1,0 +1,64 @@
+{
+  "unit": "l1",
+  "title": "L1 controller command tables",
+  "structs": [
+    {
+      "name": "command_pattern_handler_help",
+      "ptr_size": 4,
+      "size": 108,
+      "doc": "An L1 console command of IRIX 6.5.9 to 6.5.15. The typed pattern is sixteen words, each a literal (with `|` aliases) or an argument kind 1 to 11, ended by zero; the first two are decoded and the rest are the bytes in `_pattern`. Then the handler routine, four words it reads, the help text and a flag that hides the command from the listing.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "ptr",
+          "offset": 0,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "next",
+          "type": "ptr",
+          "offset": 4,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "_pattern",
+          "type": "char[56]",
+          "offset": 8,
+          "size": 56,
+          "doc": ""
+        },
+        {
+          "name": "handler",
+          "type": "ptr",
+          "offset": 64,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "_arguments",
+          "type": "char[32]",
+          "offset": 68,
+          "size": 32,
+          "doc": ""
+        },
+        {
+          "name": "help",
+          "type": "ptr",
+          "offset": 100,
+          "size": 4,
+          "doc": ""
+        },
+        {
+          "name": "hidden",
+          "type": "u32",
+          "offset": 104,
+          "size": 4,
+          "doc": ""
+        }
+      ]
+    }
+  ],
+  "enums": []
+}
