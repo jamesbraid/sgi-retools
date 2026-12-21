@@ -86,6 +86,7 @@ jobs:
           python3 tools/prom/tests/test_facts.py
           python3 tools/prom/promkit layouts --check
           python3 tools/prom/tests/test_real_images.py
+          python3 tools/prom/tests/test_symbols.py
       - name: Run the IA-64 processor table tests
         run: |
           python3 ghidra/processors/ia64/tests/synthetic.py

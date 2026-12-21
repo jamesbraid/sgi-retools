@@ -1,0 +1,140 @@
+"""promkit symbols: name the routines and tables of a PROM image from a source tree, and write them to the
+image's code file. Names are the only thing taken from the source: no file name, path or text is kept."""
+import json
+import os
+
+from . import binary, elf, match, source
+
+SCHEMA_GRADE = {'image-symtab': 'observed', 'string-anchor': 'inferred', 'data-table': 'inferred',
+                'call-graph': 'inferred', 'constant': 'inferred'}
+MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
+SYM_TYPES = {1: 'data', 2: 'function'}
+
+
+def hexs(n):
+    return '0x%x' % n
+
+
+def units(an):
+    """[(binary.Unit, symtab)] for each code-looking part of each segment of an Analysis. A segment with
+    regions is laid out at the regions' addresses; an ELF payload at its program headers'."""
+    out = []
+    for seg in an.segments:
+        data = seg.data
+        parsed = elf.parse(data) if data[:4] == b'\x7fELF' else None
+        if parsed:
+            loads, syms = parsed
+            for va, body, _ in loads:
+                out.append((binary.Unit(seg.name, va, body, None), syms))
+            continue
+        code = [r for r in seg.regions if r['kind'] == 'code']
+        if seg.regions and code:
+            lo = min(r['address'] for r in seg.regions)
+            hi = max(r['address'] + r['length'] for r in seg.regions)
+            mem = bytearray(hi - lo)
+            for r in seg.regions:
+                mem[r['address'] - lo:r['address'] - lo + r['length']] = data[r['offset']:r['offset'] + r['length']]
+            out.append((binary.Unit(seg.name, lo, bytes(mem), [(r['address'] - lo, r['address'] - lo + r['length'])
+                                                               for r in code]), []))
+            continue
+        out.append((binary.Unit(seg.name, seg.load, data, None), []))
+    return out
+
+
+def prepare(unit, load=None):
+    """The unit as an Image with a base address: the given or segment one, else voted from the jal targets."""
+    base = load if load is not None else unit.base
+    words = len(unit.data) // 4
+    returns = sum(1 for i in range(0, words * 4, 4) if unit.data[i:i + 4] == b'\x03\xe0\x00\x08')
+    if returns < MIN_RETURNS:
+        return None
+    if base is None:
+        import struct
+        w = struct.unpack('>%dI' % words, unit.data[:words * 4])
+        voted = binary.detect_base(w)
+        if voted is None:
+            return None
+        base = 0xb0000000 | voted if voted >> 20 == 0xfc else 0x80000000 | voted
+    return binary.Image(unit._replace(base=base))
+
+
+def analyse_unit(img, idx, symtab):
+    """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols) for one image."""
+    funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
+    own = {}
+    for name, value, size, typ in symtab:
+        off = img.offset(value & 0xffffffff) if value else None
+        if off is not None and typ in SYM_TYPES:
+            own[off] = (name, size, SYM_TYPES[typ])
+    return funcs, match.Matcher(idx, img, funcs).run(), own
+
+
+def code_document(an, file, idx, revision, load=None):
+    """The sgi-prom code file for an Analysis, and a list of per-unit statistics."""
+    functions, objects, stats = [], [], []
+    for unit, symtab in units(an):
+        img = prepare(unit, load)
+        if img is None:
+            continue
+        funcs, m, sym = analyse_unit(img, idx, symtab)
+        starts = {f.start for f in funcs}
+        seg = unit.segment
+        mine, data = [], []
+        stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base)}
+        for f in funcs:
+            e = {'kind': 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
+                 'size': hexs(f.size), 'grade': 'unknown'}
+            if f.start in sym:
+                name, _, _ = sym[f.start]
+                e.update(name=name, method='image-symtab', confidence=100, grade='observed')
+            elif f.start in m.names:
+                nm = m.names[f.start]
+                e.update(name=nm.name, method=nm.method, confidence=round(nm.confidence * 100), grade=SCHEMA_GRADE[nm.method])
+                if nm.aliases:
+                    e['aliases'] = list(nm.aliases)
+                dep = m.departures(f.start)
+                if dep:
+                    e['departures'] = dep
+            if 'name' in e:
+                stat['named'] += 1
+                stat['methods'][e['method']] = stat['methods'].get(e['method'], 0) + 1
+            mine.append((img.base + f.start, e))
+        for off, d in m.data.items():
+            data.append((img.base + off, {'kind': 'data', 'address': {'segment': seg, 'address': hexs(img.base + off)},
+                                             'size': hexs(d.size) if d.size else None, 'grade': 'inferred',
+                                             'name': d.name, 'method': d.method, 'confidence': round(d.confidence * 100)}))
+        for off, (name, size, kind) in sym.items():
+            if off not in starts:
+                data.append((img.base + off, {'kind': kind, 'address': {'segment': seg, 'address': hexs(img.base + off)},
+                                                 'size': hexs(size) if size else None, 'grade': 'observed', 'name': name,
+                                                 'method': 'image-symtab', 'confidence': 100}))
+        functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
+        objects += [e for _, e in sorted(data, key=lambda x: x[0])]
+        stats.append(stat)
+    doc = {'schema': 'sgi-prom', 'version': 1, 'kind': 'code', 'tool': {'name': 'promkit', 'revision': revision},
+           'image': {'sha256': an.sha256, 'file': file},
+           'functions': functions, 'calls': [], 'device_accesses': [], 'matches': [], 'modules': [], 'objects': objects}
+    return doc, stats
+
+
+def command(args, data):
+    """promkit symbols: write <image>.code.json and print what it named. Returns the exit status."""
+    from .. import analyze
+    from ..model import tool_revision
+    from ..schema import validate
+    an = analyze(data)
+    name = os.path.basename(args.image)
+    doc, stats = code_document(an, name, source.build(args.source), tool_revision(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))), int(args.load, 0) if args.load else None)
+    validate(doc)
+    out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, name + '.code.json')
+    with open(path, 'w') as f:
+        json.dump(doc, f, indent=2)
+        f.write('\n')
+    print(path)
+    for s in stats:
+        by = ', '.join('%s %d' % kv for kv in sorted(s['methods'].items()))
+        print('%s at %s: %d functions, %d named (%s)' % (s['segment'], s['base'], s['functions'], s['named'], by or 'none'))
+    return 0

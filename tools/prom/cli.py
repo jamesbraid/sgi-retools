@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, symbols IMAGE --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -107,6 +107,11 @@ def layout_files(args, index):
     return 0
 
 
+def symbols(args, index):
+    from .symbols import command
+    return command(args, _read(args.image))
+
+
 def check_files(args, index):
     status = 0
     for path in args.files:
@@ -134,16 +139,21 @@ def main(argv=None):
             s.add_argument('image')
             s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
             s.add_argument('--label', help='name segments LABEL.<segment>.bin in --out, with no segments/ directory')
+    s = sub.add_parser('symbols', help='name the routines and tables of an image from a source tree')
+    s.add_argument('image')
+    s.add_argument('--source', required=True, help='directory of C and assembly source to take names from (the PROM code, not a whole OS tree)')
+    s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
+    s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
     sub.add_parser('validate', help='check sgi-prom files against the schema').add_argument('files', nargs='+')
     lay = sub.add_parser('layouts', help='write generated/prom/<unit>.{h,rs,json} from tools/prom/layouts/')
     lay.add_argument('--out', help='output directory (default generated/prom)')
     lay.add_argument('--check', action='store_true', help='write nothing; exit 1 when a generated file is out of date')
     args = p.parse_args(argv)
     try:
-        index = None if args.cmd in ('validate', 'layouts') else catalog.load(
+        index = None if args.cmd in ('validate', 'layouts', 'symbols') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
-        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'validate': check_files,
-                'layouts': layout_files}[args.cmd](args, index)
+        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'symbols': symbols,
+                'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2

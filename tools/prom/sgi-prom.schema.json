@@ -96,6 +96,16 @@
         "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}
       }
     },
+    "symbol": {
+      "description": "A routine or data object at an address. name, method and confidence appear together once something names it; confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
+      "type": "object", "additionalProperties": false, "required": ["address", "grade"],
+      "properties": {
+        "kind": {"enum": ["function", "data"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
+        "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
+        "method": {"enum": ["image-symtab", "string-anchor", "data-table", "call-graph", "constant"]},
+        "confidence": {"type": "integer"}, "departures": {"type": "object"}
+      }
+    },
     "code_file": {
       "description": "Only the top-level shape and the shared fields are fixed; each entry says where it is and how well it is known.",
       "type": "object", "additionalProperties": false,
@@ -107,8 +117,8 @@
           "type": "object", "additionalProperties": false, "required": ["sha256"],
           "properties": {"sha256": {"$ref": "#/$defs/sha256"}, "file": {"type": "string"}}
         },
-        "functions": {"type": "array", "items": {"type": "object", "required": ["address", "grade"],
-                      "properties": {"address": {"$ref": "#/$defs/address"}, "grade": {"$ref": "#/$defs/grade"}}}},
+        "functions": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
+        "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "calls": {"type": "array", "items": {"type": "object", "required": ["from", "to", "grade"],
                   "properties": {"from": {"$ref": "#/$defs/address"}, "to": {"$ref": "#/$defs/address"},
                                  "grade": {"$ref": "#/$defs/grade"}}}},

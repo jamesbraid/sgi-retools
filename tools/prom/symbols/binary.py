@@ -1,0 +1,281 @@
+"""Read a flat or ELF MIPS image the way the matcher needs: where the functions start, and for each one the
+strings it refers to, the routines it calls and the constants it builds. No disassembly text is produced."""
+import struct
+from collections import Counter, namedtuple
+
+MASK32 = 0xffffffff
+Unit = namedtuple('Unit', 'segment base data code')       # code: [(lo, hi)] byte offsets, or None for all of it
+Func = namedtuple('Func', 'start size strings calls consts pos')
+
+
+def phys(addr):
+    """The address with its segment bits dropped, so kseg0, kseg1 and xkphys spellings of one place agree."""
+    return addr & 0x1fffffff
+
+
+class Image:
+    """One loaded unit with the lookups the analysis needs."""
+
+    def __init__(self, unit):
+        self.unit = unit
+        self.base = unit.base
+        self.data = unit.data
+        self.words = struct.unpack('>%dI' % (len(unit.data) // 4), unit.data[:len(unit.data) // 4 * 4])
+        self.size = len(self.words) * 4
+        self._cache = {}
+
+    def offset(self, value):
+        """Byte offset in the unit of an address value, or None when it is outside."""
+        off = (phys(value) - phys(self.base)) & 0x1fffffff
+        return off if off < self.size else None
+
+    def offset28(self, target):
+        off = (target - (self.base & 0x0fffffff)) & 0x0fffffff
+        return off if off < self.size else None
+
+    def string_at(self, off):
+        """The NUL-terminated printable text at off, else None."""
+        if off in self._cache:
+            return self._cache[off]
+        end = self.data.find(b'\0', off, off + 400)
+        text = None
+        if end > off and (off == 0 or self.data[off - 1] == 0):
+            raw = self.data[off:end]
+            if all(32 <= b < 127 or b in (9, 10, 13) for b in raw):
+                text = raw.decode('latin-1')
+        self._cache[off] = text
+        return text
+
+
+def is_prologue(w):
+    """addiu or daddiu sp,sp,-N."""
+    return (w >> 16) in (0x27bd, 0x67bd) and w & 0x8000 != 0
+
+
+def detect_base(words):
+    """The load address (low 28 bits, so only the layout of the image) that makes the most jal targets land on
+    function prologues, voted from the most-called targets."""
+    prologues = [i * 4 for i, w in enumerate(words) if is_prologue(w)]
+    calls = Counter((w & 0x3ffffff) << 2 for w in words if w >> 26 == 3)
+    votes = Counter()
+    for target, _ in calls.most_common(120):
+        for off in prologues:
+            base = (target - off) & 0x0fffffff
+            if base & 0xfff == 0:
+                votes[base] += 1
+    return votes.most_common(1)[0][0] if votes else None
+
+
+def _end_of(img, start, limit, starts):
+    """Index one past the last word of the function that starts at word index start: its first return (or
+    tail jump) that no forward branch or jump inside the function passes."""
+    words = img.words
+    base = (img.base & 0x0fffffff) >> 2
+    reach = start
+    i = start
+    n = min(len(words), limit)
+    while i < n:
+        w = words[i]
+        op = w >> 26
+        if op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (op == 1 and (w >> 16) & 0x1f in (0, 1, 2, 3, 0x10, 0x11)):
+            off = w & 0xffff
+            tgt = i + 1 + (off - 0x10000 if off & 0x8000 else off)
+            if tgt > reach:
+                reach = tgt
+        if op == 2:                                  # a forward j to a non-function is a jump inside this one
+            tgt = ((w & 0x3ffffff) - base) & 0x3ffffff
+            if i < tgt < len(words) and tgt not in starts:
+                reach = max(reach, tgt)
+                i += 1
+                continue
+        back = op == 4 and (w >> 21) & 31 == (w >> 16) & 31 and w & 0x8000   # an unconditional branch backwards
+        if (w == 0x03e00008 or op == 2 or back) and i + 2 > reach:
+            return i + 2
+        i += 1
+        if i in starts and i > start:
+            return i
+    return n
+
+
+def find_functions(img, extra_starts=()):
+    """Sorted byte offsets where functions start: every jal target inside the code, the given entries, pointers
+    into the code that land on a prologue, and the word after each function's end up to the last called one."""
+    words = img.words
+    code = img.unit.code or [(0, img.size)]
+
+    def in_code(off):
+        return off is not None and off % 4 == 0 and any(lo <= off < hi for lo, hi in code)
+
+    starts = set()
+    for w in words:
+        if w >> 26 == 3:
+            off = img.offset28((w & 0x3ffffff) << 2)
+            if in_code(off):
+                starts.add(off)
+    for w in words:                                  # function pointers in data and constant tables
+        off = img.offset(w) if w & 3 == 0 and w > 0x10000 else None
+        if in_code(off) and is_prologue(words[off // 4]):
+            starts.add(off)
+    for e in extra_starts:
+        if in_code(e):
+            starts.add(e)
+    # flow sweep: the word after a function's end starts the next one, up to the last function something calls
+    zone = max((o for o in starts), default=0)
+    done = set()
+    todo = sorted(starts)
+    while todo:
+        s = todo.pop()
+        if s in done:
+            continue
+        done.add(s)
+        e = _end_of(img, s // 4, len(words), {x // 4 for x in starts})
+        while e < len(words) and words[e] == 0:
+            e += 1
+        if e * 4 <= zone + 0x400 and e < len(words) and e * 4 not in starts and in_code(e * 4):
+            starts.add(e * 4)
+            todo.append(e * 4)
+    return sorted(starts)
+
+
+def _simm(w):
+    v = w & 0xffff
+    return v - 0x10000 if v & 0x8000 else v
+
+
+M64 = (1 << 64) - 1
+CALLER_SAVED = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25)
+# R-type function -> how a known operand pair gives a known result
+_SHIFTS = {0x00: lambda v, n: (v << n) & MASK32, 0x02: lambda v, n: (v & MASK32) >> n,
+           0x38: lambda v, n: (v << n) & M64, 0x3a: lambda v, n: v >> n,
+           0x3c: lambda v, n: (v << (n + 32)) & M64, 0x3e: lambda v, n: v >> (n + 32)}
+_ALU = {0x2c: lambda a, b: (a + b) & M64, 0x2e: lambda a, b: (a - b) & M64, 0x21: lambda a, b: (a + b) & MASK32, 0x2d: lambda a, b: (a + b) & M64, 0x25: lambda a, b: a | b,
+        0x24: lambda a, b: a & b, 0x23: lambda a, b: (a - b) & MASK32, 0x2f: lambda a, b: (a - b) & M64}
+
+
+def _sx32(v):
+    v &= MASK32
+    return v | (M64 ^ MASK32) if v & 0x80000000 else v
+
+
+def analyse(img, starts):
+    """Func records for the given sorted starts: the next start (or the end of the code) bounds each one."""
+    words = img.words
+    sset = {s // 4 for s in starts}
+    out = []
+    for n, s in enumerate(starts):
+        cap = starts[n + 1] // 4 if n + 1 < len(starts) else len(words)
+        a = s // 4
+        b = _end_of(img, a, cap, sset)
+        out.append(_scan(img, a, b))
+    return out
+
+
+def _scan(img, a, b):
+    """Walk the function's words once, tracking the 64-bit value each register holds when the code built it
+    from immediates, and note the strings, calls and constants that result."""
+    words = img.words
+    reg = [None] * 32
+    reg[0] = 0
+    strings, calls, consts, pos = [], [], set(), {}
+    clear_at = -1
+
+    def put(r, v, at):
+        if r:
+            reg[r] = v
+            if v is not None:
+                _ref(img, v, strings, consts, pos, (at - a) * 4)
+
+    for i in range(a, b):
+        w = words[i]
+        op = w >> 26
+        rs, rt, rd = (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+        if i == clear_at:
+            for r in CALLER_SAVED:
+                reg[r] = None
+        imm = _simm(w)
+        src = reg[rs]
+        if op == 0xf:
+            if rt:
+                reg[rt] = _sx32((w & 0xffff) << 16)
+        elif op in (8, 9):
+            if src is not None and rt:
+                put(rt, _sx32(src + imm), i)
+            else:
+                _imm(consts, imm, rs)
+                if rt:
+                    reg[rt] = None
+        elif op in (0x18, 0x19):
+            if src is not None and rt:
+                put(rt, (src + imm) & M64, i)
+            else:
+                _imm(consts, imm, rs)
+                if rt:
+                    reg[rt] = None
+        elif op in (0xc, 0xd, 0xe):
+            u = w & 0xffff
+            if src is not None and rt:
+                put(rt, src & u if op == 0xc else src | u if op == 0xd else src ^ u, i)
+            else:
+                _imm(consts, u, rs)
+                if rt:
+                    reg[rt] = None
+        elif op in (0xa, 0xb):
+            _imm(consts, imm, rs)
+            if rt:
+                reg[rt] = None
+        elif 0x20 <= op <= 0x2f or op in (0x34, 0x37, 0x3c, 0x3f, 0x31, 0x39):
+            if src is not None:
+                _ref(img, (src + imm) & M64, strings, consts, pos, (i - a) * 4, load=True)
+            if op in (0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x37, 0x1a, 0x1b, 0x34) and rt:
+                reg[rt] = None
+        elif op == 3:
+            tgt = img.offset28((w & 0x3ffffff) << 2)
+            calls.append(tgt if tgt is not None else -1)
+            pos.setdefault(('c', tgt), (i - a) * 4)
+            clear_at = i + 2
+        elif op == 0:
+            f = w & 63
+            if f in _SHIFTS and reg[rt] is not None:
+                put(rd, _SHIFTS[f](reg[rt], (w >> 6) & 31), i)
+            elif f in _ALU and reg[rs] is not None and reg[rt] is not None:
+                put(rd, _ALU[f](reg[rs], reg[rt]), i)
+            elif f in _SHIFTS or f in _ALU:
+                _clobber(reg, rd)
+            elif f == 9:
+                clear_at = i + 2
+                _clobber(reg, rd)
+            elif f not in (8, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0xc, 0xd, 0x11, 0x13):
+                _clobber(reg, rd)
+        elif op in (1, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17, 0x10, 0x11, 0x12, 0x13):
+            pass
+        elif rt:
+            reg[rt] = None
+    return Func(a * 4, (b - a) * 4, tuple(strings), tuple(calls), frozenset(consts), pos)
+
+
+def _clobber(reg, r):
+    if r:
+        reg[r] = None
+
+
+def _imm(consts, imm, rs):
+    if rs != 29:
+        v = imm & MASK32
+        if abs(imm) >= 0x100:
+            consts.add(v)
+
+
+def _ref(img, val, strings, consts, pos, at, load=False):
+    """A register that holds val: a string of the image or a constant (addresses of anything else are dropped)."""
+    v32 = val & MASK32
+    hi = val >> 32
+    address_like = (hi in (0, 0xffffffff) and (v32 >= 0x80000000 or 0x100000 <= v32 < 0x20000000)) or hi >> 30 in (2, 3)
+    off = img.offset(val) if address_like else None
+    if off is None:
+        if hi in (0, 0xffffffff) and abs(v32 if v32 < 1 << 31 else v32 - (1 << 32)) >= 0x100:
+            consts.add(v32)
+        return
+    text = None if load else img.string_at(off)
+    if text is not None:
+        strings.append((off, text))
+        pos.setdefault(('s', text), at)
