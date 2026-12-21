@@ -1,23 +1,30 @@
 #!/usr/bin/env python3
-"""Report rating words in prose and tables that do not follow the six-rating scale.
+"""Report label words in prose and tables that do not follow the repository's label set.
 
     retools/tools/re-run python3 retools/tools/lint-ratings [--repo DIR] [--allow FILE] [--write-allow]
 
-The scale is established, observed, software expectation, inferred, approximation, unknown (the same one
-the register maps check). Reported, as file:line: rule: text, with exit status 1:
-  table-cell     a cell in a Grade or Rating column that does not begin with one of the six, or with an abbreviation
-                 the same page's legend maps to one of the six ("**E** established", "SE = software expectation")
+The set is established, inferred, unknown unless tools/config/labels.json names another (see _labels.py).
+Reported, as file:line: rule: text, with exit status 1:
+  table-cell     a cell in a Grade or Rating column that does not begin with one of the labels, or with an abbreviation
+                 the same page's legend maps to one of them ("**E** established", "I = inferred")
   marker-label   "Rating: X" or "Grade: X" where X is an abbreviation (unless the page's legend defines it) or a
-                 word off the scale (confirmed, likely, ...)
-  partial-list   a list of three to five of the six, which reads as if the scale were that short
-  partial-legend a legend that opens a list of ratings and names some but not all six ("Grades: **established** (...),
-                 **inferred**, **unknown**", "Labels follow AGENTS.md: E established, I inferred"), however the list
-                 wraps or is glossed. A legend that lists all six or only points at AGENTS.md passes, and so does a
-                 per-claim annotation on one fact ("Grades: established for the address, inferred for the name")
-A column counts as a rating column when its header, less any parenthetical, names a grade or rating and is not a
+                 word off the set (confirmed, likely, ...)
+  finer-label    observed, software expectation or approximation in a label position (a bold span, a Grade cell, "Rating: X",
+                 a word opening a parenthesis or a sentence, a list of labels): the finer labels earlier sweeps spread
+                 over our repositories. lint-fix labels moves them onto the three. Not checked in a repository whose
+                 labels.json sets its own labels
+  partial-list   a list of three or more labels that leaves some out, in a repository with more than three, which reads
+                 as if the set were that short. The "grades" set of labels.json is a complete list too, and
+                 "partial": false in labels.json turns the rule and partial-legend off
+  partial-legend a legend that opens a list of labels and names some but not all, in a repository with more than three
+                 ("Grades: **established** (...), **inferred**, **unknown**" when the set has four), however the list
+                 wraps or is glossed. A legend that lists them
+                 all or only points at AGENTS.md passes, and so does a per-claim annotation on one fact
+                 ("Grades: established for the address, inferred for the name")
+A column counts as a label column when its header, less any parenthetical, names a grade or rating and is not a
 compound: "Grade", "Rating", "QEMU rating", "Grade now", "Grade of the role". "Grade and source", "Grade / note",
 "Source grade", "Seen use (offset: meaning, grade)" and the like mix other content in, so their cells are not checked.
-A legend that maps an abbreviation to anything outside the six, or to two of them, does not make it acceptable.
+A legend that maps an abbreviation to anything outside the set, or to two of them, does not make it acceptable.
 Generated pages are skipped. tools/config/lint-ratings-allow.txt (PATH<TAB>RULE<TAB>COUNT<TAB>REASON) tolerates
 COUNT findings of RULE in PATH, for justified exceptions and old debt; --write-allow rewrites it to cover what is found now.
 """
@@ -26,43 +33,60 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _labels  # noqa: E402
 import _lint  # noqa: E402
 
-RATING = r'(?:established|observed|software expectations?|inferred|approximations?|unknown)'
-STARTS_WITH_RATING = re.compile(RATING + r'\b', re.I)
 PLACEHOLDER = re.compile(r'^(?:|[-\u2013\u2014]+|n/?a|none|same|as above|see\b.*)$', re.I)
-GRADE_HEADER = re.compile(r'\b(?:grade|rating)s?\b', re.I)
-NOT_RATING_HEADER = re.compile(r'\b(?:and|or)\b|[,/;:]|source|seen use|notes?|upgrade|basis|evidence|cite', re.I)
 ABBREV = r'[A-Z]{1,2}'
-WORD = r'(?P<w>(?i:established|observed|software expectations?|inferred|approximations?|unknown))\b'
 ABB = r'(?P<a>%s)' % ABBREV
-LEGEND_FORMS = (
-    re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*(?:[=:\u2013\u2014-]\s*)?\*{0,2}%s' % (ABB, WORD)),
-    re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*\(\s*\*{0,2}%s' % (ABB, WORD)),
-    re.compile(r'%s\*{0,2}`?\s*\(\s*(?:\*\*|`)?%s(?:\*\*|`)?\s*[:;,)]' % (WORD, ABB)),
-    re.compile(r'(?<![\w*`/])%s\s*[=:]\s*\*{0,2}%s' % (ABB, WORD)),
-)
-BARE_ENTRY = re.compile(r'(?<![\w*`/])%s\s+(?:=\s*)?%s' % (ABB, WORD))
-EQUALS = re.compile(r'(?<![\w*`/])\*{0,2}%s\*{0,2}\s*=\s*\*{0,2}(?P<w>[A-Za-z][A-Za-z ]*)' % ABB)
 LABEL_WORD = re.compile(r'\b(?:grade|rating|label)s?\b', re.I)
 MARKER = re.compile(r'\b(?:rating|grade)s?\*{0,2}\s*[:=]\s*\*{0,2}\s*([A-Za-z][A-Za-z-]*)\b', re.I)
-OFF_SCALE = re.compile(r'^(?:[eiurosEIUROS]|se|confirmed|verified|likely|probable|probably|tentative|speculative|guess|assumed|certain|'
-                       r'uncertain|high|medium|low|partial|unconfirmed|unverified|proven|documented|derived|plausible|suspected)$')
-LIST = re.compile(r'\b%s(?:\*\*|`)?(?:\s*(?:,|;|/|,?\s+or|,?\s+and)\s*(?:\*\*|`)?%s(?:\*\*|`)?)+' % (RATING, RATING), re.I)
-
-
+OFF_WORDS = ('confirmed|verified|likely|probable|probably|tentative|speculative|guess|assumed|certain|uncertain|high|'
+             'medium|low|partial|unconfirmed|unverified|proven|documented|derived|plausible|suspected')
 CODE = r'(?-i:[A-Z]{1,2})'
-ITEM = re.compile(r'(?:[-*]\s+)?(?:\*\*|`)?(?:(?P<code>%s)(?:\*\*|`)?\s*(?:[=:]|\s)\s*(?:\*\*|`)?)?%s' % (CODE, RATING), re.I)
-NEXT_ITEM = re.compile(r'(?:[-*]\s|\*\*|`|%s\b)' % CODE)
+NEXT_ITEM_START = r'(?:[-*]\s|\*\*|`|%s\b)' % CODE
 LEGEND_CUE = re.compile(r'\b(?P<plural>grades|ratings|labels)\b(?:(?!\.\s)[^:=|]){0,80}?[:=]\s*|'
                         r'\b(?:grade|rating|label)\b(?:(?!\.\s)[^:=|]){0,80}?[:=]\s*', re.I)
 DETERMINER = re.compile(r'\b(?:a|an|one|each|every|its|the)\s+(?:\*\*)?$', re.I)
-FOR_CLAIM = re.compile(RATING + r'(?:\*\*|`)?\s*(?:\([^)]*\)\s*)?(?:for|where|when)\b', re.I)
 
 
-def word(w):
-    w = re.sub(r's$', '', w.lower())
-    return 'approximation' if w.startswith('approx') else w
+class Scale:
+    """The regular expressions for one label set."""
+
+    def __init__(self, labels):
+        self.labels = labels
+        names = sorted(labels.labels, key=len, reverse=True)
+        self.rating = r'(?:%s)' % '|'.join(r'\s+'.join(map(re.escape, n.split())) + 's?' for n in names)
+        self.starts = re.compile(self.rating + r'\b', re.I)
+        word = r'(?P<w>(?i:%s))\b' % self.rating
+        self.word = word
+        self.legend_forms = (
+            re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*(?:[=:\u2013\u2014-]\s*)?\*{0,2}%s' % (ABB, word)),
+            re.compile(r'(?<![\w*`])(?:\*\*|`)%s(?:\*\*|`)\s*\(\s*\*{0,2}%s' % (ABB, word)),
+            re.compile(r'%s\*{0,2}`?\s*\(\s*(?:\*\*|`)?%s(?:\*\*|`)?\s*[:;,)]' % (word, ABB)),
+            re.compile(r'(?<![\w*`/])%s\s*[=:]\s*\*{0,2}%s' % (ABB, word)),
+        )
+        self.bare = re.compile(r'(?<![\w*`/])%s\s+(?:=\s*)?%s' % (ABB, word))
+        self.equals = re.compile(r'(?<![\w*`/])\*{0,2}%s\*{0,2}\s*=\s*\*{0,2}(?P<w>[A-Za-z][A-Za-z ]*)' % ABB)
+        letters = {n[0] for n in labels.labels} | {''.join(w[0] for w in n.split()) for n in labels.labels if ' ' in n}
+        letters = (letters | {l.upper() for l in letters}) - {'a'}      # "Grades: a value" is not a code
+        self.off_scale = re.compile(r'^(?:%s|%s)$' % ('|'.join(sorted(letters)), OFF_WORDS))
+        self.list = re.compile(r'\b%s(?:\*\*|`)?(?:\s*(?:,|;|/|,?\s+or|,?\s+and)\s*(?:\*\*|`)?%s(?:\*\*|`)?)+'
+                               % (self.rating, self.rating), re.I)
+        self.item = re.compile(r'(?:[-*]\s+)?(?:\*\*|`)?(?:(?P<code>%s)(?:\*\*|`)?\s*(?:[=:]|\s)\s*(?:\*\*|`)?)?%s'
+                               % (CODE, self.rating), re.I)
+        self.next_item = re.compile(NEXT_ITEM_START)
+        self.for_claim = re.compile(self.rating + r'(?:\*\*|`)?\s*(?:\([^)]*\)\s*)?(?:for|where|when)\b', re.I)
+        self.complete = [frozenset(self.canon(w) for w in names) for names in (labels.labels, labels.grades)]
+
+    def canon(self, w):
+        w = re.sub(r'\s+', ' ', w.lower())
+        names = self.labels.labels
+        return w[:-1] if w not in names and w.endswith('s') and w[:-1] in names else w
+
+    def partial(self, got):
+        """Whether a list naming got leaves labels out of a set that has more than three."""
+        return self.labels.partial and len(self.labels.labels) > 3 and 2 <= len(got) < len(self.labels.labels) and got not in self.complete
 
 
 def runs(root, rel):
@@ -87,8 +111,8 @@ def paragraphs(root, rel):
         yield ' '.join(line for _, line in run)
 
 
-def legend_end(text, i):
-    """Index where the sentence holding a legend's list ends; a sentence that goes on listing ratings is part of it."""
+def legend_end(sc, text, i):
+    """Index where the sentence holding a legend's list ends; a sentence that goes on listing labels is part of it."""
     depth = 0
     while i < len(text):
         c = text[i]
@@ -98,14 +122,14 @@ def legend_end(text, i):
             depth = max(0, depth - 1)
         elif c == '.' and depth == 0 and (i + 1 == len(text) or text[i + 1].isspace()) and not re.search(r'\b(?:e\.g|i\.e)\.$', text[:i + 1]):
             nxt = text[i + 1:].lstrip()
-            if not (NEXT_ITEM.match(nxt) and ITEM.match(nxt)):
+            if not (sc.next_item.match(nxt) and sc.item.match(nxt)):
                 break
         i += 1
     return i
 
 
-def partial_legends(run):
-    """(first line, last line, start of the list) for each legend in a paragraph that names some but not all six."""
+def partial_legends(sc, run):
+    """(first line, last line, start of the list) for each legend in a paragraph that names some but not all labels."""
     text = ' '.join(line for _, line in run)
     starts, pos = [], 0
     for n, line in run:
@@ -113,47 +137,45 @@ def partial_legends(run):
         pos += len(line) + 1
     line_at = lambda off: [n for p, n in starts if p <= off][-1]
     for cue in LEGEND_CUE.finditer(text):
-        item = ITEM.match(text, cue.end())
-        end = legend_end(text, cue.end())
+        item = sc.item.match(text, cue.end())
+        end = legend_end(sc, text, cue.end())
         body = text[cue.end():end]
-        named = {word(w) for w in re.findall(RATING, body, re.I)}
-        if not item or FOR_CLAIM.search(body) or not 2 <= len(named) < 6:
+        named = frozenset(sc.canon(w) for w in re.findall(sc.rating, body, re.I))
+        if not item or sc.for_claim.search(body) or not sc.partial(named):
             continue
         if not cue.group('plural') and not item.group('code') and not DETERMINER.search(text[:cue.start()]):
             continue
         yield line_at(cue.start()), line_at(max(cue.end(), end - 1)), body[:60]
 
 
-def legend(root, rel):
-    """{abbreviation: rating} for the abbreviations this page defines as one of the six and nothing else."""
+def legend(sc, root, rel):
+    """{abbreviation: label} for the abbreviations this page defines as one of the labels and nothing else."""
     maps = {}
     for text in paragraphs(root, rel):
         entries = []
         if text.lstrip().startswith('|'):
             c = [re.sub(r'[*`]', '', x).strip() for x in _lint.cells(text)]
             if len(c) >= 2 and re.fullmatch(ABBREV, c[0]):
-                entries += [(c[0], m.group('w')) for m in [re.match(WORD, c[1], re.I)] if m]
-                entries += [(c[0], m.group('w')) for x in c[2:] for m in [re.fullmatch(WORD, x, re.I)] if m]
+                entries += [(c[0], m.group('w')) for m in [re.match(sc.word, c[1], re.I)] if m]
+                entries += [(c[0], m.group('w')) for x in c[2:] for m in [re.fullmatch(sc.word, x, re.I)] if m]
         else:
-            for rx in LEGEND_FORMS:
+            for rx in sc.legend_forms:
                 entries += [(m.group('a'), m.group('w')) for m in rx.finditer(text)]
-            bare = [(m.group('a'), m.group('w')) for m in BARE_ENTRY.finditer(text)]
+            bare = [(m.group('a'), m.group('w')) for m in sc.bare.finditer(text)]
             if LABEL_WORD.search(text) and len({a for a, _ in bare}) >= 2:
                 entries += bare
-            for m in EQUALS.finditer(text):
-                if not re.match(WORD, m.group('w'), re.I):
+            for m in sc.equals.finditer(text):
+                if not re.match(sc.word, m.group('w'), re.I):
                     entries.append((m.group('a'), None))
         for a, w in entries:
-            maps.setdefault(a, set()).add(word(w) if w else None)
+            maps.setdefault(a, set()).add(sc.canon(w) if w else None)
     return {a: next(iter(r)) for a, r in maps.items() if len(r) == 1 and None not in r}
 
 
-def rating_header(h):
-    h = re.sub(r'\([^)]*\)', '', h)
-    return bool(GRADE_HEADER.search(h)) and not NOT_RATING_HEADER.search(h)
+rating_header = _labels.rating_header
 
 
-def table_cells(lines, i, abbrevs):
+def table_cells(sc, lines, i, abbrevs):
     """Findings for the Grade columns of the table whose header is lines[i]; returns them and the next line index."""
     hdr = _lint.cells(lines[i][1])
     cols = [k for k, h in enumerate(hdr) if rating_header(h)]
@@ -164,39 +186,57 @@ def table_cells(lines, i, abbrevs):
             if k < len(row):
                 text = re.sub(r'[*`_]', '', row[k]).strip()
                 abbr = re.match(r'[A-Z]{1,3}\b', text)
-                if not STARTS_WITH_RATING.match(text) and not PLACEHOLDER.match(text) and not (abbr and abbr.group(0) in abbrevs):
+                if not sc.starts.match(text) and not PLACEHOLDER.match(text) and not (abbr and abbr.group(0) in abbrevs):
                     found.append((lines[j][0], 'table-cell', row[k][:80]))
         j += 1
     return found, j
 
 
+def finer(root, rel):
+    """(line number, text) for each finer label in a label position of a page."""
+    lines = list(_lint.prose(root, rel))
+    text = '\n'.join(line for _, line in lines)
+    starts, pos = [], 0
+    for n, line in lines:
+        starts.append((pos, n))
+        pos += len(line) + 1
+    for off in _labels.finer_positions(text):
+        n = [n for p, n in starts if p <= off][-1]
+        yield n, text[off:off + 60].split('\n')[0]
+
+
 def scan(root):
+    labels = _labels.load(root)
+    sc = Scale(labels)
     for rel in _lint.pages(root):
         lines = list(_lint.prose(root, rel))
-        abbrevs = legend(root, rel)
+        abbrevs = legend(sc, root, rel)
         listed = set()
         i = 0
         while i < len(lines):
             n, line = lines[i]
             if line.lstrip().startswith('|') and i + 1 < len(lines) and re.match(r'^\s*\|?\s*:?-{2,}', lines[i + 1][1]):
-                found, i = table_cells(lines, i, abbrevs)
+                found, i = table_cells(sc, lines, i, abbrevs)
                 for n2, rule, text in found:
                     yield rel, n2, rule, text
                 continue
             if not line.lstrip().startswith('|'):
                 for m in MARKER.finditer(line):
-                    if OFF_SCALE.match(m.group(1).lower()) and not STARTS_WITH_RATING.match(m.group(1)) and m.group(1) not in abbrevs:
+                    if sc.off_scale.match(m.group(1)) and not sc.starts.match(m.group(1)) and m.group(1) not in abbrevs:
                         yield rel, n, 'marker-label', line.strip()[max(0, m.start() - 10):m.start() + 60]
-                for m in LIST.finditer(line):
-                    got = {word(w) for w in re.findall(RATING, m.group(0), re.I)}
-                    if 3 <= len(got) < 6:
+                for m in sc.list.finditer(line):
+                    got = frozenset(sc.canon(w) for w in re.findall(sc.rating, m.group(0), re.I))
+                    if len(got) >= 3 and sc.partial(got):
                         listed.add(n)
                         yield rel, n, 'partial-list', m.group(0)[:80]
             i += 1
         for run in runs(root, rel):
-            for first, last, text in [] if run[0][1].lstrip().startswith('|') else partial_legends(run):
+            for first, last, text in [] if run[0][1].lstrip().startswith('|') else partial_legends(sc, run):
                 if not any(first <= n <= last for n in listed):
                     yield rel, first, 'partial-legend', text
+        if labels.default:
+            for n, text in finer(root, rel):
+                yield rel, n, 'finer-label', text
 
 
 def main():

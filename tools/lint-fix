@@ -8,8 +8,13 @@ RULE is one or more of:
                 label line), "Added from X" becomes "From X", and a trailing "(read 2026-11-25)"
                 is dropped; links to a renamed heading, in the page and in any other page, are rewritten to match.
                 A heading is left alone when the new name would repeat another heading of the page.
-  rating-lists  "established, inferred or unknown" after "Labels", "Grades" or "Ratings" becomes the six ratings, for a
-                repository whose AGENTS.md names all six and does not say three.
+  labels        the finer labels of the six-label scheme move onto the three: observed and software expectation become
+                established (a real-hardware capture, or shipped code read in full), approximation becomes inferred. A list
+                of labels loses the repeats ("established, observed, inferred" reads "established, inferred"), a legend
+                that listed all six names the three, and "Ratings follow [AGENTS.md]" reads "Labels follow [AGENTS.md]".
+                Only a word in a label position moves (see _labels.py); "observed on hardware" and "an approximation of
+                X" stay. Covers the hand-written pages and the grades and prose in register maps (devices/*/registers*.toml,
+                formats/*/format.toml). Not for a repository whose labels.json sets its own labels.
   cell-words    a rating cell "name established; use inferred" becomes "established (name); inferred (use)".
   letters       a bare E, I or U cell becomes the word given with --letters, on a page whose legend does not define it.
 Everything else the lints report needs a person's judgment and is left. Prints each changed file and the number of edits.
@@ -25,6 +30,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import _labels  # noqa: E402
 import _lint  # noqa: E402
 from checklist import headings, slug  # noqa: E402
 
@@ -38,11 +44,8 @@ def load(name):
 
 RATINGS = load('lint-ratings')
 HEADS = load('lint-headings')
-SIX = ('established', 'observed', 'software expectation', 'inferred', 'approximation', 'unknown')
 HEADING = re.compile(r'^(#{1,6}\s+)(.*?)(\s*#*\s*)$')
 DATE_TAIL = re.compile(r'\s*\((?:(?:read|checked|added)\s+)?\d{4}-\d{2}-\d{2}\)$')
-THREE = re.compile(r'(?P<b>\*\*)?established(?P=b)?(?P<s1>, ?)(?P=b)?inferred(?P=b)?(?P<s2>, and |, or | and | or |, )(?P=b)?unknown(?P=b)?')
-KEEPS_GOING = re.compile(r'^[\s,;]*(plus|and|with|together)\b|^[\s,;(]*\*{0,2}(software|observed|approximation)')
 WORD = r'(?:established|observed|software expectation|inferred|approximation|unknown)'
 PHRASE = r'[A-Za-z][A-Za-z0-9 -]{0,40}?'
 CELL_WORDS = re.compile(r'^(%s) (%s)((?:[;,] %s %s)*)\.?$' % (PHRASE, WORD, PHRASE, WORD))
@@ -135,31 +138,60 @@ def _lint_all(root):
     return [r for r in sorted(set(filter(None, out))) if not r.startswith(_lint.SKIP) and os.path.isfile(os.path.join(root, r))]
 
 
-def six_ratings(root):
-    path = os.path.join(root, 'AGENTS.md')
-    if not os.path.isfile(path):
-        return False
-    with open(path, encoding='utf-8') as f:
-        text = f.read().lower()
-    return all(w in text for w in SIX) and not re.search(r'\b(three|3) (ratings|grades|labels)', text)
-
-
-def fix_lists(lines, eligible):
+def fix_labels(lines, eligible):
+    """Move the finer labels of the eligible lines onto the three; each run of eligible lines is read whole.
+    Runs go last to first, so a run that changes length leaves the line numbers of the earlier ones alone."""
+    runs, n = [], 0
+    while n < len(lines):
+        if n + 1 in eligible:
+            end = n
+            while end < len(lines) and end + 1 in eligible:
+                end += 1
+            runs.append((n, end))
+            n = end
+        else:
+            n += 1
     count = 0
-    for n in sorted(eligible):
-        line = lines[n - 1]
-        for m in list(THREE.finditer(line))[::-1]:
-            if not (re.search(r'\b(?:labels?|grades?|ratings?)\b', line[:m.start()], re.I) or 'AGENTS.md' in line):
-                continue
-            if re.search(r'\bthree\b', line, re.I) or KEEPS_GOING.match(line[m.end():m.end() + 40]):
-                continue
-            b = m.group('b') or ''
-            items = [b + w + b for w in SIX]
-            last = m.group('s2') if m.group('s2').strip(', ') else ', '
-            line = line[:m.start()] + ', '.join(items[:-1]) + last + items[-1] + line[m.end():]
-            count += 1
-        lines[n - 1] = line
+    for n, end in reversed(runs):
+        text = '\n'.join(lines[n:end])
+        new, counts = _labels.rewrite(text)
+        new = re.sub(r'\bRatings follow (\[AGENTS\.md\])', r'Labels follow \1', new)
+        if new != text:
+            count += sum(counts.values()) + new.count('Labels follow') - text.count('Labels follow')
+            lines[n:end] = new.split('\n')
     return count
+
+
+TOML_GRADE = re.compile(r'\b((?:reset_)?grade\s*=\s*")(%s)(")' % _labels.FINER_WORD, re.I)
+
+
+def fix_toml(root, dry):
+    """Move the finer grades and label words of the register maps onto the three; returns {file: edits}."""
+    import subprocess
+    out = subprocess.run(['git', '-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '*.toml'],
+                         capture_output=True, text=True, check=True).stdout.split('\n')
+    changed = {}
+    for rel in sorted(set(filter(None, out))):
+        if rel.startswith(_lint.SKIP) or not re.search(r'(?:^|/)(?:registers[^/]*|format)\.toml$', rel):
+            continue
+        path = os.path.join(root, rel)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        count = [0]
+
+        def grade(m):
+            count[0] += 1
+            return m.group(1) + _labels.FINER[_labels.norm(m.group(2))] + m.group(3)
+
+        new = TOML_GRADE.sub(grade, text)
+        new, counts = _labels.rewrite(new)
+        count[0] += sum(counts.values())
+        if new != text:
+            changed[rel] = count[0]
+            if not dry:
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write(new)
+    return changed
 
 
 def rating_tables(lines, eligible):
@@ -178,7 +210,7 @@ def rating_tables(lines, eligible):
     return out
 
 
-def fix_cells(lines, eligible, rule, letters, abbrevs):
+def fix_cells(scale, lines, eligible, rule, letters, abbrevs):
     count = 0
     for n, k in rating_tables(lines, eligible):
         parts = re.split(r'(?<!\\)\|', lines[n - 1])
@@ -188,7 +220,7 @@ def fix_cells(lines, eligible, rule, letters, abbrevs):
         text = raw.strip()
         plain = re.sub(r'[*`_]', '', text)
         new = None
-        if rule == 'cell-words' and plain == text and not RATINGS.STARTS_WITH_RATING.match(text):
+        if rule == 'cell-words' and plain == text and not scale.starts.match(text):
             m = CELL_WORDS.match(text)
             pairs = [(m.group(1), m.group(2))] + CELL_TAIL.findall(m.group(3)) if m else []
             if pairs and not any(re.search(r'\b%s\b|\b(?:not|no|is|are)\b' % WORD, p, re.I) for p, _ in pairs):
@@ -204,32 +236,42 @@ def fix_cells(lines, eligible, rule, letters, abbrevs):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('rules', nargs='+', choices=('headings', 'rating-lists', 'cell-words', 'letters'))
+    ap.add_argument('rules', nargs='+', choices=('headings', 'labels', 'cell-words', 'letters'))
     ap.add_argument('--repo')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--letters', default='', help='E=established,I=inferred,U=unknown: what a bare letter cell means in this repository')
     args = ap.parse_args()
     root = _lint.find_workspace(args.repo)
     letters = dict(p.split('=') for p in args.letters.split(',') if p)
+    labels = _labels.load(root)
+    scale = RATINGS.Scale(labels)
+    if 'labels' in args.rules and not labels.default:
+        ap.error('labels moves the finer labels onto the three, and %s sets its own' % _labels.CONFIG)
     moved, total = {}, {}
     for rel in _lint.pages(root):
         path = os.path.join(root, rel)
         with open(path, encoding='utf-8') as f:
             lines = f.read().split('\n')
         eligible = {n for n, _ in _lint.prose(root, rel)}
-        count = 0
-        for rule in args.rules:
+        count, was = 0, anchors(lines)
+        for rule in sorted(args.rules, key=lambda r: r == 'labels'):
             if rule == 'headings':
                 count += fix_headings(root, rel, lines, eligible, moved)
-            elif rule == 'rating-lists' and six_ratings(root):
-                count += fix_lists(lines, eligible)
+            elif rule == 'labels':
+                count += fix_labels(lines, eligible)
             elif rule in ('cell-words', 'letters'):
-                count += fix_cells(lines, eligible, rule, letters, RATINGS.legend(root, rel))
+                count += fix_cells(scale, lines, eligible, rule, letters, RATINGS.legend(scale, root, rel))
+        now = anchors(lines)
+        if len(now) == len(was) and was != now:
+            moved.setdefault(rel, {}).update({a: b for a, b in zip(was, now) if a != b})
         if count:
             total[rel] = count
             if not args.dry_run:
                 with open(path, 'w', encoding='utf-8') as f:
                     f.write('\n'.join(lines))
+    if 'labels' in args.rules:
+        for rel, n in fix_toml(root, args.dry_run).items():
+            total[rel] = total.get(rel, 0) + n
     if moved and not args.dry_run:
         for rel in fix_links(root, moved):
             total[rel] = total.get(rel, 0) + 1
