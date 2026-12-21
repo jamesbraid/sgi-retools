@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -79,8 +79,32 @@ def assets(args, index):
     return unpack(args, index, assets=True)
 
 
+def audio(args, index):
+    from .assets import audio as audio_mod
+    data = _read(args.image)
+    an = analyze(data)
+    out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
+    manifest_path, _ = audio_mod.extract(
+        an, out, catalog_row=_row(index, an),
+        adpcm_mode=args.adpcm_mode, pad_ip30=args.pad_ip30,
+        target_rate=args.target_rate, stereo_o2=args.stereo_o2,
+    )
+    print(manifest_path)
+    return 0
+
+
 def fact_tables(args, index):
     return unpack(args, index, tables=True)
+
+
+def render_screens(args, index):
+    from .assets import screen
+    data = _read(args.image)
+    an = analyze(data)
+    out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
+    manifest_path, _ = screen.render(an, out, catalog_row=_row(index, an))
+    print(manifest_path)
+    return 0 if an.ok else 1
 
 
 def keep_other_sections(doc, path, assets, tables):
@@ -129,17 +153,29 @@ def check_files(args, index):
 def main(argv=None):
     p = argparse.ArgumentParser(prog='promkit', description='Identify and unpack SGI PROM images.')
     sub = p.add_subparsers(dest='cmd', required=True)
-    for name in ('identify', 'unpack', 'facts', 'assets'):
+    for name in ('identify', 'unpack', 'facts', 'assets', 'render'):
         s = sub.add_parser(name)
         s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
         s.add_argument('--refresh', action='store_true', help='fetch the PROM index again (unpack and assets otherwise only read a cached or given one)')
         if name == 'identify':
             s.add_argument('images', nargs='+')
             s.add_argument('--json', action='store_true')
+        elif name == 'render':
+            s.add_argument('image')
+            s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
         else:
             s.add_argument('image')
             s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
             s.add_argument('--label', help='name segments LABEL.<segment>.bin in --out, with no segments/ directory')
+    s = sub.add_parser('audio', help='extract or synthesize boot, shutdown and error chimes into WAV files')
+    s.add_argument('image')
+    s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
+    s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
+    s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
+    s.add_argument('--adpcm-mode', choices=('prom', 'ima'), default='prom', help='ADPCM decoder variant (default: prom)')
+    s.add_argument('--pad-ip30', action='store_true', help='zero-pad IP30 ADPCM streams to DMA boundary')
+    s.add_argument('--target-rate', type=int, help='resample mono output to target rate in Hz')
+    s.add_argument('--stereo-o2', action='store_true', help='write O2 chimes as interleaved stereo WAV')
     s = sub.add_parser('symbols', help='name the routines and tables of an image from a source tree')
     s.add_argument('image')
     s.add_argument('--source', required=True, help='directory of C and assembly source to take names from (the PROM code, not a whole OS tree)')
@@ -167,8 +203,8 @@ def main(argv=None):
             return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
         index = None if args.cmd in ('validate', 'layouts') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
-        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'symbols': symbols,
-                'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
+                'symbols': symbols, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2
