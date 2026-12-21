@@ -1,12 +1,15 @@
 """Index the functions and initialised tables of a C and assembly source tree by strings, callee names, constants and
 pointer tables. The index keeps no file name or path."""
 import ast
+import copy
 import os
 import re
 from collections import namedtuple
 
-Routine = namedtuple('Routine', 'name kind strings calls consts idents size')
-Table = namedtuple('Table', 'name items chararray')
+Routine = namedtuple('Routine', 'name kind strings calls consts idents size board', defaults=(None,))
+Table = namedtuple('Table', 'name items chararray board', defaults=(None,))
+SHARED_DIRS = ('lib', 'IPXXprom')
+_BOARD_NAME = re.compile(r'(ip|io)\d+|everest|sn0', re.I)
 
 KEYWORDS = frozenset('''if else while for do switch case default return sizeof goto break continue struct union enum
 typedef static extern register volatile const int char short long unsigned signed void float double
@@ -169,6 +172,7 @@ class Index:
         self.num_macros = {}
         self.names = set()
         self.local = {}
+        self.board = None       # board key of the files being added; None for shared code
 
     def add_c(self, text):
         self.local = local_numbers(text)
@@ -250,7 +254,7 @@ class Index:
             amp = t == '&'
             prev = k
         chararray = '[' in words[:eq] and all(k == 'str' for k, _ in body)
-        self.tables.append(Table(before[-1], tuple(items), chararray))
+        self.tables.append(Table(before[-1], tuple(items), chararray, self.board))
 
     def _function(self, name, stmt, body):
         strs = _strings(body)
@@ -266,7 +270,7 @@ class Index:
                 if v is not None:
                     consts.append(v)
         consts += [self.local[i] for i in sorted(idents) if i in self.local]
-        self.routines.append(Routine(name, 'c', tuple(strs), tuple(calls), tuple(consts), frozenset(idents), len(body)))
+        self.routines.append(Routine(name, 'c', tuple(strs), tuple(calls), tuple(consts), frozenset(idents), len(body), self.board))
 
     def add_asm(self, text):
         """Global entry points of an assembly file with the strings and call targets of each one's body."""
@@ -282,7 +286,7 @@ class Index:
             nums += tuple(local[w] for w in sorted(words) if w in local)
             self.routines.append(Routine(name, 'asm', tuple(unescape(s) for s in _ASM_STR.findall(seg)),
                                          tuple(c for c in _ASM_CALL.findall(seg) if c not in _REGS), nums, words,
-                                         seg.count('\n')))
+                                         seg.count('\n'), self.board))
 
     def finish(self):
         self.names = {r.name for r in self.routines}
@@ -294,16 +298,37 @@ class Index:
         self.routines = out
         return self
 
+    def view(self, boards):
+        """A copy that keeps shared code and the routines and tables of the given board keys only."""
+        v = copy.copy(self)
+        v.routines = [r for r in self.routines if r.board is None or r.board in boards]
+        v.tables = [t for t in self.tables if t.board is None or t.board in boards]
+        v.names = {r.name for r in v.routines}
+        return v
+
+
+def board_key(parts):
+    """The board or platform key ('ip22', 'everest') of the first path part (directories, then the file name)
+    that starts with one; None for code in a library or the common PROM directory; 'program' for any other
+    stand-alone program, which no PROM links."""
+    for part in parts:
+        m = _BOARD_NAME.match(part)
+        if m:
+            return m.group(0).lower()
+    return None if parts[0] in SHARED_DIRS or len(parts) == 1 else 'program'
+
 
 def build(root):
-    """Index every .c and .s file under root."""
+    """Index every .c and .s file under root, tagging each with the board or platform its path names."""
     idx = Index()
     for d, dirs, files in os.walk(root):
         dirs.sort()
+        rel = [] if d == root else os.path.relpath(d, root).split(os.sep)
         for f in sorted(files):
             ext = os.path.splitext(f)[1]
             if ext not in ('.c', '.s'):
                 continue
+            idx.board = board_key(rel + [f])
             with open(os.path.join(d, f), encoding='latin-1') as fh:
                 (idx.add_c if ext == '.c' else idx.add_asm)(fh.read())
     return idx.finish()

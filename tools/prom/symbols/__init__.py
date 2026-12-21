@@ -2,6 +2,8 @@
 image's code file. Names are the only thing taken from the source: no file name, path or text is kept."""
 import json
 import os
+import re
+import sys
 
 from . import binary, elf, match, source
 
@@ -9,6 +11,9 @@ SCHEMA_GRADE = {'image-symtab': 'observed', 'string-anchor': 'inferred', 'data-t
                 'call-graph': 'inferred', 'constant': 'inferred'}
 MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
 SYM_TYPES = {1: 'data', 2: 'function'}
+SOURCE_BOARD = {'ip24': 'ip22'}       # catalogue boards that are built from another board's source
+PLATFORM = {'ip19': 'everest', 'ip21': 'everest', 'ip25': 'everest', 'io4': 'everest',
+            'ip27': 'sn0', 'io6': 'sn0', 'ip35': 'sn0'}     # boards that link the platform's shared library code
 
 
 def hexs(n):
@@ -58,6 +63,17 @@ def prepare(unit, load=None):
     return binary.Image(unit._replace(base=base))
 
 
+def board_keys(board, segment):
+    """Source keys a unit may take board-specific names from: its board's and its platform's, and the same for a
+    board-named segment (an IO4 image holds IP19, IP21 and IP25 payloads). None when neither names a board."""
+    keys = set()
+    for b in (board, segment):
+        if b and re.fullmatch(r'(ip|io)\d+', b.lower()):
+            b = SOURCE_BOARD.get(b.lower(), b.lower())
+            keys |= {b, PLATFORM.get(b, b)}
+    return frozenset(keys) or None
+
+
 def analyse_unit(img, idx, symtab):
     """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols) for one image."""
     funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
@@ -69,18 +85,24 @@ def analyse_unit(img, idx, symtab):
     return funcs, match.Matcher(idx, img, funcs).run(), own
 
 
-def code_document(an, file, idx, revision, load=None):
-    """The sgi-prom code file for an Analysis, and a list of per-unit statistics."""
+def code_document(an, file, idx, revision, load=None, board=None):
+    """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
+    any board but the image's own (or its segment's) are never candidates."""
     functions, objects, stats = [], [], []
+    views = {}
     for unit, symtab in units(an):
         img = prepare(unit, load)
         if img is None:
             continue
-        funcs, m, sym = analyse_unit(img, idx, symtab)
+        keys = board_keys(board, unit.segment)
+        if keys not in views:
+            views[keys] = idx if keys is None else idx.view(keys)
+        funcs, m, sym = analyse_unit(img, views[keys], symtab)
         starts = {f.start for f in funcs}
         seg = unit.segment
         mine, data = [], []
-        stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base)}
+        stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
+                'boards': sorted(keys) if keys else None}
         for f in funcs:
             e = {'kind': 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
                  'size': hexs(f.size), 'grade': 'unknown'}
@@ -117,15 +139,19 @@ def code_document(an, file, idx, revision, load=None):
     return doc, stats
 
 
-def command(args, data):
+def command(args, data, catalog=None):
     """promkit symbols: write <image>.code.json and print what it named. Returns the exit status."""
     from .. import analyze
     from ..model import tool_revision
     from ..schema import validate
     an = analyze(data)
     name = os.path.basename(args.image)
+    row = (catalog or {}).get(an.sha256)
+    board = args.board or (row['board'] if row else None)
+    if not board:
+        print('promkit: board unknown (not in the PROM index, no --board): every board\'s source is a candidate', file=sys.stderr)
     doc, stats = code_document(an, name, source.build(args.source), tool_revision(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__)))), int(args.load, 0) if args.load else None)
+        os.path.abspath(__file__)))), int(args.load, 0) if args.load else None, board)
     validate(doc)
     out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
     os.makedirs(out, exist_ok=True)
