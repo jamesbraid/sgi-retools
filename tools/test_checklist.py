@@ -116,7 +116,7 @@ class ChecklistTest(unittest.TestCase):
         self.page('y', body)
         sha = self.commit('pages')
         stamp = '\n## Cold read\nLast read at %s on 2026-12-21: 3 gaps fixed, 2 hardware-only, 1 model approximations listed below.\n- a\n'
-        self.page('x', body + stamp % sha)                    # the stamp's own commit must not make it stale
+        self.page('x', body.replace('## Registers', '## Registers\nfixed') + stamp % sha)  # fixes land with the stamp
         self.commit('stamp x')
         rc, out, _ = self.run_tool()
         self.assertIn('cold read: current 1, partial 0, stale 0, none 1', out)

@@ -139,26 +139,28 @@ def read_page(page):
 def cold_read(page):
     """('none' | 'stale' | 'partial' | 'current', date) from the page's Cold read section.
 
-    Current means the page outside that section is what it was at the stamped commit. Comparing text, not the
-    page's last commit, keeps the commit that adds the stamp from making it stale. A commit git cannot show
-    is stale.
+    The baseline is the commit that last wrote the stamp line, not the commit it names: a read fixes the page in
+    the same commit as its stamp. Current means the page outside the section is unchanged since that commit.
     """
     lines = read(page).splitlines()
     span = section_span(lines, COLD_READ)
     m = span and STAMP.search('\n'.join(lines[span[0]:span[1]]))
     if not m:
         return 'none', None
-    sha, date = m.groups()
-    then = subprocess.run(['git', '-C', os.path.dirname(page), 'show', '%s:./%s' % (sha, os.path.basename(page))],
-                          capture_output=True, text=True, errors='replace')
-    if then.returncode:
+    date = m.group(2)
+    git = ['git', '-C', os.path.dirname(page)]
+    name = os.path.basename(page)
+    wrote = subprocess.run(git + ['log', '-1', '--format=%H', '-S' + m.group(0), '--', name],
+                           capture_output=True, text=True, errors='replace').stdout.strip()
+    then = wrote and subprocess.run(git + ['show', '%s:./%s' % (wrote, name)],
+                                    capture_output=True, text=True, errors='replace')
+    if not then or then.returncode:
         return 'stale', date
     old = then.stdout.splitlines()
     gone = section_span(old, COLD_READ)
     if gone:
         old = old[:gone[0]] + old[gone[1]:]
-    same = '\n'.join(old).rstrip() == '\n'.join(lines[:span[0]] + lines[span[1]:]).rstrip()
-    if not same:
+    if '\n'.join(old).rstrip() != '\n'.join(lines[:span[0]] + lines[span[1]:]).rstrip():
         return 'stale', date
     return ('partial' if PARTIAL.search(m.group(0)) else 'current'), date
 
