@@ -165,6 +165,18 @@ def cold_read(page):
     return ('partial' if PARTIAL.search(m.group(0)) else 'current'), date
 
 
+def stamp_names_no_commit(page):
+    """The stamp's commit when this repository does not have it, such as another repository's sha."""
+    lines = read(page).splitlines()
+    span = section_span(lines, COLD_READ)
+    m = span and STAMP.search('\n'.join(lines[span[0]:span[1]]))
+    if not m:
+        return None
+    found = subprocess.run(['git', '-C', os.path.dirname(page), 'cat-file', '-e', m.group(1) + '^{commit}'],
+                           capture_output=True)
+    return None if found.returncode == 0 else m.group(1)
+
+
 def require_cold_read(root):
     """True when tools/config/checklist.json sets "require_cold_read": --check then fails a complete page
     without a current cold read."""
@@ -219,6 +231,11 @@ def main(argv=None):
         print('%-28s filled %2d  not applicable %2d  unknown %2d  absent %2d%s  cold read %s%s' % (
             unit, counts['filled'], counts['not applicable'], counts['unknown'], counts['absent'],
             '  complete' if complete else '', state, ' ' + date if date else ''))
+        unknown = args.check and state != 'none' and stamp_names_no_commit(
+            os.path.join(root, 'devices', unit, 'README.md'))
+        if unknown:
+            print('%s: cold read stamp names %s, which is not a commit here' % (unit, unknown), file=sys.stderr)
+            bad += 1
         if args.check and need_read and complete and state != 'current':
             print('%s: declared complete without a current cold read (%s)' % (unit, state), file=sys.stderr)
             bad += 1

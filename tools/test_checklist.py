@@ -137,6 +137,14 @@ class ChecklistTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn('x: declared complete without a current cold read (stale)', err)
 
+    def test_check_fails_on_a_stamp_naming_a_foreign_commit(self):
+        subprocess.run(['git', '-C', self.tmp.name, 'init', '-q'], check=True)
+        self.page('x', '# X\n\n## Registers\n\n' + table(full()) + '\n## Cold read\nLast read at e1b4d9889483 on 2026-12-21: 1 gaps fixed.\n')
+        self.commit('stamp')
+        rc, _, err = self.run_tool('--check')
+        self.assertEqual(rc, 1)
+        self.assertIn('x: cold read stamp names e1b4d9889483, which is not a commit here', err)
+
 
 if __name__ == '__main__':
     unittest.main()
