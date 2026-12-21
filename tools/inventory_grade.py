@@ -19,11 +19,12 @@ os.environ['LC_ALL'] = os.environ['LANG'] = 'C'
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _families  # noqa: E402
+import _labels  # noqa: E402
 import _family_bulk  # noqa: E402
 import inventory_io  # noqa: E402
 from _families import family_key, scan_families  # noqa: E402
 from _layout import Layout, env_siblings  # noqa: E402
-from _workspace import expand  # noqa: E402
+from _workspace import expand, find_workspace, repo_arg  # noqa: E402
 from inventory_common import (  # noqa: E402
     CHECKLIST_META, FAMILY_CHECK, TABLES, doc_files, file_sha256, globs_match, key_parts, num,
     read_checklist_meta, root_manifest, sibling_pins, spec_span, write_text
@@ -96,7 +97,8 @@ def role_words(text, subj):
             if not LABEL.fullmatch(w) and not from_name(w, parts)]
 
 
-LABEL = re.compile(r'\b(?:established|observed|inferred|software\s+expectation)\b', re.I)
+LABELS = [n for n in _labels.load(find_workspace(repo_arg(sys.argv[1:]))).labels if n != 'unknown']
+LABEL = re.compile(r'\b(?:%s)\b' % '|'.join(r'\s+'.join(n.split()) for n in LABELS), re.I)
 UNKNOWN = re.compile(r'\bunknown\b', re.I)
 # A sentence that says "unknown" about the entry's role or effect leaves nothing to understand; one that
 # says it about a sub-fact (which unit serves which source, the width of one field) does not.
@@ -636,7 +638,7 @@ def read_why(text, subj=frozenset(), head=None):
         return st, False, MATCH_WHY if st != 'understood' else ''
     why = []
     if not LABEL.search(t):
-        why.append('no Established, Observed, Software expectation or Inferred label')
+        why.append('no %s label' % ' or '.join(n.capitalize() for n in LABELS))
     if len(role_words(t, subj)) < MIN_ROLE_WORDS:
         why.append('fewer than %d role words that do not restate the routine name' % MIN_ROLE_WORDS)
     if len(row_items(t, subj, own, head)) < MIN_DATA:
