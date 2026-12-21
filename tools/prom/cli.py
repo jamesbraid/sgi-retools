@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -97,6 +97,16 @@ def fact_tables(args, index):
     return unpack(args, index, tables=True)
 
 
+def render_screens(args, index):
+    from .assets import screen
+    data = _read(args.image)
+    an = analyze(data)
+    out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
+    manifest_path, _ = screen.render(an, out, catalog_row=_row(index, an))
+    print(manifest_path)
+    return 0 if an.ok else 1
+
+
 def keep_other_sections(doc, path, assets, tables):
     """A step fills only its own sections: carry over the others from a file already there for the same image."""
     try:
@@ -143,13 +153,16 @@ def check_files(args, index):
 def main(argv=None):
     p = argparse.ArgumentParser(prog='promkit', description='Identify and unpack SGI PROM images.')
     sub = p.add_subparsers(dest='cmd', required=True)
-    for name in ('identify', 'unpack', 'facts', 'assets'):
+    for name in ('identify', 'unpack', 'facts', 'assets', 'render'):
         s = sub.add_parser(name)
         s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
         s.add_argument('--refresh', action='store_true', help='fetch the PROM index again (unpack and assets otherwise only read a cached or given one)')
         if name == 'identify':
             s.add_argument('images', nargs='+')
             s.add_argument('--json', action='store_true')
+        elif name == 'render':
+            s.add_argument('image')
+            s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
         else:
             s.add_argument('image')
             s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
@@ -190,7 +203,7 @@ def main(argv=None):
             return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
         index = None if args.cmd in ('validate', 'layouts') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
-        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio,
+        return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
                 'symbols': symbols, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)

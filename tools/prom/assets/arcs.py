@@ -104,7 +104,7 @@ def _extract_ramp_from_calls(calls, pick_blue):
     channels = []
     for ch in range(3):
         want = [c.args[2] if ch == 0 else c.args[3] if ch == 1 else pick_blue(c) for c in run]
-        if any(not _valid_rgb(w) for w in want):
+        if any(not _valid_rgb(w) for w in want) or len(set(want)) < 2:
             return None
         for reg in range(1, 32):
             vals = [c.regs[reg] for c in run]
@@ -114,7 +114,10 @@ def _extract_ramp_from_calls(calls, pick_blue):
                 continue
             steps = {(b - a) & 0xffffffff for a, b in zip(vals, vals[1:])}
             if len(steps) == 1:
-                channels.append({'start': vals[0], 'step': steps.pop()})
+                step = steps.pop()
+                if step == 0:
+                    continue
+                channels.append({'start': vals[0], 'step': step})
                 break
         else:
             return None
@@ -150,9 +153,7 @@ def _run_palette_machine(code, base, lo):
 def _sweep_palette_calls(code, base, lo, hi):
     """Fallback straight-line sweep for routines whose loop branch stops Machine.run."""
     m = Machine(code, base)
-    entries = {}
-    abi = None
-    last_blue = None
+    o32_entries, n64_entries = {}, {}
     for pc in range(base + 4 * lo, base + 4 * hi, 4):
         c = m.fetch(pc)
         if c.op == 0 and c.fn == 9:
@@ -166,12 +167,11 @@ def _sweep_palette_calls(code, base, lo, hi):
             r, g = m.reg(6), m.reg(7)
             s0 = m.mem.get(m.r[29] + 16, (None, None))[0] if m.r[29] is not None else None
             t0 = m.reg(8)
-            b = s0 if _valid_rgb(s0) else t0
-            if abi is None and _valid_rgb(b):
-                abi = 'o32' if _valid_rgb(s0) else 'n64'
-            if _valid_rgb(idx) and idx < 0x60 and _valid_rgb(r) and _valid_rgb(g) and _valid_rgb(b):
-                entries.setdefault(idx, [r, g, b])
-            last_blue = b
+            if _valid_rgb(idx) and idx < 0x60 and _valid_rgb(r) and _valid_rgb(g):
+                if _valid_rgb(s0):
+                    o32_entries.setdefault(idx, [r, g, s0])
+                if _valid_rgb(t0):
+                    n64_entries.setdefault(idx, [r, g, t0])
             continue
         if c.op in (1, 2, 3, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (c.op == 0 and c.fn == 8):
             continue
@@ -182,7 +182,15 @@ def _sweep_palette_calls(code, base, lo, hi):
                 m.put(c.rd, None)
             elif not 0x28 <= c.op <= 0x2f:
                 m.put(c.rt, None)
-    if not entries:
+    o32_blues = {rgb[2] for rgb in o32_entries.values()}
+    n64_blues = {rgb[2] for rgb in n64_entries.values()}
+    if len(o32_blues) <= 1 and len(n64_blues) > len(o32_blues):
+        abi, entries = 'n64', n64_entries
+    elif o32_entries:
+        abi, entries = 'o32', o32_entries
+    elif n64_entries:
+        abi, entries = 'n64', n64_entries
+    else:
         return None
     # Verify ramp steps exist in the routine before filling 0x60..0xff.
     start_r, start_g, start_b = DEFAULT_GRADIENT_START
@@ -198,7 +206,7 @@ def _sweep_palette_calls(code, base, lo, hi):
         {'start': start_g, 'step': dg},
         {'start': start_b, 'step': db},
     ]
-    return abi or 'unknown', entries, (0x60, 0xa0, channels)
+    return abi, entries, (0x60, 0xa0, channels)
 
 
 def extract_palette(writer, out, data, base=0, prefix='assets'):
