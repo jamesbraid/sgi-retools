@@ -29,13 +29,21 @@ class Image:
         self.size = len(self.words) * 4
         self._cache = {}
         self._gp = False
+        self._flow = None
+
+    @property
+    def flow(self):
+        """The bounds.Flow of the unit, made once."""
+        if self._flow is None:
+            from .bounds import Flow
+            self._flow = Flow(self)
+        return self._flow
 
     @property
     def gp(self):
         """The value the image builds into $gp from constants, or None."""
         if self._gp is False:
-            from .bounds import Flow
-            self._gp = Flow(self).gp()
+            self._gp = self.flow.gp()
         return self._gp
 
     def got(self, slot, size):
@@ -111,6 +119,12 @@ def _end_of(img, start, limit, starts):
                 i += 1
                 continue
         back = op == 4 and (w >> 21) & 31 == (w >> 16) & 31 and w & 0x8000   # an unconditional branch backwards
+        if img.alone and op == 0 and w & 0x3f == 8 and (w >> 21) & 31 != 31:     # jr through a table or an address the code built
+            found = img.flow.table(i, start)
+            if len(found) > 1 or found and i < found[0] < len(words) and found[0] not in starts:
+                reach = max(reach, max(found))
+            elif (found or img.flow.vector(i, start)) and i + 2 > reach:
+                return i + 2
         if (w == 0x03e00008 or op == 2 or back) and i + 2 > reach:
             return i + 2
         i += 1

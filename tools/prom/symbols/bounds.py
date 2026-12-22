@@ -154,6 +154,13 @@ class Flow:
         lo, hi = bound[addr[1][0][0]]
         return self._read_table((addr[0] + width * lo) & M64, hi - lo, width)
 
+    def vector(self, i, floor=0):
+        """True when the `jr` at word i jumps to an address held at a constant address: a vector to somewhere else, not a
+        switch, which indexes its table."""
+        env, loads, _ = self._run(max(floor, i - WINDOW), i, self.gp())
+        v = env.get((self.words[i] >> 21) & 31)
+        return bool(v and len(v[1]) == 1 and v[1][0][1] == 1 and v[1][0][0] in loads and not loads[v[1][0][0]][0][1])
+
     def gp(self):
         """The value the image builds into $gp from constants, the commonest if it builds several, or None."""
         if self._gp_value is False:
