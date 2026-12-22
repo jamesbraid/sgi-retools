@@ -3,10 +3,11 @@ strings it refers to, the routines it calls and the constants it builds. No disa
 import struct
 from collections import Counter, namedtuple
 
-from .bounds import is_insn
+from .bounds import _text, is_insn
 
 MASK32 = 0xffffffff
 BAL_REACH = 1024        # words of a bal's target that may precede its return
+MAX_NOPS = 8            # zero words in a row that a routine may hold: more is padding between routines
 BAL_WINDOW = 8          # words either side of a bal that must decode for its target to count as a routine
 Unit = namedtuple('Unit', 'segment base data code')       # code: [(lo, hi)] byte offsets, or None for all of it
 Func = namedtuple('Func', 'start size strings calls consts pos tail', defaults=(False,))
@@ -173,6 +174,11 @@ def find_functions(img, extra_starts=()):
     for e in extra_starts:
         if in_code(e):
             starts.add(e)
+    if img.alone and 0 not in starts and words and words[0] >> 26 == 4 and (words[0] >> 21) & 31 == (words[0] >> 16) & 31:
+        if in_code(4 * (1 + _simm(words[0]))):          # a unit that begins with a branch to its entry has a header between
+            starts.add(4 * (1 + _simm(words[0])))
+    if img.alone:
+        starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
     # flow sweep: the word after a function's end starts the next one, up to the last function something calls
     zone = max((o for o in starts), default=0)
     done = set()
@@ -188,7 +194,52 @@ def find_functions(img, extra_starts=()):
         if e * 4 <= zone + 0x400 and e < len(words) and e * 4 not in starts and in_code(e * 4):
             starts.add(e * 4)
             todo.append(e * 4)
+    if img.alone:
+        starts |= _unreached(img, starts, in_code)
     return sorted(starts)
+
+
+def _decodes(img, s, starts):
+    """The end word index of the routine at word s when its words are all instructions, it ends in a return, a jump or a
+    branch back (a loop that never leaves) and no three words in a row read as text, else None."""
+    words = img.words
+    e = _end_of(img, s, len(words), starts)
+    if e - s < 2 or e > len(words) or not all(is_insn(w) for w in words[s:e]) or not (words[e - 2] == 0x03e00008 or words[e - 2] >> 26 == 2 or
+                                                                                    words[e - 2] >> 26 == 4 and words[e - 2] & 0x8000):
+        return None
+    zero = [w == 0 for w in words[s:e]]
+    if any(all(zero[k:k + MAX_NOPS]) for k in range(len(zero) - MAX_NOPS + 1)):       # padding decodes as nops
+        return None
+    return None if any(_text(a) and _text(b) and _text(c) for a, b, c in zip(words[s:e], words[s + 1:e], words[s + 2:e])) else e
+
+
+def _unreached(img, starts, in_code):
+    """Routines nothing calls that sit past the last one something does, or inside an entry that began in data: each
+    starts where the one before ends, and after words that are no routine the next prologue that decodes to a return
+    starts one. The walk from a start that is data, or from the end of the last routine that decodes, stops at the next
+    routine that decodes."""
+    words, n = img.words, len(img.words)
+    sset = {x // 4 for x in starts}
+    ends = {x // 4: _decodes(img, x // 4, sset) for x in starts}
+    good = {x for x, e in ends.items() if e is not None}
+    found = set()
+
+    def walk(p):
+        while p < n and p not in good:
+            while p < n and words[p] == 0:
+                p += 1
+            e = _decodes(img, p, sset | found) if p < n and p not in good and in_code(4 * p) else None
+            if e is None:
+                p += 1
+                while p < n and p not in good and not (is_prologue(words[p]) and in_code(4 * p)):
+                    p += 1
+                continue
+            found.add(p)
+            p = e
+    tail = max(good, default=None)
+    for x in sorted(sset - good) + ([] if tail is None else [ends[tail]]):
+        walk(x)
+    return {4 * x for x in found}
 
 
 def _simm(w):

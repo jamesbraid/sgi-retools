@@ -16,7 +16,7 @@ from prom import analyze  # noqa: E402
 from prom.payloads import extents  # noqa: E402
 from prom.symbols import binary, not_code, units  # noqa: E402
 from test_symbols import link, sample_blob  # noqa: E402
-from test_bounds import A0, BASE, JR_RA, NOP, T0, T1, addiu, assemble, i_type, jr, sltiu  # noqa: E402
+from test_bounds import A0, BASE, JR_RA, NOP, T0, T1, addiu, assemble, i_type, jr, main_calling, pop, push, sltiu  # noqa: E402
 
 
 def image(items, alone=True):
@@ -43,6 +43,32 @@ class Ends(unittest.TestCase):
                  ('label', 'done'), JR_RA, NOP, ('label', 'table'), ('word', 'case0'), ('word', 'case1')]
         img, at = image(items)
         self.assertEqual(end(img), at['table'])
+
+
+class Starts(unittest.TestCase):
+    def starts(self, items):
+        img, at = image(items)
+        return binary.find_functions(img, [0]), at
+
+    def test_a_routine_after_data_and_past_the_last_call_starts_at_its_prologue(self):
+        text = [0x61626364] * 6
+        items = [*main_calling('a'), ('label', 'a'), *push(), *pop(), *text, NOP, ('label', 'late'), *push(), addiu(T0, T0, 1), *pop(),
+                 ('label', 'leaf'), addiu(T1, T1, 1), JR_RA, NOP, *[NOP] * 12]
+        got, at = self.starts(items)
+        self.assertIn(at['late'], got)
+        self.assertIn(at['leaf'], got)
+
+    def test_zero_padding_names_no_routine(self):
+        items = [*main_calling('a'), ('label', 'a'), *push(), *pop(), *[NOP] * 20, JR_RA, NOP]
+        got, at = self.starts(items)
+        self.assertEqual(got, [0, at['a'], 128])         # the nops in between name nothing
+
+    def test_a_unit_that_begins_with_a_branch_starts_a_routine_where_it_goes(self):
+        items = [('b', 'entry'), NOP, *[0x53484452] * 4, ('label', 'entry'), *push(), addiu(T0, T0, 1), *pop()]
+        data, at = assemble(items)
+        img = binary.Image(binary.Unit('seg', BASE + 0x400, data, None), True)
+        self.assertIn(at['entry'], binary.find_functions(img, []))
+        self.assertNotIn(at['entry'], binary.find_functions(binary.Image(binary.Unit('seg', BASE + 0x400, data, None)), []))
 
 
 class Extents(unittest.TestCase):
