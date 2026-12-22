@@ -151,6 +151,13 @@ class Declarations(unittest.TestCase):
         ev['returns'] = 'unsure'
         self.assertIsNone(protos.derive('f', ev, used)[0])
 
+    def test_a_variadic_prototype_always_names_its_first_parameter(self):
+        ev, used = self.evidence([('label', 'f'), addiu(SP, SP, -24), sw(A1, 28), sw(A2, 32), sw(A3, 36), addiu(A1, SP, 28),
+                                  *ret(addiu(SP, SP, 24))])
+        self.assertEqual((ev['varargs'], ev['args_used']), (True, 0))
+        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, ...)')
+        self.assertEqual([s for s, _ in protos.check(self.parse('void f(...)'), self.header, ev, used)][:1], ['error'])
+
     def test_held_out_routines_are_a_fixed_tenth(self):
         held = [a for a in range(0x1000, 0x2000, 4) if protos.held_out('seg', '0x%x' % a)]
         self.assertEqual(held, [a for a in range(0x1000, 0x2000, 4) if protos.held_out('seg', '0x%x' % a)])

@@ -238,6 +238,8 @@ def check(proto, header, ev, abi):
     """[(severity, message)] for a prototype against a routine's evidence. error means the instructions contradict
     it; warn and note are the evidence being weaker than a prototype can say."""
     out = []
+    if proto.variadic and not proto.params:
+        out.append(('error', 'is variadic with no named parameter, which C before C23 and Ghidra refuse'))
     got = layout(proto, header, abi)
     if got is None:
         return [('error', 'a parameter has a type the check cannot size')]
@@ -270,6 +272,7 @@ def derive(name, ev, abi):
     if ev['unresolved']:
         return None, 'jumps through a register, so its arguments pass on unseen'
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
+    n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
     params = ['int a%d' % k for k in range(n)] + (['...'] if ev['varargs'] else [])
     return '%s %s(%s)' % ('int' if ev['returns'] == 'value' else 'void', name, ', '.join(params) or 'void'), None
 
