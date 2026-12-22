@@ -40,7 +40,7 @@ def _symbols(data, wide, shoff, shentsize, shnum):
     for i in range(shnum):
         o = shoff + i * shentsize
         if wide:
-            _, t, _, _, off, size, link, _, _, _, entsize = struct.unpack('>IIQQQQIIQQQ', data[o:o + 64])
+            _, t, _, _, off, size, link, _, _, entsize = struct.unpack('>IIQQQQIIQQ', data[o:o + 64])
         else:
             _, t, _, _, off, size, link, _, _, entsize = struct.unpack('>IIIIIIIIII', data[o:o + 40])
         secs.append((t, off, size, link, entsize))

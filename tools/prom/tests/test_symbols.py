@@ -339,8 +339,8 @@ class MatchTests(unittest.TestCase):
         self.assertEqual((obj['name'], obj['address']['address'], obj['size']), ('cmds', '0x%x' % (BASE + start), '0x24'))
 
 
-def tiny_elf(symbols):
-    """A 32-bit big-endian ELF with one loadable segment and a symbol table."""
+def tiny_elf(symbols, wide=False):
+    """A big-endian ELF, 32-bit or 64-bit, with one loadable segment and a symbol table."""
     code = struct.pack('>6I', JR_RA, NOP, JR_RA, NOP, JR_RA, NOP)
     strtab = b'\0' + b''.join(n.encode() + b'\0' for n, *_ in symbols)
     syms, off = b'\0' * 16, 1
@@ -351,6 +351,8 @@ def tiny_elf(symbols):
     sym_off = 52 + 32 + len(body)
     str_off = sym_off + len(syms)
     sh_off = str_off + len(strtab)
+    if wide:
+        return wide_elf(code, symbols)
     ehdr = b'\x7fELF\x01\x02\x01' + b'\0' * 9 + struct.pack('>HHIIIIIHHHHHH', 2, 8, 1, 0x80100000, 52, sh_off, 0, 52, 32, 1, 40, 3, 0)
     phdr = struct.pack('>IIIIIIII', 1, 84, 0x80100000, 0x80100000, len(body), len(body), 5, 4)
     sh = b'\0' * 40
@@ -359,7 +361,29 @@ def tiny_elf(symbols):
     return ehdr + phdr + body + syms + strtab + sh
 
 
+def wide_elf(code, symbols):
+    strtab = b'\0' + b''.join(n.encode() + b'\0' for n, *_ in symbols)
+    syms, off = b'\0' * 24, 1
+    for n, value, size in symbols:
+        syms += struct.pack('>IBBHQQ', off, 2, 0, 1, value, size)
+        off += len(n) + 1
+    sym_off = 64 + 56 + len(code)
+    str_off = sym_off + len(syms)
+    sh_off = str_off + len(strtab)
+    ehdr = b'\x7fELF\x02\x02\x01' + b'\0' * 9 + struct.pack('>HHIQQQIHHHHHH', 2, 8, 1, 0x80100000, 64, sh_off, 0, 64, 56, 1, 64, 3, 0)
+    phdr = struct.pack('>IIQQQQQQ', 1, 5, 120, 0x80100000, 0x80100000, len(code), len(code), 4)
+    sh = b'\0' * 64
+    sh += struct.pack('>IIQQQQIIQQ', 0, 2, 0, 0, sym_off, len(syms), 2, 1, 8, 24)
+    sh += struct.pack('>IIQQQQIIQQ', 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0)
+    return ehdr + phdr + code + syms + strtab + sh
+
+
 class ElfTests(unittest.TestCase):
+    def test_a_64_bit_symbol_table_is_read(self):
+        loads, syms = elf.parse(tiny_elf([('start_here', 0x80100000, 8)], wide=True))
+        self.assertEqual(loads[0][0], 0x80100000)
+        self.assertEqual(syms, [('start_here', 0x80100000, 8, 2)])
+
     def test_symbol_table_is_read(self):
         loads, syms = elf.parse(tiny_elf([('start_here', 0x80100000, 8)]))
         self.assertEqual(loads[0][0], 0xffffffff80100000)
