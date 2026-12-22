@@ -66,7 +66,7 @@ def pop(n=24):
 
 def assemble(items):
     """(bytes, {label: byte offset}). Items: a word, ('label', name), ('jal', name), ('b', name) for an
-    unconditional branch, ('bnez', reg, name), ('word', name) for the address of a label, ('dword', name) for it
+    unconditional branch, ('bal', name), ('bnez', reg, name), ('word', name) for the address of a label, ('dword', name) for it
     sign-extended to 64 bits or ('la', reg, name) for the lui and addiu pair that build it."""
     at, off = {}, 0
     for it in items:
@@ -82,6 +82,8 @@ def assemble(items):
             words.append(3 << 26 | ((BASE + at[it[1]]) >> 2) & 0x3ffffff)
         elif it[0] == 'b':
             words.append(i_type(4, 0, 0, (at[it[1]] - len(words) * 4 - 4) // 4))
+        elif it[0] == 'bal':
+            words.append(i_type(1, 0, 0x11, (at[it[1]] - len(words) * 4 - 4) // 4))
         elif it[0] in ('bnez', 'b0'):                    # b0: branch if the register is zero
             words.append(i_type(5 if it[0] == 'bnez' else 4, it[1], 0, (at[it[2]] - len(words) * 4 - 4) // 4))
         elif it[0] == 'word':
@@ -113,6 +115,33 @@ def kinds(findings):
     return sorted((f.kind, f.address, f.into) for f in findings)
 
 
+class Calls(unittest.TestCase):
+    pad = [NOP] * 10
+
+    def starts(self, items):
+        data, at = assemble(items)
+        img = binary.Image(binary.Unit('seg', BASE, data, None))
+        return binary.find_functions(img, [0]), at, img
+
+    def test_a_bal_target_is_a_routine_and_a_bal_does_not_extend_its_caller(self):
+        items = [('label', 'a'), *push(), ('bal', 'sub'), NOP, *pop(), ('label', 'sub'), addiu(T0, T0, 1), JR_RA, NOP, *self.pad]
+        starts, at, img = self.starts(items)
+        self.assertIn(at['sub'], starts)
+        self.assertEqual(binary._end_of(img, 0, len(img.words), {s // 4 for s in starts}), at['sub'] // 4)
+
+    def test_a_call_that_only_reads_the_pc_starts_no_routine(self):
+        n = len(self.pad)
+        for first in (3 << 26 | (BASE + 4 * (n + 2)) >> 2, i_type(1, 0, 0x11, 1)):      # jal and bal to the word after the delay slot
+            starts, _, _ = self.starts([*self.pad, first, NOP, addiu(T0, T0, 1), JR_RA, NOP, *self.pad])
+            self.assertEqual(starts, [0])
+
+    def test_a_bal_among_words_that_are_not_code_starts_no_routine(self):
+        junk = [0x74000000] * 12
+        items = [('label', 'a'), JR_RA, NOP, *junk, ('bal', 'sub'), NOP, *junk, ('label', 'sub'), addiu(T0, T0, 1), JR_RA, NOP]
+        starts, at, _ = self.starts(items)
+        self.assertNotIn(at['sub'], starts)
+
+
 class Findings(unittest.TestCase):
     def test_a_map_the_instructions_agree_with_is_clean(self):
         img, ents, _ = unit(main_calling('a', 'b') + [('label', 'a'), *push(), *pop(), ('label', 'b'), JR_RA, NOP],
@@ -121,6 +150,12 @@ class Findings(unittest.TestCase):
 
     def test_the_second_half_of_a_routine_is_merged_into_the_first(self):
         items = main_calling('a') + [('label', 'a'), *push(), addiu(T0, T0, 1),
+                                     ('label', 'second'), addiu(T1, T0, 2), *pop()]
+        img, ents, at = unit(items, ['main', 'a', 'second'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('merge', at['second'], at['a'])])
+
+    def test_a_jal_to_the_next_word_only_reads_the_pc_so_the_entry_after_it_is_a_second_half(self):
+        items = main_calling('a') + [('label', 'a'), *push(), ('jal', 'second'), NOP,
                                      ('label', 'second'), addiu(T1, T0, 2), *pop()]
         img, ents, at = unit(items, ['main', 'a', 'second'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('merge', at['second'], at['a'])])

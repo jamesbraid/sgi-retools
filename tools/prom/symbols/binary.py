@@ -3,7 +3,11 @@ strings it refers to, the routines it calls and the constants it builds. No disa
 import struct
 from collections import Counter, namedtuple
 
+from .bounds import is_insn
+
 MASK32 = 0xffffffff
+BAL_REACH = 1024        # words of a bal's target that may precede its return
+BAL_WINDOW = 8          # words either side of a bal that must decode for its target to count as a routine
 Unit = namedtuple('Unit', 'segment base data code')       # code: [(lo, hi)] byte offsets, or None for all of it
 Func = namedtuple('Func', 'start size strings calls consts pos tail', defaults=(False,))
 
@@ -77,7 +81,7 @@ def _end_of(img, start, limit, starts):
     while i < n:
         w = words[i]
         op = w >> 26
-        if op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (op == 1 and (w >> 16) & 0x1f in (0, 1, 2, 3, 0x10, 0x11)):
+        if op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (op == 1 and (w >> 16) & 0x1f in (0, 1, 2, 3)):     # bal and bltzal call, they do not branch
             off = w & 0xffff
             tgt = i + 1 + (off - 0x10000 if off & 0x8000 else off)
             if tgt > reach:
@@ -106,12 +110,30 @@ def find_functions(img, extra_starts=()):
     def in_code(off):
         return off is not None and off % 4 == 0 and any(lo <= off < hi for lo, hi in code)
 
+    def decodes(i, tgt):
+        """True when the words around a bal at i all decode and the code at its target decodes up to a return: a bal
+        word in a table or text rarely has code on both sides."""
+        if i < BAL_WINDOW or i + BAL_WINDOW >= len(words) or not all(is_insn(w) for w in words[i - BAL_WINDOW:i + BAL_WINDOW + 1]):
+            return False
+        for k in range(tgt, min(len(words), tgt + BAL_REACH)):
+            if not is_insn(words[k]):
+                return False
+            if words[k] == 0x03e00008:
+                return True
+        return False
+
     starts = set()
-    for w in words:
+    for i, w in enumerate(words):
         if w >> 26 == 3:
             off = img.offset28((w & 0x3ffffff) << 2)
-            if in_code(off):
+            if in_code(off) and off != 4 * (i + 2):      # a jal to the word after its delay slot only reads the pc
                 starts.add(off)
+    reach = max(starts, default=0) + 0x400               # past the last called routine the words are data or noise
+    for i, w in enumerate(words[:reach // 4]):
+        if w >> 26 == 1 and (w >> 16) & 0x1f in (0x10, 0x11, 0x12, 0x13):   # bal: a call, unless it only reads the pc
+            tgt = i + 1 + _simm(w)
+            if not i <= tgt <= i + 2 and 0 <= tgt < len(words) and in_code(4 * tgt) and decodes(i, tgt):
+                starts.add(4 * tgt)
     for w in words:                                  # function pointers in data and constant tables
         off = img.offset(w) if w & 3 == 0 and w > 0x10000 else None
         if in_code(off) and is_prologue(words[off // 4]):

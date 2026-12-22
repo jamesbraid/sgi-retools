@@ -99,6 +99,12 @@ class Flow:
         return self._ops[i]
 
     def _decode(self, i):
+        kind = self._call(i)
+        if kind[0] == 'call' and kind[1] == i + 2:           # a call to the word after its delay slot only reads the pc
+            return 'seq', None
+        return kind
+
+    def _call(self, i):
         w = self.words[i]
         op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
         if op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17):
