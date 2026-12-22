@@ -71,6 +71,7 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(files, self.tree(b))
         self.assertEqual(sorted(files), ['software/firmware/generated-index.json',
                                          'software/firmware/ip32/generated/blob.img.code.json',
+                                         'software/firmware/ip32/generated/blob.img.pointers.json',
                                          'software/firmware/ip32/generated/blob.img.prom.json'])
         again = self.publish(a)
         self.assertEqual(again.returncode, 0, again.stderr)
@@ -84,7 +85,7 @@ class PublishTests(unittest.TestCase):
             entry, = json.load(f)['images']
         self.assertEqual((entry['image'], entry['family'], entry['sha256'], entry['version'], entry['steps']),
                          ('blob.img', 'ip32', hashlib.sha256(self.data).hexdigest(), '1.0',
-                          ['identify', 'unpack', 'facts', 'symbols']))
+                          ['identify', 'unpack', 'facts', 'symbols', 'pointers']))
         with contextlib.redirect_stdout(io.StringIO()):
             gen = os.path.join(fw, 'ip32', 'generated')
             self.assertEqual(cli.main(['validate', *(os.path.join(gen, n) for n in sorted(os.listdir(gen)))]), 0)

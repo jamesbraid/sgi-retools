@@ -12,8 +12,8 @@ import urllib.request
 
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
-from .schema import SchemaError, validate
-from .symbols import code_document, corrections, protos, source
+from .schema import SchemaError, validate, validate_pointers
+from .symbols import code_document, corrections, pointers, protos, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
@@ -122,15 +122,18 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
         if bad:
             raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
-    out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code)}
+    ptrs, _ = pointers.find(an, code)
+    validate_pointers(ptrs)
+    out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
+           name + '.pointers.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in ptrs)}
     if parsed:
         out[name + '.types.h'] = TYPES_BANNER + given[1].rstrip('\n') + '\n'
         out[name + '.heldout.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))
     for fname, text in out.items():
-        scan(text, paths, names if fname.endswith(('.code.json', '.heldout.json', '.types.h')) else (), fname)
+        scan(text, paths, names if fname.endswith(('.code.json', '.heldout.json', '.pointers.json', '.types.h')) else (), fname)
     entry = {'image': name, 'family': family, 'board': row['board'], 'version': row['version'], 'rev': row['rev'],
              'sha256': an.sha256, 'size': an.size, 'container': '>'.join(an.containers), 'byte_order': an.byte_order,
-             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'] + (['corrections'] if fixes else []) +
+             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols', 'pointers'] + (['corrections'] if fixes else []) +
              (['prototypes'] if given else []),
              'tool': revision}
     return entry, out

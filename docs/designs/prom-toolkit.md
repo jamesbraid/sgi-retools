@@ -351,7 +351,7 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   from its constant address and then calls or jumps through or reads or writes through; `why` says which, or what is
   missing. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
   values that land inside a routine rather than on its start (switch tables), pointers into another segment, and
-  strings no data row covers.
+  strings no data row covers. `publish` writes the same file for each image.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
