@@ -6,6 +6,7 @@ import os
 import sys
 
 from . import analyze, catalog, facts, layouts
+from .symbols import binary
 from .assets import AssetError, extract
 from .model import ContainerError, document, tool_revision
 from .publish import PublishError
@@ -237,6 +238,36 @@ def protos(args, index):
     return 1 if counts['error'] else status
 
 
+def dossier(args, index):
+    """One text block per routine (symbols/dossier.py): the evidence, strings, neighbours and, with --disasm, the
+    instructions, for whoever names it. --only takes a file of routine addresses, one per line."""
+    from .symbols import abi as evidence, dossier as dos, protos as pr
+    an = analyze(_read(args.image))
+    facts = pr.load(_read(args.facts).decode('utf-8'), an.sha256)[0] if args.facts else {}
+    listed = dos.listing(_read(args.disasm).decode('utf-8', 'replace')) if args.disasm else None
+    only = {int(x, 16) for x in _read(args.only).decode().split()} if args.only else None
+    blocks = []
+    for segment, img, entries, tails, names in _units(args, an):
+        found, _ = evidence.analyse(img, entries, args.abi, tails)
+        names = dict(names, **{a - img.base: r['name'] for (seg, a), r in facts.items() if seg == segment and r.get('name')})
+        funcs = [binary.Func(s, z, (), (), frozenset(), {}, s in tails) for s, z in entries]
+        likes = None
+        if args.like:
+            other = analyze(_read(args.like))
+            oimg, oents, _, onames = next((i, e, t, n) for _, i, e, t, n in _units(argparse.Namespace(
+                image=args.like, map=args.like_map, segment=None, load=None, corrections=args.like_corrections), other))
+            likes = dos.like(img, funcs, oimg, [binary.Func(s, z, (), (), frozenset(), {}) for s, z in oents], onames)
+        text = dos.build(img, funcs, found, names, listed, args.lines, likes)
+        blocks += [t for s, t in sorted(text.items()) if only is None or img.base + s in only]
+    out = '\n\n'.join(blocks) + '\n'
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(out)
+    else:
+        sys.stdout.write(out)
+    return 0
+
+
 def check_files(args, index):
     status = 0
     for path in args.files:
@@ -310,6 +341,21 @@ def main(argv=None):
     s.add_argument('--types', help='the types header the prototypes use')
     s.add_argument('--source', help='directory of C source to draft prototypes from (needs --map for the names)')
     s.add_argument('--draft', help='write the drafted prototypes as a facts file')
+    s = sub.add_parser('dossier', help='print a text block per routine for a reader that names it: evidence, strings, neighbours, instructions')
+    s.add_argument('image')
+    s.add_argument('--map', help='a code file to read the routines and their names from (default: the map promkit symbols would make)')
+    s.add_argument('--segment', help='only this segment')
+    s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
+    s.add_argument('--corrections', help='a corrections file the default map takes first')
+    s.add_argument('--abi', choices=('o32', 'n32'), help='calling convention (default: found from how the code saves its return address)')
+    s.add_argument('--facts', help='a facts file whose names replace the map\'s')
+    s.add_argument('--disasm', help='objdump -D listing of the image, for the instructions of each routine')
+    s.add_argument('--only', help='a file of routine addresses; print only those')
+    s.add_argument('--like', help='another image of the family: routines whose instructions match one of its named routines say so')
+    s.add_argument('--like-map', help='the code file of that image, for the names')
+    s.add_argument('--like-corrections', help='the corrections file of that image')
+    s.add_argument('--lines', type=int, default=100, help='most instructions to print per routine')
+    s.add_argument('--out', help='write here instead of standard output')
     s = sub.add_parser('publish', help="write every catalogued image's prom.json and code.json into a repository")
     s.add_argument('--target', required=True, help='repository root; output goes under software/firmware/<family>/generated/')
     s.add_argument('--source', required=True, help='directory of C and assembly source to take routine names from')
@@ -327,10 +373,10 @@ def main(argv=None):
         if args.cmd == 'publish':
             from . import publish
             return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
-        index = None if args.cmd in ('validate', 'layouts', 'bounds', 'abi', 'protos') else catalog.load(
+        index = None if args.cmd in ('validate', 'layouts', 'bounds', 'abi', 'protos', 'dossier') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
-                'symbols': symbols, 'bounds': bounds, 'abi': abi, 'protos': protos, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+                'symbols': symbols, 'bounds': bounds, 'abi': abi, 'protos': protos, 'dossier': dossier, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2

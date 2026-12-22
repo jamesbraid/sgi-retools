@@ -323,6 +323,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit facts IMAGE [--out DIR] 
 retools/tools/re-run python3 retools/tools/prom/promkit layouts [--out DIR] [--check]
 retools/tools/re-run python3 retools/tools/prom/promkit bounds IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--out FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit abi IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--abi o32|n32]
+retools/tools/re-run python3 retools/tools/prom/promkit dossier IMAGE [--map CODE.json] [--facts FILE] [--disasm LISTING] [--like IMAGE --like-map CODE.json] [--only FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit protos IMAGE --map CODE.json [--facts FILE --types FILE] [--source TREE --draft FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
@@ -370,6 +371,10 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 - `protos IMAGE` checks the prototypes of a facts file against that evidence and exits 1 on a contradiction (it reads
   more argument registers than declared, or returns a value while declared void). With `--source` it drafts
   prototypes for the routines the map names, restated in plain types and kept only where they agree with the code.
+- `dossier IMAGE` prints one text block per routine for whoever names it: the calling-convention evidence, the strings
+  it uses (those reached through the global pointer table too), its callers and callees by name, and with `--disasm`
+  (an `objdump -D` listing) its instructions. With `--like` a routine whose instructions agree with exactly one named
+  routine of another image, apart from addresses and large constants, says so. It reads only the image.
 - Facts live beside the corrections as `<image>.facts.toml` (names, prototypes, data, keyed by the image's sha256)
   and `<image>.types.h`. `publish` applies them: a `name`, a `prototype` on each routine (a routine without a fact
   gets one derived from the evidence where that settles it, and none where it does not), a `data` list, the header
