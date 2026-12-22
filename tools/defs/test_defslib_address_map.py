@@ -115,6 +115,13 @@ class AddressMapTest(CurrentRepoTest):
         self.assertOne(self.errors(region(repo='"other"', unit='"none"', kind='"ram"')), "repo needs a unit")
         self.assertOne(self.errors(region(repo='"repo"')), "is this repository")
 
+    def test_access_widths(self):
+        self.assertEqual(self.errors(region(access_widths="[32, 64]")), [])
+        self.assertOne(self.errors(region(access_widths="[24]")), "must be one of 8, 16, 32, 64")
+        self.assertOne(self.errors(region(access_widths="[]")), "needs 1..n entries")
+        self.assertOne(self.errors(region(access_widths="[32, 32]")), "repeats a width")
+        self.assertOne(self.errors(region(access_widths="[32]", unit='"none"', kind='"ram"')), "access_widths needs a unit")
+
     def test_from_must_point_at_a_file_and_heading(self):
         self.assertOne(self.errors(region(**{"from": '"platforms/none.md"'})), "no file platforms/none.md")
         self.assertOne(self.errors(region(**{"from": '"platforms/p1.md#nowhere"'})), "no heading")

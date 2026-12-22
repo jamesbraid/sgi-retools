@@ -10,6 +10,8 @@ One [[region]] per window a platform decodes: where a unit, RAM, flash, ROM or a
     from      path[#anchor] of the page that states it, or a list of them
     repo      optional: the sibling repository (a name in tools/config/inventory-siblings.json) whose
               register map holds `unit`; absent means this repository
+    access_widths  optional list of bus access widths in bits (8, 16, 32, 64): for a window that takes
+              widths other than its registers' own `width`
 
 Regions with a length may nest (INT2 inside its HPC1 window) but not partly overlap. A unit must be a
 register-map unit of its repository with a generated/json/<unit>.json. Every problem is collected.
@@ -31,13 +33,14 @@ from . import loader, schema as s, siblings  # noqa: E402
 
 KINDS = ("registers", "ram", "flash", "rom", "bus")
 SPACES = ("physical", "node-local")
+WIDTHS = (8, 16, 32, 64)
 JSON_SCHEMA = "defs-flat/1"
 
 REGION = s.Obj({
     "platform": s.Str(r"^[a-z0-9][a-z0-9-]*$"), "name": s.Str(minlen=1), "base": s.UINT, "length": s.Int(1),
     "space": s.Choice(*SPACES), "base_formula": s.Str(minlen=1), "unit": s.Str(minlen=1),
     "kind": s.Choice(*KINDS), "grade": s.GRADE, "from": s.Any(s.SOURCE, s.Arr(s.SOURCE, 1)), "note": s.TEXT,
-    "repo": s.Str(r"^[a-z0-9][a-z0-9_-]*$"),
+    "repo": s.Str(r"^[a-z0-9][a-z0-9_-]*$"), "access_widths": s.Arr(s.Int(0, WIDTHS), 1),
 }, required=("platform", "name", "base", "unit", "kind", "grade", "from"))
 
 
@@ -183,6 +186,11 @@ def check(root, path, scope):
         if "base_formula" in r and space != "node-local":
             errs.append("%s: base_formula needs space = \"node-local\"" % where)
         _check_unit(r, where, scope, errs)
+        widths = r.get("access_widths", [])
+        if len(set(widths)) != len(widths):
+            errs.append("%s: access_widths repeats a width" % where)
+        if widths and r["unit"] == "none":
+            errs.append("%s: access_widths needs a unit" % where)
         for ref in [r["from"]] if isinstance(r["from"], str) else r["from"]:
             _check_from(root, where, ref, errs)
         groups.setdefault((r["platform"], space), []).append(r)
