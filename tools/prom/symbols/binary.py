@@ -65,6 +65,17 @@ class Image:
         off = (phys(value) - phys(self.base)) & 0x1fffffff
         return off if off < self.size else None
 
+    def locate(self, value):
+        """Byte offset in the unit of an address value: where the unit sits, else where a block whose link address the
+        unit built as a constant sits in it."""
+        off = self.offset(value)
+        if off is None:
+            for b in self.links or ():
+                at = ((value & MASK32) - b.link) & MASK32
+                if b.exact and at < b.length:
+                    return b.rom + at
+        return off
+
     def offset28(self, target):
         """Byte offset in the unit of the 28 bits a jal or j holds: where the unit sits, else where a block that runs at
         another address sits in it."""

@@ -8,7 +8,7 @@ missing. A word inside a routine's range that no instruction reaches (a literal 
 loads it."""
 from collections import defaultdict
 
-from . import prepare, units
+from . import prepare, settle, units
 from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
 from .bounds import _simm
 from .regions import _decode
@@ -102,7 +102,7 @@ def _target(img, v, wide, starts, rdata):
     """(kind, row address, target address) of the routine start or data row the stored value v aims at, else None."""
     if v <= 0x10000 or not _spelled(img, v, wide):
         return None
-    off = img.offset(v)
+    off = img.locate(v)
     if off is None:
         return None
     if off in starts:
@@ -134,8 +134,9 @@ def find(an, doc, alone=False):
     """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
     out because they aim inside a routine rather than at its start ({'inside a routine': n})."""
     rows, left = [], defaultdict(int)
-    for unit, _ in units(an, alone):
-        img = prepare(unit, None, alone)
+    ready = [(unit, prepare(unit, None, alone)) for unit, _ in units(an, alone)]
+    settle([img for _, img in ready if img])
+    for unit, img in ready:
         if img is None:
             continue
         seg, wide = unit.segment, img.base >> 32 != 0
@@ -164,7 +165,7 @@ def find(an, doc, alone=False):
             hit = _target(img, _value(img, i, wide), wide, starts, rdata)
             if hit is None:
                 v = _value(img, i, wide)
-                off = img.offset(v) if v > 0x10000 and _spelled(img, v, wide) else None
+                off = img.locate(v) if v > 0x10000 and _spelled(img, v, wide) else None
                 left['inside a routine'] += off is not None and any(s < off < s + z for s, z in funcs)
             elif not pool[i] or img.base + 4 * i in loads:      # a word among the instructions counts only when code loads it
                 cands[4 * i] = (_value(img, i, wide), *hit)

@@ -348,7 +348,7 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 193, ('routine', False): 11, ('data', False): 1},
+    '11230c353cb14fcc': {('routine', True): 193, ('routine', False): 13, ('data', False): 1},
     '0dbd5d5f7027e380': {('routine', True): 201, ('routine', False): 35, ('data', True): 11, ('data', False): 36},
     '024d2f28b526933e': {('routine', True): 419, ('routine', False): 76, ('data', True): 21, ('data', False): 108},
     'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 12, ('data', False): 31},

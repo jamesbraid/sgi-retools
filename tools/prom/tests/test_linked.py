@@ -87,6 +87,19 @@ class Detect(unittest.TestCase):
         self.assertEqual(img.links, [])
 
 
+class Locate(unittest.TestCase):
+    def test_a_stored_link_address_is_a_pointer_to_the_routine_where_the_bytes_are(self):
+        img, block, _ = image()
+        starts = set(binary.find_functions(img, [0]))
+        for k in (1, 2, 3):
+            self.assertEqual(pointers._target(img, LINK + OFFS[k], False, starts, []), ('routine', BASE + block + OFFS[k], BASE + block + OFFS[k]))
+        self.assertIsNone(pointers._target(img, LINK + OFFS[COUNT], False, starts, []))
+
+    def test_a_link_address_the_unit_never_builds_is_not_located(self):
+        img, block, _ = image(constants=False)
+        self.assertIsNone(img.locate(LINK + OFFS[2]))
+
+
 class Document(unittest.TestCase):
     def run_doc(self, **kw):
         data, block, end = build(**kw)

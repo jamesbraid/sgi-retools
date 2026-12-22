@@ -351,7 +351,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   from its constant address and then calls or jumps through or reads or writes through; `why` says which, or what is
   missing. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
   values that land inside a routine rather than on its start (switch tables), pointers into another segment, and
-  strings no data row covers. `publish` writes the same file for each image.
+  strings no data row covers. `publish` writes the same file for each image. A pointer to code that runs at another
+  address (below) is listed when the image builds that block's link address as a constant: `target` is the stored
+  value and `target_row` the routine's address in the image.
   Code the image copies to RAM and runs there is linked at the RAM address, so its calls land in no unit. The
   code file lists each such block under `linked` (`address` and `length` in the image, `link_address` where it
   runs) and gives each routine in it a `link_address` beside its `address`, which stays where the bytes are. Nothing
@@ -361,7 +363,7 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   jump inside the block resolves through the offset. The block's source, end and link address are the three constants
   of the copy call when the image builds them near each other (`link_exact`, `end` `copy-bound`); without them the
   block runs from the routine of its first call to the routine after its last, and `link_address` has only the 28 bits
-  a jal holds, with the unit's own high bits when it is a 32-bit unit.
+  a jal holds, with the unit's own high bits when it is a 32-bit unit. The offset also takes a pointer to a routine in the block when `link_exact`.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
