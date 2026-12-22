@@ -10,8 +10,10 @@ Little-endian it boots Windows NT. Behaviour is the contract, not bytes. The reb
 instruction sequences and no code copied from a disassembly. SGI data (fonts, logos, sound samples, tables)
 is an allowed input, extracted unchanged.
 
-The pipeline is a toolchain, not a loop of agents. Where a language model helps (naming, for instance), it
-is a bounded API call inside a tool, and it comes after the code is structured, not before.
+The pipeline is a toolchain, not a loop of agents. It rebuilds any PROM, or other image, from the image
+alone: no per-image file is written by hand or by a model. A source tree or symbol table, where one exists,
+is an optional input that a command reads. Where a language model helps (naming, for instance), it is a
+bounded API call inside a tool, it comes after the code is structured, and nothing depends on it.
 
 ## Decisions
 
@@ -34,7 +36,7 @@ is a bounded API call inside a tool, and it comes after the code is structured, 
 
 | Stage | What it produces | Tool | Home |
 |---|---|---|---|
-| 1. Facts | routine boundaries, names, prototypes, structures, constants, data regions | promkit and chips, plus IRIX 6.5.7-derived facts checked against the binary | chips, at a pinned commit |
+| 1. Facts | routine boundaries, prototypes, data regions; names where a source or symbols give them | promkit, from the image | sgi-retools; outputs recorded in chips |
 | 2. Decompile | typed C per routine | Ghidra headless with sgi-retools scripts and the stage 1 type archive | sgi-retools |
 | 3. Second look | m2c's C per routine, plus a disassembly count check | the IRIX m2c fork | sgi-retools |
 | 4. Translate | Rust per routine | c2rust on Ghidra's C | sgi-retools, forked c2rust if needed |
@@ -45,16 +47,24 @@ is a bounded API call inside a tool, and it comes after the code is structured, 
 
 ### Stage 1: facts
 
-graphics-arch owns this stage, in chips with promkit. It covers every routine in each image: start and end,
-a name, a prototype (argument count and types, return or void), and the structures, constants and data
-regions those prototypes need. promkit already identifies, unpacks and labels the images and loads them into
-Ghidra. The IRIX 6.5.7 source covers most of these PROMs and may be read for facts. What it says is
-restated in our own words, and each fact is checked against the binary before chips records it. The
-output includes a type archive Ghidra can import, and a held-out set of routines whose prototypes come only
-from the source, so the pipeline's recovered prototypes can be scored against it.
+One command takes an image to the facts the later stages read. Nothing in it needs a person or a model:
 
-The pipeline reads chips at a pinned commit and moves the pin on purpose. A wrong boundary, name or
-prototype is fixed in chips, never patched over in a later stage.
+- unpack the container;
+- find routines, and apply the boundary checker's own findings until none are left;
+- derive prototypes (argument counts, return or void) from the instructions, and data regions from the
+  references to them;
+- when given a source tree or an image with symbols, match names and take their prototypes, dropping any the
+  instructions contradict.
+
+A routine without a name is `fn_<address>`. That costs readability, not the ability to rebuild. A fact the
+tool gets wrong is fixed in the tool, with a test, not in a file for one image. `promkit dossier` and the
+curated `corrections/<image>.toml`, `.facts.toml` and `.types.h` files in chips are retired once the command
+covers the four images above. The command does not exist yet.
+
+The one measurement so far fed stages 2 to 4 boundaries made this way and nothing else. Between 95% and
+100% of routine starts and sizes matched chips' maps (which were largely made by the same checker), and the
+share of routines whose Rust type-checks was close to the share with chips' facts. No routine has been
+compared with the original for behaviour.
 
 ### Stages 2 and 3: decompile and second look
 
@@ -112,9 +122,10 @@ Generated code calls those primitives. A check fails the build on any `asm!` out
 
 ## Where the code lives
 
-sgi-retools holds everything generic: the Ghidra headless runs and type import, the m2c glue, the rewrite
-engine and the per-routine checker. It is reusable on any MIPS image. shoji holds what is specific to our
-PROMs: the rewrite rules, the runtime, the generated crates and the image packer. chips holds the facts.
+sgi-retools holds all the tooling: unpacking and facts, the Ghidra headless runs, the m2c glue, the rewrite
+engine, the rules generator and the per-routine checker. It is reusable on any MIPS image. shoji holds what
+is specific to our PROMs: the runtime, the generated crates, the image packer and the few settings the rules
+generator takes. chips records facts the tools wrote; it holds no tooling and no hand-curated input.
 
 ## First fixes, before stage 2 runs at scale
 
