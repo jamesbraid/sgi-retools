@@ -209,7 +209,7 @@ def protos(args, index):
     from .symbols import abi as evidence, protos as pr, protosrc
     an = analyze(_read(args.image))
     header = pr.Header(_read(args.types).decode('utf-8') if args.types else '')
-    routines, _ = pr.load(_read(args.facts).decode('utf-8'), an.sha256) if args.facts else ({}, [])
+    routines, data = pr.load(_read(args.facts).decode('utf-8'), an.sha256) if args.facts else ({}, [])
     tree = protosrc.Tree(args.source) if args.source else None
     status, drafted, skipped = 0, [], {}
     counts = {'error': 0, 'warn': 0, 'note': 0, 'checked': 0}
@@ -228,10 +228,13 @@ def protos(args, index):
             drafted += [(seg, a, t) for (seg, a), t in got.items()]
             skipped = {k: skipped.get(k, 0) + v for k, v in skip.items()}
     if tree and args.draft:
+        merged = {k: dict(v) for k, v in routines.items()}
+        for seg, a, t in drafted:
+            row = merged.setdefault((seg, a), {})
+            if not row.get('prototype'):
+                row.update(prototype=t, basis='source')
         with open(args.draft, 'w', encoding='utf-8') as f:
-            f.write('sha256 = "%s"\n' % an.sha256)
-            for seg, a, t in sorted(drafted):
-                f.write('\n[[routine]]\nsegment = "%s"\naddress = "0x%x"\nprototype = "%s"\nbasis = "source"\n' % (seg, a, t))
+            f.write(pr.dump(an.sha256, merged, data))
     print('checked %(checked)d: %(error)d errors, %(warn)d warnings, %(note)d notes' % counts +
           ('; drafted %d from source (%s)' % (len(drafted), ', '.join('%s %d' % kv for kv in sorted(skipped.items()))) if tree else ''),
           file=sys.stderr)
@@ -340,7 +343,7 @@ def main(argv=None):
     s.add_argument('--facts', help='the facts file whose prototypes to check')
     s.add_argument('--types', help='the types header the prototypes use')
     s.add_argument('--source', help='directory of C source to draft prototypes from (needs --map for the names)')
-    s.add_argument('--draft', help='write the drafted prototypes as a facts file')
+    s.add_argument('--draft', help='write the facts file with the drafted prototypes added to the routines it has no prototype for')
     s = sub.add_parser('dossier', help='print a text block per routine for a reader that names it: evidence, strings, neighbours, instructions')
     s.add_argument('image')
     s.add_argument('--map', help='a code file to read the routines and their names from (default: the map promkit symbols would make)')

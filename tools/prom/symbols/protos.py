@@ -3,6 +3,7 @@ derive one from the evidence alone, and write the code-file fields. The facts fi
 sha256) holds [[routine]] and [[data]] rows settled by hand or from source; "source" prototypes are held out when
 their address hashes into the held-out tenth. A prototype the instructions contradict is an error and publish refuses it."""
 import hashlib
+import json
 import re
 import tomllib
 
@@ -48,6 +49,20 @@ def load(text, sha256=None):
                     raise FactsError('[[data]] %s: size, type and name are required' % r['address'])
                 data.append(r)
     return routines, data
+
+
+def dump(sha256, routines, data=()):
+    """The text of a facts file for {(segment, address): record} and a list of [[data]] records, sorted by address so a
+    rewrite changes only the rows that changed."""
+    def row(kind, r, fields):
+        return '\n[[%s]]\n' % kind + ''.join('%s = %s\n' % (f, json.dumps(r[f]) if isinstance(r[f], str) else r[f])
+                                              for f in fields if f in r)
+    text = 'sha256 = "%s"\n' % sha256
+    for (seg, addr), r in sorted(routines.items()):
+        text += row('routine', dict(r, segment=seg, address='0x%x' % addr), ('segment', 'address', 'name', 'prototype', 'basis', 'confidence', 'why'))
+    for r in sorted(data, key=lambda r: (r['segment'], int(r['address'], 16))):
+        text += row('data', r, ('segment', 'address', 'size', 'type', 'name', 'why'))
+    return text
 
 
 class Header:

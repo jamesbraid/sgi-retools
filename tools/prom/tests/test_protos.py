@@ -199,6 +199,13 @@ class Declarations(unittest.TestCase):
         with self.assertRaises(protos.FactsError):
             protos.load(text + 'colour = "red"\n', 'ab')
 
+    def test_a_facts_file_written_back_reads_the_same(self):
+        routines = {('s', 0x20): {'name': 'g', 'confidence': 70, 'why': 'says "g"\\n'}, ('s', 0x10): {'prototype': 'int f(int a0)', 'basis': 'source'}}
+        data = [{'segment': 's', 'address': '0x40', 'size': '0x4', 'type': 'unsigned int', 'name': 'v'}]
+        text = protos.dump('ab', routines, data)
+        self.assertLess(text.index('0x10'), text.index('0x20'))
+        self.assertEqual(protos.load(text, 'ab'), ({k: dict(v, segment=k[0], address='0x%x' % k[1]) for k, v in routines.items()}, data))
+
 
 class Source(unittest.TestCase):
     TEXT = '''
@@ -325,6 +332,24 @@ class Publish(unittest.TestCase):
         self.assertIsInstance(code['data'], list)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(['validate', os.path.join(gen, 'blob.img.code.json')]), 0)
+
+    def test_a_draft_keeps_the_facts_it_is_given_and_adds_source_prototypes(self):
+        t = self.target('a')
+        fw, at = self.facts(t, lambda at: self.routine(at, 'gamma_leaf', name='make_constant', why='returns a constant'))
+        self.assertEqual(self.publish(t).returncode, 0)
+        gen, corr = os.path.join(fw, 'ip32', 'generated'), os.path.join(fw, 'ip32', 'corrections')
+        image, out = os.path.join(t, 'blob.img'), os.path.join(t, 'draft.toml')
+        with open(image, 'wb') as f:
+            f.write(self.data)
+        argv = ['protos', image, '--map', os.path.join(gen, 'blob.img.code.json'), '--facts', os.path.join(corr, 'blob.img.facts.toml'),
+                '--types', os.path.join(corr, 'blob.img.types.h'), '--source', self.src.root, '--draft', out]
+        with contextlib.redirect_stderr(io.StringIO()):
+            cli.main(argv)
+        with open(out, encoding='utf-8') as f:
+            got = protos.load(f.read(), hashlib.sha256(self.data).hexdigest())[0]
+        row = got[(at['gamma_leaf']['segment'], int(at['gamma_leaf']['address'], 16))]
+        self.assertEqual((row['name'], row['why']), ('make_constant', 'returns a constant'))
+        self.assertTrue(any(r.get('basis') == 'source' for r in got.values()))
 
     def test_a_prototype_the_instructions_contradict_stops_the_publish(self):
         t = self.target('a')
