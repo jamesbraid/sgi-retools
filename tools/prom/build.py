@@ -1,7 +1,7 @@
 """promkit build: a PROM image to its stage 1 facts with no per-image input. Unpack, find the routines and correct their
 boundaries with the checker's own findings, derive prototypes and data regions from the instructions, and with source
 trees match names and take their prototypes where the instructions agree. Writes what publish writes: <image>.prom.json,
-.code.json, .heldout.json and a types header with only what the prototypes use."""
+.code.json, .heldout.json and, when the prototypes use any type beyond C's own, a types header declaring them."""
 import hashlib
 import os
 import re
@@ -64,9 +64,11 @@ def build(data, name, row=None, trees=(), board=None):
     if bad:
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
-    text = BANNER + used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
-    out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code), name + '.types.h': text,
+    types = used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
+    out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
            name + '.heldout.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))}
+    if types:   # a header with no declarations breaks Ghidra's C parser
+        out[name + '.types.h'] = BANNER + types
     paths, names = {os.path.abspath(t) for t in trees} | {os.path.expanduser('~'), os.path.abspath('.cache')}, set()
     for t in trees:
         names |= forbidden_names(t)

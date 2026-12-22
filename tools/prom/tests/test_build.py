@@ -31,7 +31,7 @@ def built(case, source=True):
 class BuildTests(unittest.TestCase):
     def test_writes_the_files_publish_writes_and_they_validate(self):
         out, _ = built(self)
-        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.types.h')])
+        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json')])
         for n in ('.code.json', '.prom.json'):
             validate(json.loads(out[NAME + n]))
         json.loads(out[NAME + '.heldout.json'])
@@ -70,9 +70,9 @@ class BuildTests(unittest.TestCase):
         for leak in (t.root, 'secretdir', 'zzfile'):
             self.assertNotIn(leak, text)
 
-    def test_the_types_header_holds_only_what_the_prototypes_use(self):
+    def test_the_types_header_is_written_only_for_types_the_prototypes_use(self):
         out, _ = built(self)
-        self.assertEqual(out[NAME + '.types.h'].count('typedef'), 0)
+        self.assertNotIn(NAME + '.types.h', out)   # no types beyond C's own, so no header
         self.assertEqual(build.used_types(['int f(struct_thing * a0, int a1)', 'void g(void)']), 'typedef struct struct_thing struct_thing;\n')
 
     def test_command_writes_the_files_into_out(self):
@@ -88,7 +88,7 @@ class BuildTests(unittest.TestCase):
         out = os.path.join(tmp.name, 'out')
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['build', image, '--source', src.root, '--board', 'ip32', '--catalog', index, '--out', out]), 0)
-        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.types.h')])
+        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json')])
 
 
 class MeasureTests(unittest.TestCase):
