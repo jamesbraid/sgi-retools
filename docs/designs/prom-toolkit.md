@@ -326,10 +326,16 @@ retools/tools/re-run python3 retools/tools/prom/promkit abi IMAGE [--map CODE.js
 retools/tools/re-run python3 retools/tools/prom/promkit dossier IMAGE [--map CODE.json] [--facts FILE] [--disasm LISTING] [--like IMAGE --like-map CODE.json] [--only FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit protos IMAGE --map CODE.json [--facts FILE --types FILE] [--source TREE --draft FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B] [--image NAME]
+retools/tools/re-run python3 retools/tools/prom/promkit build IMAGE [--source TREE ...] [--board B] [--out DIR]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```
 
+- `build` takes an image to the files `publish` writes (`.prom.json`, `.code.json`, `.heldout.json`, `.types.h`) with
+  no per-image input: routines found and their boundaries corrected with the checker's own findings until it has
+  none, prototypes and data regions derived from the instructions, and a routine nobody names called `fn_<address>`.
+  With `--source` (repeatable, a sibling platform's tree allowed) it also matches names and takes the source
+  prototypes the instructions do not contradict, holding a hash-selected tenth out for scoring.
 - `identify` prints one line per image (or one JSON object with `--json`): sha256, catalogue row or
   `uncatalogued`, byte order and any transform, container, banners with where each was found. It reads
   only the image and the catalogue and writes nothing.

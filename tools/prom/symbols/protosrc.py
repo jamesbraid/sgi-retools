@@ -37,22 +37,23 @@ def definitions(text):
 class Tree:
     """The definitions and scalar typedefs of a source tree."""
 
-    def __init__(self, root):
+    def __init__(self, *roots):
         self.defs = defaultdict(list)       # name -> [(relative path, ret, params, kr)]
         self.typedefs = {}
-        for base, _, files in os.walk(root):
-            for f in sorted(files):
-                if not f.endswith(('.c', '.h')):
-                    continue
-                path = os.path.join(base, f)
-                with open(path, encoding='latin-1') as fh:
-                    text = fh.read()
-                if f.endswith('.c'):
-                    for name, ret, params, kr in definitions(text):
-                        self.defs[name].append((os.path.relpath(path, root), ret, params, kr))
-                for under, name in _TYPEDEF.findall(_strip(text)):
-                    if '{' not in under and name not in self.typedefs:
-                        self.typedefs[name] = re.findall(r'\w+|\*', under)
+        for root in roots:
+            for base, _, files in os.walk(root):
+                for f in sorted(files):
+                    if not f.endswith(('.c', '.h')):
+                        continue
+                    path = os.path.join(base, f)
+                    with open(path, encoding='latin-1') as fh:
+                        text = fh.read()
+                    if f.endswith('.c'):
+                        for name, ret, params, kr in definitions(text):
+                            self.defs[name].append((os.path.relpath(path, root), ret, params, kr))
+                    for under, name in _TYPEDEF.findall(_strip(text)):
+                        if '{' not in under and name not in self.typedefs:
+                            self.typedefs[name] = re.findall(r'\w+|\*', under)
 
     def resolve(self, toks, header, depth=0):
         """The tokens with typedef names replaced by what they stand for; None where a name is not a scalar."""

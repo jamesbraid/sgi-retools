@@ -20,7 +20,8 @@ def phys(addr):
 class Image:
     """One loaded unit with the lookups the analysis needs."""
 
-    def __init__(self, unit):
+    def __init__(self, unit, alone=False):
+        self.alone = alone      # a map made from the image alone: finds more routines than a corrections file would
         self.unit = unit
         self.base = unit.base
         self.data = unit.data

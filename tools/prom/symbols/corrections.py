@@ -17,7 +17,7 @@ A correction that does not fit the map it meets (no entry there, a different siz
 the generator shows up as a refusal rather than a silent miss."""
 import tomllib
 
-from . import binary
+from . import binary, bounds
 
 KINDS = ('add', 'merge', 'trim', 'cut', 'remove', 'split', 'tail', 'rename')
 FIELDS = {'add': {'segment', 'address', 'size', 'why'}, 'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'}, 'cut': {'segment', 'address', 'to', 'why'},
@@ -143,3 +143,22 @@ def apply(img, funcs, found, segment):
             else:
                 funcs[off] = f._replace(tail=True)
     return [funcs[s] for s in sorted(funcs)]
+
+
+def converge(img, funcs, segment, limit=40):
+    """(funcs, found) with the boundary checker's findings applied, round after round, until it has none left.
+    found is every correction applied, as corrections.records makes them. Stops early, with the rest left, when a round
+    repeats an earlier one or a finding does not fit the map."""
+    found, seen = [], set()
+    for _ in range(limit):
+        recs = records(bounds.check(img, [(f.start, f.size) for f in funcs], [f.start for f in funcs if f.tail]), img, segment)
+        key = frozenset((k, r['address']) for k, r in recs)
+        if not recs or key in seen:
+            break
+        seen.add(key)
+        try:
+            funcs = apply(img, funcs, recs, segment)
+        except CorrectionError:
+            break
+        found += recs
+    return funcs, found

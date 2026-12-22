@@ -318,17 +318,18 @@ def board_key(parts):
     return None if parts[0] in SHARED_DIRS or len(parts) == 1 else 'program'
 
 
-def build(root):
-    """Index every .c and .s file under root, tagging each with the board or platform its path names."""
+def build(*roots):
+    """Index every .c and .s file under each root, tagging each with the board or platform its path names."""
     idx = Index()
-    for d, dirs, files in os.walk(root):
-        dirs.sort()
-        rel = [] if d == root else os.path.relpath(d, root).split(os.sep)
-        for f in sorted(files):
-            ext = os.path.splitext(f)[1]
-            if ext not in ('.c', '.s'):
-                continue
-            idx.board = board_key(rel + [f])
-            with open(os.path.join(d, f), encoding='latin-1') as fh:
-                (idx.add_c if ext == '.c' else idx.add_asm)(fh.read())
+    for root in roots:
+        for d, dirs, files in os.walk(root):
+            dirs.sort()
+            rel = [] if d == root else os.path.relpath(d, root).split(os.sep)
+            for f in sorted(files):
+                ext = os.path.splitext(f)[1]
+                if ext not in ('.c', '.s'):
+                    continue
+                idx.board = board_key(rel + [f])
+                with open(os.path.join(d, f), encoding='latin-1') as fh:
+                    (idx.add_c if ext == '.c' else idx.add_asm)(fh.read())
     return idx.finish()

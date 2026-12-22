@@ -49,8 +49,9 @@ def units(an):
     return out
 
 
-def prepare(unit, load=None):
-    """The unit as an Image with a base address: the given or segment one, else voted from the jal targets."""
+def prepare(unit, load=None, alone=False):
+    """The unit as an Image with a base address: the given or segment one, else voted from the jal targets. alone
+    marks a map made from the image alone, with no corrections file (see binary.Image)."""
     base = load if load is not None else unit.base
     words = len(unit.data) // 4
     returns = sum(1 for i in range(0, words * 4, 4) if unit.data[i:i + 4] == b'\x03\xe0\x00\x08')
@@ -63,7 +64,7 @@ def prepare(unit, load=None):
         if voted is None:
             return None
         base = 0xb0000000 | voted if voted >> 20 == 0xfc else 0x80000000 | voted
-    return binary.Image(unit._replace(base=base))
+    return binary.Image(unit._replace(base=base), alone)
 
 
 def board_keys(board, segment):
@@ -78,38 +79,42 @@ def board_keys(board, segment):
 
 
 def analyse_unit(img, idx, symtab, segment='', fixes=()):
-    """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols) for one image, with the
-    corrections for its segment applied."""
+    """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols, corrections the boundary checker
+    made) for one image, with the corrections for its segment applied; on an image made alone the checker's own findings
+    are applied until it has none."""
     funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
     funcs = corrections.apply(img, funcs, fixes, segment)
+    found = []
+    if img.alone:
+        funcs, found = corrections.converge(img, funcs, segment)
     own = {}
     for name, value, size, typ in symtab:
         off = img.offset(value & 0xffffffff) if value else None
         if off is not None and typ in SYM_TYPES:
             own[off] = (name, size, SYM_TYPES[typ])
-    return funcs, match.Matcher(idx, img, funcs).run(), own
+    return funcs, match.Matcher(idx, img, funcs).run(), own, found
 
 
-def code_document(an, file, idx, revision, load=None, board=None, fixes=(), facts=None):
+def code_document(an, file, idx, revision, load=None, board=None, fixes=(), facts=None, alone=False):
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
     any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
     (corrections.load) the map takes before names are matched."""
     functions, objects, stats = [], [], []
     views = {}
     for unit, symtab in units(an):
-        img = prepare(unit, load)
+        img = prepare(unit, load, alone)
         if img is None:
             continue
         keys = board_keys(board, unit.segment)
         if keys not in views:
             views[keys] = idx if keys is None else idx.view(keys)
-        funcs, m, sym = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
+        funcs, m, sym, found = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
         starts = {f.start for f in funcs}
         seg = unit.segment
         renamed = corrections.names(img, fixes, seg)
         mine, data = [], []
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
-                'boards': sorted(keys) if keys else None}
+                'boards': sorted(keys) if keys else None, 'corrections': len(found)}
         for f in funcs:
             e = {'kind': 'tail' if f.tail else 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
                  'size': hexs(f.size), 'grade': 'unknown'}

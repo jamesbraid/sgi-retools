@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, abi IMAGE, protos IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, build IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, abi IMAGE, protos IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -271,6 +271,29 @@ def dossier(args, index):
     return 0
 
 
+def build(args, index):
+    """Everything about an image that its instructions say, and with --source its names and prototypes: the files publish writes."""
+    from . import build as pipeline
+    from .publish import write
+    data = _read(args.image)
+    an = analyze(data)
+    name = os.path.basename(args.image)
+    row = _row(index, an)
+    board = args.board or (row['board'] if row else None)
+    if args.source and not board:
+        print('promkit: board unknown (not in the PROM index, no --board): every board\'s source is a candidate', file=sys.stderr)
+    out, report = pipeline.build(data, name, row, [os.path.abspath(t) for t in args.source or ()], board)
+    where = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
+    for fname, text in out.items():
+        write(os.path.join(where, fname), text)
+        print(os.path.join(where, fname))
+    n = report['counts']
+    print('%d boundary corrections; %d routines, %d with a prototype (%d from source, %d of those held out), %d without' % (
+        report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'] + n['source'], n['source'], n['held'], n['none']),
+        file=sys.stderr)
+    return 0
+
+
 def check_files(args, index):
     status = 0
     for path in args.files:
@@ -368,6 +391,13 @@ def main(argv=None):
     s.add_argument('--image', action='append', help='only this image, by file name or sha256 (repeatable); other images keep their files and index entries')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
+    s = sub.add_parser('build', help='an image to its stage 1 facts, from the image alone: boundaries, prototypes, data; with --source, names too')
+    s.add_argument('image')
+    s.add_argument('--source', action='append', help='a directory of C and assembly source to take names and prototypes from (repeatable; a sibling platform\'s is fine)')
+    s.add_argument('--board', help='board whose source may name routines, e.g. ip35 (default: the PROM index row of the image)')
+    s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
+    s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
+    s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
     sub.add_parser('validate', help='check sgi-prom files against the schema').add_argument('files', nargs='+')
     lay = sub.add_parser('layouts', help='write generated/prom/<unit>.{h,rs,json} from tools/prom/layouts/')
     lay.add_argument('--out', help='output directory (default generated/prom)')
@@ -380,7 +410,7 @@ def main(argv=None):
         index = None if args.cmd in ('validate', 'layouts', 'bounds', 'abi', 'protos', 'dossier') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
-                'symbols': symbols, 'bounds': bounds, 'abi': abi, 'protos': protos, 'dossier': dossier, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+                'symbols': symbols, 'build': build, 'bounds': bounds, 'abi': abi, 'protos': protos, 'dossier': dossier, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2
