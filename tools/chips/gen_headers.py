@@ -299,12 +299,16 @@ def gen(chip, spec):
                    "where it prints none); offsets 0x100000 and up are the widget block, see the chip page.")
     unit = {'unit': chip, 'prefix': P, 'title': title, 'doc': ' '.join(doc),
             'c': {}}
-    # config "name_audit": {"unit": {"source", "cite"}, "registers": {OFFSET: {"name", "source", "cite"}}} records where
-    # names come from; OFFSET is the census offset string, "name" renames the register's label, and a register's own
-    # source and cite are written only when it names one.
+    # config "name_audit": {"unit": {"source", "cite"} (optional), "registers": {OFFSET: {"name", "source", "cite"}}}
+    # records where names come from; OFFSET is the census offset string (SPACE/OFFSET for a row of an address space; a
+    # folded offset is the one after alias_folds), "name" renames the register's label, and a register's own source
+    # and cite are written only when it names one.
     audit = cfg.get('name_audit', {})
-    if audit:
+    if audit.get('unit'):
         unit['name_source'], unit['name_cite'] = audit['unit']['source'], audit['unit']['cite']
+    if audit.get('registers'):      # the routine-name sentence no longer holds for a unit with audited names
+        unit['doc'] = unit['doc'].replace('Names are inferred from the accessor routine names the shipped objects carry.',
+                                          'Names are inferred, from %s.' % name_source)
     audited = audit.get('registers', {})
     unknown_audit = set(audited)
     # config "register_access": {OFFSET: {"access": "r|w|rw", "from": note}} states a direction the census cannot see
@@ -386,9 +390,10 @@ def gen(chip, spec):
             prefix = P
             label = ident(given) if given else (own_name(names[0]) if names else
                                                 ('REG_%06X' if pseudo_only else '%X') % off)
-        row_audit = None if space else audited.get(r['offset'])
+        row_key = '%s/%s' % (space, r['offset']) if space else r['offset']
+        row_audit = audited.get(row_key)
         if row_audit:
-            unknown_audit.discard(r['offset'])
+            unknown_audit.discard(row_key)
             label = ident(row_audit.get('name', label))
         macro = '%s_%s' % (prefix, label)
         if macro in taken:
@@ -437,7 +442,9 @@ def gen(chip, spec):
                 reg['space'] = sp
                 spaces.setdefault(sp, {'unit': 'byte', 'doc': 'Registers reached through the %s window.' % space})
             if row_audit and row_audit.get('source'):
-                reg['name_source'], reg['name_cite'] = row_audit['source'], row_audit['cite']
+                reg['name_source'] = row_audit['source']
+                if row_audit.get('cite'):
+                    reg['name_cite'] = row_audit['cite']
             regs[name.lower()] = reg
             last[(space, off)] = macro
         mine = deprecated.get((space, off), [])

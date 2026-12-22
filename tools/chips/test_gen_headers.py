@@ -225,6 +225,41 @@ class NameAudit(unittest.TestCase):
             self.gen({'unit': {'source': 'ours', 'cite': 'a'}, 'registers': {'0x99': {'source': 'public', 'cite': 'b'}}})
 
 
+class NameAuditRows(unittest.TestCase):
+    """name_audit needs no unit entry, a source needs no cite, and a row of an address space is keyed SPACE/OFFSET."""
+
+    def setUp(self):
+        self.old = os.getcwd()
+        self.addCleanup(os.chdir, self.old)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.chdir(tmp.name)
+        os.makedirs('tools/configs')
+        d = 'chips/bedrock/census/'
+        write(d + 'census.tsv', ['variant', 'space', 'offset', 'idx', 'name', 'access_seen', 'widths', 'halves', 'sites', 'functions', 'images'],
+              [['bedrock', '', '0x78', '0', '', 'r', '8', '0', '1', '1', 'ip35-kernel'],
+               ['bedrock', 'boot-space', '0x78', '0', '', 'r', '8', '0', '1', '1', 'ip35-kernel']])
+        write(d + 'census-sites.tsv', SITE[:-1] + ['space', 'basis'],
+              [['ip35-kernel', 'reads_reg', '0', 'ld', 'r', '8', '0x78', '0', 'bedrock', '', 'image-hint'],
+               ['ip35-kernel', 'reads_boot', '0', 'ld', 'r', '8', '0x78', '0', 'bedrock', 'boot-space', 'image-hint']])
+        write(d + 'fields.tsv', ['variant', 'register', 'kind', 'bits_or_value', 'source', 'sites'], [])
+        json.dump({'address_spaces': {'window-18': {'space': 'boot-space', 'slot_bytes': 4}},
+                   'name_audit': {'registers': {'0x78': {'name': 'reg_a', 'source': 'ours'},
+                                                'boot-space/0x78': {'name': 'off_000078'}}}},
+                  open('tools/configs/bedrock.json', 'w'))
+
+    def test_registers_are_renamed_without_a_unit_entry_or_a_cite(self):
+        unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+        self.assertEqual(sorted(unit['registers']), ['boot_space_off_000078', 'reg_a'])
+        self.assertEqual(unit['registers']['reg_a']['name_source'], 'ours')
+        self.assertNotIn('name_cite', unit['registers']['reg_a'])
+        self.assertNotIn('name_source', unit)
+
+    def test_audited_names_do_not_claim_routine_names(self):
+        unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+        self.assertNotIn('accessor routine names', unit['doc'])
+
+
 class AddressTaken(unittest.TestCase):
     """A row that mixes an address taken with word accesses is a register; an address taken alone is a constant."""
 
