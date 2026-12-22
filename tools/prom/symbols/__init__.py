@@ -12,7 +12,7 @@ SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'dat
                 'call-graph': 'inferred', 'constant': 'inferred'}
 MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
 SYM_TYPES = {1: 'data', 2: 'function'}
-SOURCE_BOARD = {'ip24': 'ip22'}       # catalogue boards that are built from another board's source
+SOURCE_BOARD = {'ip24': 'ip22', 'ip35': 'ip27'}       # catalogue boards that are built from another board's source
 PLATFORM = {'ip19': 'everest', 'ip21': 'everest', 'ip25': 'everest', 'io4': 'everest',
             'ip27': 'sn0', 'io6': 'sn0', 'ip35': 'sn0'}     # boards that link the platform's shared library code
 

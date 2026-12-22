@@ -295,6 +295,22 @@ class MatchTests(unittest.TestCase):
         self.assertNotEqual(named(None)[0][fn['init']], 'local_init')       # both candidates without a board
         self.assertNotIn(named('ip30')[0][fn['init']], ('local_init', None))
 
+    def test_the_ip35_prom_takes_names_from_the_ip27_source_and_not_from_other_boards(self):
+        text = 'void %s(void) { puts("shared banner text, long enough"); puts("second line of the banner text"); }\n'
+
+        def blob(b):
+            b.func('init', S('shared banner text, long enough'), C('puts'), NOP, S('second line of the banner text'), C('puts'), NOP)
+            b.func('puts', lui(V0, 0x3333), ori(V0, V0, 0x4444))
+            b.func('spare', lui(V0, 0x2222), ori(V0, V0, 0x1111))
+        t = Tree({'IP27prom/a.c': text % 'hub_init', 'lib/c.c': 'int unrelated_lib(void) { return 0x5a5a; }\n'}, self)
+        data, fn, at = link(blob)
+        doc, stats = code_document(analyze(data), 'blob.bin', source.build(t.root), 'test', BASE, 'ip35')
+        got = {int(f['address']['address'], 16) - BASE: f.get('name') for f in doc['functions']}
+        self.assertEqual(got[fn['init']], 'hub_init')
+        self.assertEqual(stats[0]['boards'], ['ip27', 'sn0'])
+        doc, _ = code_document(analyze(data), 'blob.bin', source.build(t.root), 'test', BASE, 'ip30')
+        self.assertNotEqual({int(f['address']['address'], 16) - BASE: f.get('name') for f in doc['functions']}[fn['init']], 'hub_init')
+
     def test_pointer_table_names_its_handlers_and_itself(self):
         src = ('struct cmd { char *n; int (*f)(); char *h; };\nstatic struct cmd cmds[] = {\n'
                ' { "alpha", run_a, "alpha help text" }, { "beta", run_b, "beta help text" },\n'
