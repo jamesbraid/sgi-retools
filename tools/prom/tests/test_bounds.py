@@ -217,6 +217,13 @@ class Findings(unittest.TestCase):
         img, ents, at = unit(items, ['main', 'a', 'dead'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['dead'], None)])
 
+    def test_no_split_is_proposed_inside_an_entry_that_is_removed(self):
+        items = main_calling('a', 'b') + [('label', 'a'), *push(), *pop(),
+                                          ('label', 'dead'), addiu(T0, T0, 1), ('label', 'mid'), addiu(T1, T1, 1), *pop(),
+                                          ('label', 'b'), *push(), ('bnez', A0, 'mid'), NOP, *pop()]
+        img, ents, at = unit(items, ['main', 'a', 'dead', 'b'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['dead'], None)])
+
     def test_stack_given_back_before_a_routine_starts_is_trimmed_off(self):
         items = main_calling('a') + [('label', 'a'), *push(), JR_RA, NOP,
                                      ('label', 'pad'), addiu(SP, SP, 24), ('label', 'real'), *push(), *pop()]

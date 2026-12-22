@@ -465,9 +465,10 @@ def check(img, entries, tails=()):
             out.append(Finding('trim', x, x + k, 'nothing reaches it and its first %d word(s) are stack given back or text, not code' % k))
         elif unsaved:
             out.append(Finding('remove', x, None, 'nothing reaches it and it restores %s without saving them' % _regs(unsaved)))
+    removed = {f.address for f in out if f.kind == 'remove'}
     for dst, srcs in sorted(middle.items()):
         k = bisect.bisect_right(first, dst) - 1
-        if k < 0 or dst >= ent[k][1] or dst == ent[k][0] or ent[k][0] in known or {own(a) for a in srcs} == {own(ent[k][0])}:
+        if k < 0 or dst >= ent[k][1] or dst == ent[k][0] or ent[k][0] in known or ent[k][0] in removed or {own(a) for a in srcs} == {own(ent[k][0])}:
             continue
         out.append(Finding('split', dst, None, 'inside the entry at %s; also reached from %s' % (_hex(flow, [ent[k][0]]), _hex(flow, srcs))))
     dropped = {f.address for f in out if f.kind in ('remove', 'merge')}
