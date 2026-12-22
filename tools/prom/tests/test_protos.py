@@ -99,6 +99,11 @@ class Registers(unittest.TestCase):
         ev, _ = evidence(plain, ['f'], 'n32')
         self.assertEqual((ev['f']['varargs'], ev['f']['args_used']), (False, 8))
 
+    def test_a_frame_taken_after_a_dozen_setup_words_is_still_the_frame(self):
+        items = [('label', 'f'), *[addiu(V0, V0, 1)] * 12, i_type(0x19, SP, SP, -32), i_type(0x37, SP, T0, 32), *ret(i_type(0x19, SP, SP, 32))]
+        ev, _ = evidence(items, ['f'], 'n32')
+        self.assertEqual((ev['f']['frame'], ev['f']['stack_args']), (32, 1))
+
     def test_a_fragment_has_no_frame_so_its_stack_reads_are_not_arguments(self):
         items = [('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()]
         self.assertEqual(evidence(items, ['f'], 'n32')[0]['f']['stack_args'], 40)
@@ -166,6 +171,11 @@ class Declarations(unittest.TestCase):
         self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, int a1)')
         ev['returns'] = 'unsure'
         self.assertIsNone(protos.derive('f', ev, used)[0])
+
+    def test_a_routine_that_reads_a_frame_it_never_took_gets_no_prototype(self):
+        ev, used = self.evidence([('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()])
+        ev['stack_args'] = 40
+        self.assertEqual(protos.derive('f', ev, 'n32')[0], None)
 
     def test_a_variadic_prototype_always_names_its_first_parameter(self):
         ev, used = self.evidence([('label', 'f'), addiu(SP, SP, -24), sw(A1, 28), sw(A2, 32), sw(A3, 36), addiu(A1, SP, 28),

@@ -10,6 +10,7 @@ from . import abi as evidence
 
 BASE = {'void': 0, 'char': 1, 'short': 1, 'int': 1, 'long': 1, 'float': 1, 'double': 2, '_Bool': 1}
 QUALS = frozenset({'const', 'volatile', 'signed', 'unsigned', 'short', 'long', 'static', 'extern', 'register'}) | set(BASE)
+MAX_STACK_ARGS = 6      # more stack argument slots than this is a fragment reading its parent's frame
 HELD_OUT = 10           # one routine in this many, chosen by a hash of its address
 _TOKEN = re.compile(r'\.\.\.|[A-Za-z_]\w*|\d+|[*(),\[\]]')
 _STRIP = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
@@ -271,6 +272,8 @@ def derive(name, ev, abi):
         return None, 'cannot tell whether it returns a value'
     if ev['unresolved']:
         return None, 'jumps through a register, so its arguments pass on unseen'
+    if ev['stack_args'] > MAX_STACK_ARGS:
+        return None, 'reads a frame it never took, so it is a piece of another routine'
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
     n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
     params = ['int a%d' % k for k in range(n)] + (['...'] if ev['varargs'] else [])

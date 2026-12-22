@@ -223,8 +223,8 @@ class Routine:
 
 
 def frame_size(flow, start, end):
-    """Bytes the routine takes off the stack in its first straight-line words, 0 when it takes none."""
-    for i in range(start, min(end, start + 8, flow.n)):
+    """Bytes the routine takes off the stack in its first straight-line words (up to a branch or call), 0 when it takes none."""
+    for i in range(start, min(end, start + 32, flow.n)):
         w = flow.words[i]
         if w >> 26 in (9, 0x19) and (w >> 21) & 31 == SP == (w >> 16) & 31 and w & 0x8000:
             return -_simm(w)
