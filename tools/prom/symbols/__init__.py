@@ -5,7 +5,8 @@ import os
 import re
 import sys
 
-from . import binary, corrections, elf, match, source
+from . import abi as evidence
+from . import binary, corrections, elf, match, regions, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
@@ -89,7 +90,7 @@ def analyse_unit(img, idx, symtab, segment='', fixes=()):
     return funcs, match.Matcher(idx, img, funcs).run(), own
 
 
-def code_document(an, file, idx, revision, load=None, board=None, fixes=()):
+def code_document(an, file, idx, revision, load=None, board=None, fixes=(), facts=None):
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
     any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
     (corrections.load) the map takes before names are matched."""
@@ -137,6 +138,13 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=()):
                                                  'method': 'image-symtab', 'confidence': 100}))
         functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
+        if facts is not None:
+            found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs])
+            others = [s.load for s in an.segments if s.load and s.name != seg and s.load > img.base]
+            stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()},
+                        regions=regions.find(img, funcs, img.base + max(f.start + f.size for f in funcs),
+                                             min(img.base + img.size + regions.BSS, min(others, default=1 << 32)),
+                                             [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size]))
         stats.append(stat)
     doc = {'schema': 'sgi-prom', 'version': 1, 'kind': 'code', 'tool': {'name': 'promkit', 'revision': revision},
            'image': {'sha256': an.sha256, 'file': file},

@@ -13,11 +13,12 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate
-from .symbols import code_document, corrections, source
+from .symbols import code_document, corrections, protos, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
 CORRECTIONS = 'corrections'     # <family>/corrections/<image>.toml: boundary corrections the map takes (symbols/corrections.py)
+# <family>/corrections/<image>.facts.toml and <image>.types.h: names, prototypes and data the code file takes (symbols/protos.py)
 # Catalogue board -> the chips family directory its pages live in. Boards that share a monitor or a carrier
 # share a directory (ip12 and ip6 with ip20, ip19 with io4, l1 and l2 as l1-sysco); the reasons are in the commits.
 FAMILY = {'io4': 'io4', 'ip19': 'io4', 'ip17': 'ip17', 'ip12': 'ip20', 'ip20': 'ip20', 'ip22': 'ip22', 'ip24': 'ip22', 'ip26': 'ip22',
@@ -31,10 +32,12 @@ class PublishError(Exception):
     pass
 
 
+def one(v):
+    return json.dumps(v, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+
+
 def line_json(doc):
     """JSON with sorted keys, one array element per line: small, and a change shows as a line diff."""
-    def one(v):
-        return json.dumps(v, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     parts = []
     for k in sorted(doc):
         v = doc[k]
@@ -102,7 +105,7 @@ def scan(text, paths, names, label):
             raise PublishError('%s: carries a source file name' % label)
 
 
-def process(row, data, idx, revision, paths, names, family, fixes=()):
+def process(row, data, idx, revision, paths, names, family, fixes=(), given=None):
     """(entry, {file name: text}) for one image. Raises ContainerError, ValueError or SchemaError on a bad one."""
     an = analyze(data)
     name = os.path.basename(row['name'])
@@ -110,16 +113,40 @@ def process(row, data, idx, revision, paths, names, family, fixes=()):
     prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS}, '')
     prom['tables'], prom['strings'] = facts.find(an.segments)
     validate(prom)
-    code, _ = code_document(an, name, idx, '', None, row['board'], fixes)
+    parsed = (protos.load(given[0], an.sha256), protos.Header(given[1])) if given else None
+    code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed and parsed[0])
+    held = None
+    if parsed:
+        held, report = protos.finish(code, stats, *parsed)
+        bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
+        if bad:
+            raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code)}
+    if parsed:
+        out[name + '.types.h'] = TYPES_BANNER + given[1].rstrip('\n') + '\n'
+        out[name + '.heldout.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))
     for fname, text in out.items():
-        scan(text, paths, names if fname.endswith('.code.json') else (), fname)
+        scan(text, paths, names if fname.endswith(('.code.json', '.heldout.json', '.types.h')) else (), fname)
     entry = {'image': name, 'family': family, 'board': row['board'], 'version': row['version'], 'rev': row['rev'],
              'sha256': an.sha256, 'size': an.size, 'container': '>'.join(an.containers), 'byte_order': an.byte_order,
-             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'] + (['corrections'] if fixes else []),
+             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'] + (['corrections'] if fixes else []) +
+             (['prototypes'] if given else []),
              'tool': revision}
     return entry, out
+
+
+TYPES_BANNER = '/* Generated from the facts of this image by promkit publish. Edit the facts, not this file. */\n'
+
+
+def load_facts(fw, family, name):
+    """(facts text, types header text) of the image, or None when it has none."""
+    try:
+        base = os.path.join(fw, family, CORRECTIONS, name)
+        with open(base + '.facts.toml', encoding='utf-8') as f, open(base + '.types.h', encoding='utf-8') as h:
+            return f.read(), h.read()
+    except FileNotFoundError:
+        return None
 
 
 def load_fixes(fw, family, name, sha256):
@@ -180,8 +207,8 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
             if data is None:
                 entries[key] = dict(base, skipped='not held: unpublished and not found under --images or --held')
                 continue
-            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']))
-        except (ContainerError, ValueError, SchemaError, PublishError, OSError) as e:
+            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']), load_facts(fw, family, name))
+        except (ContainerError, ValueError, SchemaError, PublishError, OSError, protos.FactsError) as e:
             entries[key] = dict(base, failed=str(e))
             warn('%s: %s' % (name, e))
             status = 1

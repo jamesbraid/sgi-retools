@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, abi IMAGE, protos IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -141,9 +141,10 @@ def symbols(args, index):
     return command(args, _read(args.image), index)
 
 
-def bounds(args, index):
-    from .symbols import binary, bounds as check, corrections, prepare, units
-    an = analyze(_read(args.image))
+def _units(args, an):
+    """[(segment, Image, [(offset, size)], [tail offsets])] for each code unit of the image, from the code file given
+    as --map, else from the map "symbols" would make with --corrections applied."""
+    from .symbols import binary, corrections, prepare, units
     given = []
     if args.corrections:
         with open(args.corrections, encoding='utf-8') as f:
@@ -154,7 +155,7 @@ def bounds(args, index):
             mapped = json.load(f)
         if mapped.get('image', {}).get('sha256') != an.sha256:
             raise ValueError('%s is a map of another image' % args.map)
-    found = []
+    out = []
     for unit, _ in units(an):
         img = prepare(unit, int(args.load, 0) if args.load else None)
         if img is None or args.segment and unit.segment != args.segment:
@@ -163,18 +164,76 @@ def bounds(args, index):
             fns = [f for f in mapped['functions'] if f['address']['segment'] == unit.segment]
             entries = [(int(f['address']['address'], 16) - img.base, int(f['size'], 16)) for f in fns]
             tails = [s for (s, _), f in zip(entries, fns) if f.get('kind') == 'tail']
+            names = {s: f['name'] for (s, _), f in zip(entries, fns) if f.get('name')}
         else:
+            names = {}
             funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
             funcs = corrections.apply(img, funcs, given, unit.segment)
             entries, tails = [(f.start, f.size) for f in funcs], [f.start for f in funcs if f.tail]
+        out.append((unit.segment, img, entries, tails, names))
+    return out
+
+
+def bounds(args, index):
+    from .symbols import bounds as check, corrections
+    an = analyze(_read(args.image))
+    found = []
+    for segment, img, entries, tails, _ in _units(args, an):
         findings = check.check(img, entries, tails)
         for f in findings:
             print('%s 0x%x %s' % (f.kind, img.base + f.address, f.why))
-        found += corrections.records(findings, img, unit.segment)
+        found += corrections.records(findings, img, segment)
     if args.out and found:
         with open(args.out, 'w', encoding='utf-8') as f:
             f.write(corrections.dump(an.sha256, found))
     return 1 if found else 0
+
+
+def abi(args, index):
+    """One JSON line per routine: the calling-convention evidence of the instructions (symbols/abi.py)."""
+    from .symbols import abi as evidence
+    an = analyze(_read(args.image))
+    for segment, img, entries, tails, _ in _units(args, an):
+        found, used = evidence.analyse(img, entries, args.abi)
+        print('%s: %s, %d routines' % (segment, used, len(found)), file=sys.stderr)
+        for start, ev in sorted(found.items()):
+            print(json.dumps(dict(ev, segment=segment, address='0x%x' % (img.base + 4 * start)), sort_keys=True))
+    return 0
+
+
+def protos(args, index):
+    """Check the prototypes of a facts file against the instructions, and with --source draft the ones a source tree
+    gives for the routines the map names (symbols/protos.py, symbols/protosrc.py)."""
+    from .symbols import abi as evidence, protos as pr, protosrc
+    an = analyze(_read(args.image))
+    header = pr.Header(_read(args.types).decode('utf-8') if args.types else '')
+    routines, _ = pr.load(_read(args.facts).decode('utf-8'), an.sha256) if args.facts else ({}, [])
+    tree = protosrc.Tree(args.source) if args.source else None
+    status, drafted, skipped = 0, [], {}
+    counts = {'error': 0, 'warn': 0, 'note': 0, 'checked': 0}
+    for segment, img, entries, _, names in _units(args, an):
+        found, abi = evidence.analyse(img, entries, args.abi)
+        ev = {(segment, img.base + 4 * k): v for k, v in found.items()}
+        for (seg, addr), r in sorted(routines.items()):
+            if seg == segment and r.get('prototype'):
+                counts['checked'] += 1
+                for sev, msg in pr.check(pr.parse(r['prototype'], header), header, ev[(seg, addr)], abi):
+                    counts[sev] += 1
+                    print('%s 0x%x %s: %s' % (sev, addr, r['prototype'].split('(')[0].split()[-1], msg))
+        if tree:
+            named = [(segment, img.base + off, name) for off, name in sorted(names.items())]
+            got, skip = protosrc.draft(tree, header, named, ev, abi)
+            drafted += [(seg, a, t) for (seg, a), t in got.items()]
+            skipped = {k: skipped.get(k, 0) + v for k, v in skip.items()}
+    if tree and args.draft:
+        with open(args.draft, 'w', encoding='utf-8') as f:
+            f.write('sha256 = "%s"\n' % an.sha256)
+            for seg, a, t in sorted(drafted):
+                f.write('\n[[routine]]\nsegment = "%s"\naddress = "0x%x"\nprototype = "%s"\nbasis = "source"\n' % (seg, a, t))
+    print('checked %(checked)d: %(error)d errors, %(warn)d warnings, %(note)d notes' % counts +
+          ('; drafted %d from source (%s)' % (len(drafted), ', '.join('%s %d' % kv for kv in sorted(skipped.items()))) if tree else ''),
+          file=sys.stderr)
+    return 1 if counts['error'] else status
 
 
 def check_files(args, index):
@@ -232,6 +291,24 @@ def main(argv=None):
     s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
     s.add_argument('--corrections', help='a corrections file the default map takes first')
     s.add_argument('--out', help='write the findings as a corrections file')
+    s = sub.add_parser('abi', help='print what the instructions of each routine say about its arguments and return value')
+    s.add_argument('image')
+    s.add_argument('--map', help='a code file to read the routines from (default: the map promkit symbols would make)')
+    s.add_argument('--segment', help='only this segment')
+    s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
+    s.add_argument('--corrections', help='a corrections file the default map takes first')
+    s.add_argument('--abi', choices=('o32', 'n32'), help='calling convention (default: found from how the code saves its return address)')
+    s = sub.add_parser('protos', help='check the prototypes of a facts file against the instructions; with --source, draft them from a source tree')
+    s.add_argument('image')
+    s.add_argument('--map', help='a code file to read the routines and their names from (default: the map promkit symbols would make)')
+    s.add_argument('--segment', help='only this segment')
+    s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
+    s.add_argument('--corrections', help='a corrections file the default map takes first')
+    s.add_argument('--abi', choices=('o32', 'n32'), help='calling convention (default: found from how the code saves its return address)')
+    s.add_argument('--facts', help='the facts file whose prototypes to check')
+    s.add_argument('--types', help='the types header the prototypes use')
+    s.add_argument('--source', help='directory of C source to draft prototypes from (needs --map for the names)')
+    s.add_argument('--draft', help='write the drafted prototypes as a facts file')
     s = sub.add_parser('publish', help="write every catalogued image's prom.json and code.json into a repository")
     s.add_argument('--target', required=True, help='repository root; output goes under software/firmware/<family>/generated/')
     s.add_argument('--source', required=True, help='directory of C and assembly source to take routine names from')
@@ -249,10 +326,10 @@ def main(argv=None):
         if args.cmd == 'publish':
             from . import publish
             return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
-        index = None if args.cmd in ('validate', 'layouts', 'bounds') else catalog.load(
+        index = None if args.cmd in ('validate', 'layouts', 'bounds', 'abi', 'protos') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
-                'symbols': symbols, 'bounds': bounds, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+                'symbols': symbols, 'bounds': bounds, 'abi': abi, 'protos': protos, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2

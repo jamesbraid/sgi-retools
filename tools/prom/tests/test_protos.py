@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""promkit abi and protos, and the facts publish applies, against MIPS words assembled here (no SGI bytes or text).
+
+Run: python3 tools/prom/tests/test_protos.py
+"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from prom import cli  # noqa: E402
+from prom.symbols import abi, binary, corrections, protos, protosrc, regions  # noqa: E402
+import test_publish  # noqa: E402
+from test_bounds import (A0, A1, BASE, JR_RA, NOP, RA, SP, T0, T1, addiu, assemble, i_type, jr, lw, lui, pop,  # noqa: E402
+                         push, sw)
+from test_symbols import Tree  # noqa: E402
+
+A2, A3, V0, V1, T4 = 6, 7, 2, 3, 12
+
+
+def move(rd, rs):
+    return rs << 21 | rd << 11 | 0x25
+
+
+def ret(*delay):
+    return [JR_RA, *(delay or [NOP])]
+
+
+def evidence(items, entries, mode=None):
+    data, at = assemble(items)
+    img = binary.Image(binary.Unit('seg', BASE, data, None))
+    starts = sorted(at[e] for e in entries)
+    ents = list(zip(starts, [e - s for s, e in zip(starts, starts[1:] + [len(data)])]))
+    found, used = abi.analyse(img, ents, mode)
+    return {n: found[at[n] // 4] for n in entries}, used
+
+
+class Registers(unittest.TestCase):
+    def test_arguments_read_before_written_and_a_value_returned(self):
+        ev, used = evidence([('label', 'f'), i_type(0x23, A0, T0, 0), i_type(0x2b, A1, T0, 0), addiu(V0, 0, 1), *ret()], ['f'])
+        self.assertEqual(used, 'o32')
+        self.assertEqual((ev['f']['args'], ev['f']['v0'], ev['f']['returns']), (2, 'own', 'value'))
+
+    def test_a_scratch_v0_is_not_a_return_value(self):
+        items = [('label', 'main'), *push(), ('jal', 'f'), NOP, ('jal', 'f'), NOP, *pop(),
+                 ('label', 'f'), i_type(0x23, A0, V0, 0), i_type(0x2b, V0, A1, 4), *ret()]
+        ev, _ = evidence(items, ['main', 'f'])
+        self.assertEqual((ev['f']['v0'], ev['f']['returns']), ('read', 'void'))
+
+    def test_a_caller_that_reads_v0_makes_the_routine_return_a_value(self):
+        items = [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, V0, SP, 8), *pop(),
+                 ('label', 'f'), i_type(0x23, A0, V0, 0), i_type(0x2b, V0, A1, 4), *ret()]
+        ev, _ = evidence(items, ['main', 'f'])
+        self.assertEqual((ev['f']['callers_read_v0'], ev['f']['returns']), (1, 'value'))
+
+    def test_a_delay_slot_that_sets_an_argument_is_not_an_argument_read(self):
+        items = [('label', 'main'), *push(), move(A1, T0), ('jal', 'f'), addiu(A0, 0, 1), *pop(),
+                 ('label', 'f'), addiu(V0, A0, 1), addiu(V1, A1, 1), *ret()]
+        ev, _ = evidence(items, ['main', 'f'])
+        self.assertEqual(ev['f']['args'], 2)
+        self.assertEqual(ev['main']['args'], 0)
+
+    def test_a_call_reads_the_arguments_its_callee_reads(self):
+        items = [('label', 'outer'), *push(), addiu(A1, 0, 7), ('jal', 'inner'), NOP, *pop(),
+                 ('label', 'inner'), addiu(V0, A0, 1), addiu(V1, A1, 1), *ret()]
+        ev, _ = evidence(items, ['outer', 'inner'])
+        self.assertEqual(ev['outer']['args'], 1)            # a1 is set before the call, a0 is passed through
+
+    def test_a_branch_likely_runs_its_delay_slot_only_when_taken(self):
+        likely = i_type(0x15, T0, T1, 2)                    # bnel t0,t1,+2: the delay slot writes a0 when taken
+        ev, _ = evidence([('label', 'f'), likely, addiu(A0, 0, 1), addiu(V0, A0, 0), *ret()], ['f'])
+        self.assertEqual(ev['f']['args'], 1)                # not taken: a0 is still the caller's
+
+    def test_stack_arguments_and_home_stores(self):
+        body = [('label', 'f'), addiu(SP, SP, -16), lw(V0, 16 + 16 + 4), sw(A0, 16), *ret(addiu(SP, SP, 16))]
+        ev, _ = evidence(body, ['f'])
+        self.assertEqual((ev['f']['stack_args'], ev['f']['frame']), (2, 16))
+
+    def test_variable_arguments_are_found_from_the_stores_and_the_address_taken(self):
+        body = [('label', 'f'), addiu(SP, SP, -24), sw(A1, 28), sw(A2, 32), sw(A3, 36), addiu(A1, SP, 28),
+                i_type(0x23, A0, V0, 0), *ret(addiu(SP, SP, 24))]
+        ev, _ = evidence(body, ['f'])
+        self.assertEqual((ev['f']['varargs'], ev['f']['args_used'], ev['f']['spilled_only']), (True, 1, [1, 2, 3]))
+
+    def test_a_tail_jump_takes_the_callee_arguments_and_return(self):
+        items = [('label', 'wrap'), 2 << 26 | ((BASE + 8) >> 2) & 0x3ffffff, NOP,
+                 ('label', 'inner'), addiu(V0, A0, 1), addiu(V1, A1, 1), *ret()]
+        ev, _ = evidence(items, ['wrap', 'inner'])
+        self.assertEqual((ev['wrap']['args'], ev['wrap']['v0']), (2, 'call'))
+
+    def test_the_abi_comes_from_how_the_code_saves_ra(self):
+        o32 = [i_type(0x2b, SP, RA, 20)]
+        n32 = [i_type(0x3f, SP, RA, 16)]
+        self.assertEqual((abi.detect([x for x in o32]), abi.detect(n32)), ('o32', 'n32'))
+        ev, used = evidence([('label', 'f'), addiu(V0, 8, 0), *ret()], ['f'], 'n32')
+        self.assertEqual((used, ev['f']['args']), ('n32', 5))      # $8 is the fifth argument register under n32
+
+
+class Declarations(unittest.TestCase):
+    header = protos.Header('typedef unsigned int ULONG;\ntypedef unsigned long long U64;\nstruct node;\ntypedef struct node NODE;\n#define LIMIT 4\n')
+
+    def parse(self, text):
+        return protos.parse(text, self.header)
+
+    def test_declarations_parse_with_pointers_function_pointers_and_varargs(self):
+        p = self.parse('int printf(const char *fmt, ...)')
+        self.assertEqual((p.name, len(p.params), p.variadic), ('printf', 1, True))
+        p = self.parse('void on(int (*cb)(int, int), NODE *n, char names[4])')
+        self.assertEqual([x.pointer for x in p.params], [True, True, True])
+
+    def test_a_type_the_header_does_not_define_is_refused(self):
+        with self.assertRaises(protos.FactsError):
+            self.parse('void f(widget_t w)')
+        with self.assertRaises(protos.FactsError):
+            self.parse('void f(struct missing *p)')
+
+    def test_a_header_may_define_only_object_like_constants(self):
+        with self.assertRaises(protos.FactsError):
+            protos.Header('#include <stdio.h>\n')
+
+    def test_o32_layout_aligns_doublewords_and_counts_stack_slots(self):
+        self.assertEqual(protos.layout(self.parse('void f(int a, U64 b)'), self.header, 'o32'), (4, 0))
+        self.assertEqual(protos.layout(self.parse('void f(int a, int b, int c, int d, int e, int f)'), self.header, 'o32'), (4, 2))
+        self.assertEqual(protos.layout(self.parse('void f(int a, int b, int c, int d, int e, int f)'), self.header, 'n32'), (6, 0))
+        self.assertIsNone(protos.layout(self.parse('void f(NODE n)'), self.header, 'o32'))
+
+    def evidence(self, items, name='f'):
+        ev, used = evidence(items, [n for n in ('main', name) if any(i == ('label', n) for i in items)])
+        return ev[name], used
+
+    def test_a_prototype_the_instructions_contradict_is_an_error(self):
+        ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
+        self.assertEqual(protos.check(self.parse('int f(int a, int b)'), self.header, ev, used), [])
+        sev = lambda text: [s for s, _ in protos.check(self.parse(text), self.header, ev, used)]   # noqa: E731
+        self.assertEqual(sev('int f(int a)'), ['error'])             # reads a1 but passes one
+        self.assertEqual(sev('void f(int a, int b)'), ['error'])     # returns a value but is void
+        self.assertEqual(sev('int f(int a, int b, int c)'), ['note'])  # an argument nothing reads is allowed
+
+    def test_a_prototype_from_the_instructions_alone(self):
+        ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
+        self.assertEqual(protos.derive('f', ev, used), ('int f(int a0, int a1)', None))
+        ev, used = self.evidence([('label', 'f'), i_type(0x2b, A0, A1, 0), *ret()])
+        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, int a1)')
+        ev['returns'] = 'unsure'
+        self.assertIsNone(protos.derive('f', ev, used)[0])
+
+    def test_held_out_routines_are_a_fixed_tenth(self):
+        held = [a for a in range(0x1000, 0x2000, 4) if protos.held_out('seg', '0x%x' % a)]
+        self.assertEqual(held, [a for a in range(0x1000, 0x2000, 4) if protos.held_out('seg', '0x%x' % a)])
+        self.assertTrue(0.05 < len(held) / 1024 < 0.15)
+
+    def test_facts_name_their_image_and_refuse_odd_fields(self):
+        text = 'sha256 = "ab"\n\n[[routine]]\nsegment = "s"\naddress = "0x10"\nname = "f"\nbasis = "source"\n'
+        self.assertEqual(list(protos.load(text, 'ab')[0]), [('s', 16)])
+        with self.assertRaises(protos.FactsError):
+            protos.load(text, 'cd')
+        with self.assertRaises(protos.FactsError):
+            protos.load(text.replace('"source"', '"guess"'), 'ab')
+        with self.assertRaises(protos.FactsError):
+            protos.load(text + 'colour = "red"\n', 'ab')
+
+
+class Source(unittest.TestCase):
+    TEXT = '''
+static int fix(ADDR, int);
+typedef struct thing { int a; } thing_t;
+
+int
+plain(const char *s, thing_t *t, int n)
+{ return 0; }
+
+void
+oldstyle(a, b)
+unsigned char a;
+long *b;
+{ }
+
+int vararg(char *fmt, ...) { return 0; }
+'''
+
+    def test_definitions_are_found_and_a_declaration_before_a_typedef_is_not_one(self):
+        found = {d[0]: d for d in protosrc.definitions(self.TEXT)}
+        self.assertEqual(sorted(found), ['oldstyle', 'plain', 'vararg'])
+        self.assertEqual(found['oldstyle'][2:], ('a, b', 'unsigned char a;\nlong *b;'))
+
+    def test_a_definition_restates_in_plain_types_without_names_or_tags(self):
+        t = Tree({'x.c': self.TEXT, 'x.h': 'typedef unsigned int ULONG;\ntypedef unsigned char u_char;\n'}, self)
+        tree = protosrc.Tree(t.root)
+        header = protos.Header('typedef unsigned int ULONG;\n')
+        out = {d[0]: protosrc.plain_prototype(tree, header, d[0], *d[1:], 'o32') for d in tree.defs.items() for d in [(d[0], *d[1][0][1:])]}
+        self.assertEqual(out['plain'], 'int plain(const char * a0, void * a1, int a2)')
+        self.assertEqual(out['oldstyle'], 'void oldstyle(unsigned char a0, long * a1)')
+        self.assertEqual(out['vararg'], 'int vararg(char * a0, ...)')
+
+    def test_a_source_prototype_the_instructions_contradict_is_not_drafted(self):
+        t = Tree({'x.c': 'int one(int a) { return a; }\nint two(int a, int b) { return a + b; }\n'}, self)
+        data, at = assemble([('label', 'one'), addiu(V0, A1, 1), *ret(), ('label', 'two'), addiu(V0, A0, 1), *ret()])
+        img = binary.Image(binary.Unit('seg', BASE, data, None))
+        ents = [(at['one'], at['two']), (at['two'], len(data) - at['two'])]
+        found, used = abi.analyse(img, ents)
+        ev = {('seg', BASE + 4 * k): v for k, v in found.items()}
+        named = [('seg', BASE + at['one'], 'one'), ('seg', BASE + at['two'], 'two')]
+        got, skipped = protosrc.draft(protosrc.Tree(t.root), protos.Header(''), named, ev, used)
+        self.assertEqual(sorted(got.values()), ['int two(int a0, int a1)'])        # two(a, b) is declared wider than it reads
+        self.assertEqual(skipped.get('contradicted'), 1)
+
+
+class Data(unittest.TestCase):
+    def test_strings_and_variables_are_found_from_constant_addresses(self):
+        text = b'hello\0'
+        body = [lui(T0, (BASE + 0x100) >> 16), addiu(A0, T0, (BASE + 0x100) & 0xffff),
+                lui(T1, (BASE + 0x200) >> 16), i_type(0x23, T1, V0, (BASE + 0x200) & 0xffff), *ret()]
+        raw = struct.pack('>%dI' % len(body), *body).ljust(0x100, b'\0') + text.ljust(0x100, b'\0')
+        img = binary.Image(binary.Unit('seg', BASE, raw, None))
+        func = binary.Func(0, 4 * len(body), (), (), frozenset(), {})
+        got = {r['address']: (r['type'], r['size']) for r in regions.find(img, [func], BASE + 0x40, BASE + 0x400)}
+        self.assertEqual(got[BASE + 0x100], ('char[6]', 6))
+        self.assertEqual(got[BASE + 0x200], ('unsigned int', 4))
+
+
+class Publish(unittest.TestCase):
+    """publish reads a facts file and a types header beside the corrections and writes the facts' outputs."""
+    setUp, target, publish = (test_publish.PublishTests.__dict__[n] for n in ('setUp', 'target', 'publish'))
+
+    def facts(self, t, extra, header='typedef unsigned int ULONG;\n'):
+        fw = os.path.join(t, 'software', 'firmware')
+        self.assertEqual(self.publish(t).returncode, 0)
+        with open(os.path.join(fw, 'ip32', 'generated', 'blob.img.code.json')) as f:
+            code = json.load(f)
+        at = {x['name']: x['address'] for x in code['functions'] if 'name' in x}
+        d = os.path.join(fw, 'ip32', 'corrections')
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'blob.img.facts.toml'), 'w') as f:
+            f.write('sha256 = "%s"\n%s' % (hashlib.sha256(self.data).hexdigest(), extra(at)))
+        with open(os.path.join(d, 'blob.img.types.h'), 'w') as f:
+            f.write(header)
+        return fw, at
+
+    def routine(self, at, which, **kw):
+        a = at[which]
+        return '\n[[routine]]\nsegment = "%s"\naddress = "%s"\n' % (a['segment'], a['address']) + ''.join(
+            '%s = "%s"\n' % kv for kv in kw.items())
+
+    def test_facts_name_routines_type_them_and_write_the_header_and_held_out_files(self):
+        t = self.target('a')
+        fw, at = self.facts(t, lambda at: self.routine(at, 'beta', prototype='int beta(int x)', basis='source') +
+                            self.routine(at, 'gamma_leaf', name='make_constant', prototype='int make_constant(void)'))
+        self.assertEqual(self.publish(t).returncode, 0)
+        gen = os.path.join(fw, 'ip32', 'generated')
+        with open(os.path.join(gen, 'blob.img.code.json')) as f:
+            code = json.load(f)
+        with open(os.path.join(gen, 'blob.img.heldout.json')) as f:
+            held = json.load(f)
+        shown = {x['name']: x.get('prototype') for x in code['functions'] if 'name' in x}
+        self.assertEqual(shown['make_constant'], 'int make_constant(void)')
+        beta = at['beta']['address']
+        if protos.held_out(at['beta']['segment'], beta):
+            self.assertEqual((shown['beta'], [h['name'] for h in held]), (None, ['beta']))
+        else:
+            self.assertEqual((shown['beta'], held), ('int beta(int x)', []))
+        self.assertIn('ULONG', open(os.path.join(gen, 'blob.img.types.h')).read())
+        self.assertIsInstance(code['data'], list)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(['validate', os.path.join(gen, 'blob.img.code.json')]), 0)
+
+    def test_a_prototype_the_instructions_contradict_stops_the_publish(self):
+        t = self.target('a')
+        self.facts(t, lambda at: self.routine(at, 'gamma_leaf', prototype='void gamma_leaf(void)'))
+        r = self.publish(t)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('contradict', r.stderr)
+
+    def test_an_added_entry_is_applied_by_the_corrections(self):
+        data, at = assemble([('label', 'main'), *push(), *pop(), ('label', 'lone'), *push(), addiu(V0, 0, 3), *pop()])
+        img = binary.Image(binary.Unit('seg', BASE, data, None))
+        funcs = binary.analyse(img, [0])
+        got = corrections.apply(img, funcs, [('add', {'segment': 'seg', 'address': hex(BASE + at['lone'])})], 'seg')
+        self.assertEqual([f.start for f in got], [0, at['lone']])
+        for bad in ({'address': hex(BASE + 4)}, {'address': hex(BASE + at['lone']), 'size': '0x4000'}):
+            with self.assertRaises(corrections.CorrectionError):
+                corrections.apply(img, funcs, [('add', dict({'segment': 'seg'}, **bad))], 'seg')
+
+
+if __name__ == '__main__':
+    unittest.main()

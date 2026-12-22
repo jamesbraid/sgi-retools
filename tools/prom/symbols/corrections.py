@@ -3,6 +3,8 @@
 The file is TOML: the image's sha256, then one table per correction, each with a `segment`, an `address` and a
 short `why`. The kinds, applied in this order:
 
+  [[add]]     address [, size]  code the sweep missed (only reached through pointers or from another segment) is a
+                          routine; it ends where its first return does, or after size bytes
   [[merge]]   address, into   the entry at address is the second half of the entry at into, which ends where it starts
   [[trim]]    address, to     the entry's first words are not code of its own; it starts at to
   [[remove]]  address         the entry is not a routine
@@ -15,8 +17,8 @@ import tomllib
 
 from . import binary
 
-KINDS = ('merge', 'trim', 'remove', 'split', 'tail')
-FIELDS = {'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'},
+KINDS = ('add', 'merge', 'trim', 'remove', 'split', 'tail')
+FIELDS = {'add': {'segment', 'address', 'size', 'why'}, 'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'},
           'remove': {'segment', 'address', 'why'}, 'split': {'segment', 'address', 'why'}, 'tail': {'segment', 'address', 'why'}}
 
 
@@ -48,7 +50,7 @@ def dump(sha256, found):
     lines = ['sha256 = "%s"' % sha256]
     for kind in KINDS:
         for r in sorted((r for k, r in found if k == kind), key=lambda r: (r['segment'], int(r['address'], 16))):
-            lines += ['', '[[%s]]' % kind] + ['%s = "%s"' % (f, r[f].replace('"', "'")) for f in ('segment', 'address', 'into', 'to', 'why') if f in r]
+            lines += ['', '[[%s]]' % kind] + ['%s = "%s"' % (f, r[f].replace('"', "'")) for f in ('segment', 'address', 'size', 'into', 'to', 'why') if f in r]
     return '\n'.join(lines) + '\n'
 
 
@@ -86,6 +88,17 @@ def apply(img, funcs, found, segment):
     mine = [(k, r) for k, r in found if r['segment'] == segment]
     for kind in KINDS:
         for _, r in (x for x in mine if x[0] == kind):
+            if kind == 'add':
+                off = img.offset(int(r['address'], 16))
+                home = max((s for s in funcs if s <= (off if off is not None else -1)), default=None)
+                if off is None or off % 4 or off in funcs or home is not None and off < home + funcs[home].size:
+                    raise CorrectionError('%s %s: is outside the unit, unaligned, or already inside an entry' % (segment, r['address']))
+                after = min((s for s in funcs if s > off), default=img.size)
+                end = off + int(r['size'], 16) if 'size' in r else 4 * binary._end_of(img, off // 4, after // 4, {s // 4 for s in funcs})
+                if end > after:
+                    raise CorrectionError('%s %s: runs into the entry at 0x%x' % (segment, r['address'], img.base + after))
+                rescan(off, end)
+                continue
             if kind == 'split':
                 off = img.offset(int(r['address'], 16))
                 home = max((s for s in funcs if s <= (off if off is not None else -1)), default=None)

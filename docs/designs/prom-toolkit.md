@@ -322,6 +322,8 @@ retools/tools/re-run python3 retools/tools/prom/promkit unpack IMAGE [--out DIR]
 retools/tools/re-run python3 retools/tools/prom/promkit facts IMAGE [--out DIR] [--catalog FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit layouts [--out DIR] [--check]
 retools/tools/re-run python3 retools/tools/prom/promkit bounds IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--out FILE]
+retools/tools/re-run python3 retools/tools/prom/promkit abi IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--abi o32|n32]
+retools/tools/re-run python3 retools/tools/prom/promkit protos IMAGE --map CODE.json [--facts FILE --types FILE] [--source TREE --draft FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
@@ -356,7 +358,19 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 - Corrections live beside the generated files as `software/firmware/<family>/corrections/<image>.toml`, keyed by the
   image's sha256; `publish` and `symbols --corrections` apply them to the map before names are matched. The kinds
   and the refusal of one that no longer fits are in `tools/prom/symbols/corrections.py`. A shared tail is written
-  as `"kind": "tail"` in the code file.
+  as `"kind": "tail"` in the code file. `add` marks code the sweep missed (reached only through pointers or from
+  another segment) as a routine.
+- `abi IMAGE` prints, one JSON line per routine, what its instructions say about the calling convention (o32 or n32,
+  found from how the code saves `ra`): the argument registers it reads before writing, stack arguments, home-slot
+  stores that mark a variable argument list, whether `v0` leaves it written and whether callers read it.
+- `protos IMAGE` checks the prototypes of a facts file against that evidence and exits 1 on a contradiction (it reads
+  more argument registers than declared, or returns a value while declared void). With `--source` it drafts
+  prototypes for the routines the map names, restated in plain types and kept only where they agree with the code.
+- Facts live beside the corrections as `<image>.facts.toml` (names, prototypes, data, keyed by the image's sha256)
+  and `<image>.types.h`. `publish` applies them: a `name`, a `prototype` on each routine (a routine without a fact
+  gets one derived from the evidence where that settles it, and none where it does not), a `data` list, the header
+  and `<image>.heldout.json`, which lists a tenth of the source-settled routines (by a hash of the address) and
+  withholds them from the code file so a recovered prototype can be scored against them.
 - `publish --target REPO --source TREE` runs identify, unpack, facts and symbols for every image in the PROM index and
   writes `software/firmware/<family>/generated/<image>.prom.json` and `.code.json`, plus
   `software/firmware/generated-index.json` (image, family, sha256, version, which steps ran, tool commit), into REPO.

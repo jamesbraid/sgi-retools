@@ -1,0 +1,351 @@
+"""What each routine's instructions say about its calling convention: argument registers read before written,
+whether it returns a value, whether it is variadic. Backward liveness over bounds.py's walk, delay slots included,
+with callee arity iterated to a fixed point. This is evidence, not a prototype: protos.py compares against it."""
+from collections import defaultdict
+
+from .bounds import Flow, SP, RA, _simm
+
+ABIS = {
+    # argument registers; where stack arguments start above the routine's frame; bytes per stack slot;
+    # whether the caller reserves home slots for the register arguments (o32 does, n32 does not)
+    'o32': {'regs': (4, 5, 6, 7), 'stack': 16, 'slot': 4, 'home': True},
+    'n32': {'regs': tuple(range(4, 12)), 'stack': 0, 'slot': 8, 'home': False},
+}
+V0, V1 = 2, 3
+CLOBBERED = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 31})     # a call may change these
+NOT_ARGS = frozenset(range(16, 24)) | {0, 26, 27, 28, 29, 30, 31}       # saved, zero, kernel, gp, sp, fp, ra
+MAX_ROUNDS = 40
+
+
+def bit(r):
+    return 1 << r if r else 0
+
+
+def mask(*regs):
+    m = 0
+    for r in regs:
+        m |= bit(r)
+    return m
+
+
+CLOBBER_MASK = mask(*CLOBBERED)
+
+
+def seq(a, b):
+    """The effect of a then b: what the pair reads from before it, and what it writes. An effect is (uses, defs)."""
+    return (a[0] | (b[0] & ~a[1]), a[1] | b[1])
+
+
+def effect(w):
+    """(uses, defs) of one instruction, general registers only. A conditional write (movz, movn, movf, movt) reads
+    its target and does not define it. A partial load (lwl, lwr, ldl, ldr) defines its target without reading it,
+    since the pair that completes a load comes in either order."""
+    op, rs, rt, rd = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+    if op == 0:
+        f = w & 63
+        if f in (0, 2, 3, 0x38, 0x3a, 0x3b, 0x3c, 0x3e, 0x3f):
+            return mask(rt), mask(rd)
+        if f in (4, 6, 7, 0x14, 0x16, 0x17, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f):
+            return mask(rs, rt), mask(rd)
+        if f in (0xa, 0xb):
+            return mask(rs, rt, rd), 0
+        if f == 1:
+            return mask(rs, rd), 0
+        if f in (8, 0x11, 0x13):
+            return mask(rs), 0
+        if f == 9:
+            return mask(rs), mask(rd)
+        if f in (0x10, 0x12):
+            return 0, mask(rd)
+        if f in (0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f) or 0x30 <= f <= 0x36:
+            return mask(rs, rt), 0
+        return 0, 0
+    if op == 1:
+        return mask(rs), mask(RA) if rt in (0x10, 0x11, 0x12, 0x13) else 0
+    if op == 3:
+        return 0, mask(RA)
+    if op in (4, 5, 0x14, 0x15):
+        return mask(rs, rt), 0
+    if op in (6, 7, 0x16, 0x17):
+        return mask(rs), 0
+    if op in (8, 9, 0xa, 0xb, 0xc, 0xd, 0xe, 0x18, 0x19):
+        return mask(rs), mask(rt)
+    if op == 0xf:
+        return 0, mask(rt)
+    if op in (0x10, 0x11, 0x12):
+        if rs in (0, 1, 2):
+            return 0, mask(rt)
+        if rs in (4, 5, 6):
+            return mask(rt), 0
+        return 0, 0
+    if op == 0x13:
+        return (mask(rs, rt), 0) if w & 63 in (0, 1, 8, 9, 0xf) else (0, 0)
+    if op in (0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x30, 0x34, 0x37):
+        return mask(rs), mask(rt)
+    if op in (0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x3f):
+        return mask(rs, rt), 0
+    if op in (0x38, 0x3c):
+        return mask(rs, rt), mask(rt)
+    if op in (0x2f, 0x31, 0x32, 0x33, 0x35, 0x36, 0x39, 0x3a, 0x3d, 0x3e):
+        return mask(rs), 0
+    if op == 0x1c:
+        return mask(rs, rt), mask(rd)
+    return 0, 0
+
+
+def likely(w):
+    """True for a branch that annuls its delay slot when it is not taken."""
+    op, rt = w >> 26, (w >> 16) & 31
+    return op in (0x14, 0x15, 0x16, 0x17) or op == 1 and rt in (2, 3, 0x12, 0x13) or \
+        op in (0x10, 0x11, 0x12) and (w >> 21) & 31 == 8 and rt & 2 != 0
+
+
+def detect(words):
+    """'o32' or 'n32' from how the code saves its return address: a word store is o32, a doubleword store n32."""
+    sw = sum(1 for w in words if w >> 16 == 0xafbf)         # sw ra,N(sp)
+    sd = sum(1 for w in words if w >> 16 == 0xffbf)         # sd ra,N(sp)
+    return 'n32' if sd > 2 * sw else 'o32'
+
+
+class Routine:
+    """The graph of one routine: a node per instruction that starts an execution step, with delay slots folded in.
+    nodes[i] = (own effect, [(successor word index, effect on the edge)], call) where call is ('call', target or
+    None) when the routine calls, or ('tail', target) when it jumps into another entry."""
+
+    def __init__(self, flow, start, end, starts, spill=frozenset()):
+        self.start, self.end, self.spill = start, end, spill
+        self.nodes, self.exits = {}, []
+        self.opaque = self.indirect = self.escapes = 0
+        self.calls = []
+        self._build(flow, starts)
+
+    def eff(self, flow, i):
+        return (0, 0) if i in self.spill or i >= flow.n else effect(flow.words[i])
+
+    def _build(self, flow, starts):
+        todo, seen = [self.start], set()
+        while todo:
+            i = todo.pop()
+            if i in seen:
+                continue
+            seen.add(i)
+            if not self.start <= i < self.end or i >= flow.n:
+                self.escapes += 1
+                continue
+            kind, tgt = flow.op(i)
+            e, d = self.eff(flow, i), self.eff(flow, i + 1)
+            if kind == 'seq':
+                self.nodes[i] = (e, [(i + 1, (0, 0))], None)
+                todo.append(i + 1)
+            elif kind == 'stop':
+                self.nodes[i] = (e, [], None)
+            elif kind == 'branch':
+                if likely(flow.words[i]):
+                    self.nodes[i] = (e, [(tgt, d), (i + 2, (0, 0))], None)
+                else:
+                    self.nodes[i] = (seq(e, d), [(tgt, (0, 0)), (i + 2, (0, 0))], None)
+                todo += [tgt, i + 2]
+            elif kind == 'goto':
+                self.nodes[i] = (seq(e, d), [(tgt, (0, 0))], None)
+                todo.append(tgt)
+            elif kind == 'ret':
+                self.nodes[i] = (seq(e, d), [], None)
+                self.exits.append(i)
+            elif kind == 'jump':
+                if tgt is not None and tgt in starts and tgt != self.start:
+                    self.nodes[i] = (seq(e, d), [], ('tail', tgt))
+                    self.exits.append(i)
+                elif tgt is not None:
+                    self.nodes[i] = (seq(e, d), [(tgt, (0, 0))], None)
+                    todo.append(tgt)
+                else:
+                    self.nodes[i] = (seq(e, d), [], None)
+                    self.opaque += 1
+            elif kind == 'jr':
+                cases = flow.table(i)
+                self.nodes[i] = (seq(e, d), [(c, (0, 0)) for c in cases], None)
+                todo += cases
+                self.opaque += not cases
+            else:                                           # call or icall: returns to the word after the delay slot
+                tgt = tgt if kind == 'call' else None
+                self.indirect += kind == 'icall'
+                self.nodes[i] = (seq(e, d), [(i + 2, (0, 0))], ('call', tgt))
+                self.calls.append((i, tgt))
+                todo.append(i + 2)
+
+    def liveness(self, arity, regs):
+        """{node: registers live on entry to it}, iterated to a fixed point. A return reads nothing: what a caller
+        does with v0 is a separate question."""
+        live = dict.fromkeys(self.nodes, 0)
+        order = sorted(self.nodes, reverse=True)
+        changed = True
+        while changed:
+            changed = False
+            for i in order:
+                eff, succ, call = self.nodes[i]
+                out = 0
+                for t, x in succ:
+                    out |= x[0] | (live.get(t, 0) & ~x[1])
+                if call:
+                    uses = mask(*regs[:arity.get(call[1], 0)]) if call[1] is not None else 0
+                    out = uses | (out & ~CLOBBER_MASK)
+                new = eff[0] | (out & ~eff[1])
+                if new != live[i]:
+                    live[i], changed = new, True
+        return live
+
+    def written(self, reg):
+        """{return: (level, callees)} for how reg was set on the worst path: 3 written and unread since (a returned
+        value), 2 written then read (scratch), 1 by a call (its callees, None if indirect), 0 not set."""
+        state, todo = {self.start: (0, frozenset())}, [self.start]
+        out = {}
+        none = frozenset()
+        while todo:
+            i = todo.pop()
+            eff, succ, call = self.nodes[i]
+            level, calls = state[i]
+            if eff[0] & bit(reg) and level == 3:
+                level = 2
+            after = (1, frozenset([call[1]])) if call else (3, none) if eff[1] & bit(reg) else (level, calls if level == 1 else none)
+            if i in self.exits:
+                out[i] = after
+            for t, x in succ:
+                s = (3, none) if x[1] & bit(reg) else (2, none) if x[0] & bit(reg) and after[0] == 3 else after
+                if t not in self.nodes:                 # leaves the routine for a shared tail: its callee's business
+                    out[-t - 1] = (1, frozenset([None]))
+                elif t not in state:
+                    state[t] = s
+                    todo.append(t)
+                elif s[0] < state[t][0] or s[0] == state[t][0] == 1 and not s[1] <= state[t][1]:
+                    state[t] = (s[0], s[1] | state[t][1] if s[0] == 1 else none)
+                    todo.append(t)
+        return out
+
+
+def frame_size(flow, start, end):
+    """Bytes the routine takes off the stack in its first straight-line words, 0 when it takes none."""
+    for i in range(start, min(end, start + 8, flow.n)):
+        w = flow.words[i]
+        if w >> 26 in (9, 0x19) and (w >> 21) & 31 == SP == (w >> 16) & 31 and w & 0x8000:
+            return -_simm(w)
+        if flow.op(i)[0] != 'seq':
+            break
+    return 0
+
+
+def stack_use(flow, start, end, frame, abi):
+    """(stack argument slots read, home slots stored to by the register that belongs there, home slots loaded back,
+    whether the address of the home area is taken). A slot is a word (o32) or doubleword (n32) argument."""
+    regs, first, slot = abi['regs'], abi['stack'] + frame, abi['slot']
+    top, stored, loaded, taken, spills = 0, set(), set(), False, set()
+    for i in range(start, min(end, flow.n)):
+        w = flow.words[i]
+        op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
+        if rs != SP:
+            continue
+        off = _simm(w)
+        home = abi['home'] and frame <= off < frame + 16
+        if op in (0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x37, 0x1a, 0x1b) and off >= first:
+            top = max(top, (off - first) // slot + 1)
+        if op in (0x2b, 0x3f, 0x29, 0x28) and home and rt in regs and regs.index(rt) == (off - frame) // 4:
+            stored.add(regs.index(rt))
+            spills.add(i)
+        elif op in (0x23, 0x37, 0x21, 0x25, 0x20, 0x24) and home:
+            loaded.add((off - frame) // 4)
+        elif op in (9, 0x19) and home and rt != SP:
+            taken = True
+    return top, stored, loaded, taken, frozenset(spills)
+
+
+def highest(mask_, regs):
+    n = 0
+    for k, r in enumerate(regs):
+        if mask_ & bit(r):
+            n = k + 1
+    return n
+
+
+def analyse(img, entries, abi=None):
+    """{entry word index: evidence dict} for entries [(byte offset, byte size)] of a unit, and the ABI used."""
+    flow = Flow(img)
+    abi = abi or detect(flow.words)
+    spec = ABIS[abi]
+    regs = spec['regs']
+    ents = sorted((s // 4, (s + z) // 4) for s, z in entries)
+    starts = {s for s, _ in ents}
+    frames = {s: frame_size(flow, s, e) for s, e in ents}
+    stack = {s: stack_use(flow, s, e, frames[s], spec) for s, e in ents}
+    # a variadic routine stores every argument register to its home slot; that store is not a use of the argument
+    graphs = {s: Routine(flow, s, e, starts, stack[s][4]) for s, e in ents}
+    reloaded = {s: max((k + 1 for k in stack[s][2] if k < len(regs)), default=0) for s in graphs}
+    arity = defaultdict(int)
+    for _ in range(MAX_ROUNDS):
+        grew = False
+        for s, g in graphs.items():
+            n = max(highest(g.liveness(arity, regs).get(s, 0), regs), reloaded[s])
+            if n > arity[s]:
+                arity[s], grew = n, True
+        if not grew:
+            break
+    live = {s: g.liveness(arity, regs) for s, g in graphs.items()}
+    callers, readers, calls = defaultdict(int), defaultdict(int), {}
+    for s, g in graphs.items():
+        for i, tgt in g.calls:
+            if tgt in graphs:
+                callers[tgt] += 1
+                readers[tgt] += bool(live[s].get(i + 2, 0) & bit(V0))
+    out = {}
+    for s, g in graphs.items():
+        top, stored, loaded, taken, spills = stack[s]
+        entry = live[s].get(s, 0)
+        everything = Routine(flow, s, g.end, starts).liveness(arity, regs).get(s, 0) if spills else entry
+        spilled = sorted(k for k in stored if not entry & bit(regs[k]) and k not in loaded)
+        evidence = {
+            'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top,
+            'spilled_only': spilled, 'home_address_taken': taken,
+            'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))),
+            'other_regs': sorted(x for x in range(1, 26) if entry & bit(x) and x not in regs and x not in NOT_ARGS),
+            'callers': callers[s], 'callers_read_v0': readers[s], 'indirect_calls': g.indirect, 'unresolved': g.opaque,
+            'frame': frames[s],
+        }
+        for reg, name in ((V0, 'v0'), (V1, 'v1')):
+            exits = list(g.written(reg).values())
+            level = min((x[0] for x in exits), default=0)
+            evidence[name] = ('none', 'call', 'read', 'own')[level]
+            if name == 'v0' and level == 1:
+                calls[s] = set().union(*(x[1] for x in exits if x[0] == 1))
+        out[s] = evidence
+    resolve(out, calls)
+    return out, abi
+
+
+def resolve(out, calls):
+    """Set each routine's 'returns' (value, void or unsure) and 'basis'. A routine whose result comes from a call
+    may be a wrapper that drops it or one that passes it on. A caller seen reading v0 says it passes it on; callers
+    that all ignore it, or a void callee, say it drops it."""
+    for ev in out.values():
+        ev['returns'], ev['basis'] = returns(ev)
+    for _ in range(MAX_ROUNDS):
+        moved = False
+        for s, targets in calls.items():
+            ev = out[s]
+            if ev['returns'] != 'unsure' or None in targets:
+                continue
+            if {out[t]['returns'] if t in out else 'unsure' for t in targets} == {'void'}:
+                ev['returns'], ev['basis'] = 'void', 'callee returns nothing'
+                moved = True
+        if not moved:
+            break
+
+
+def returns(ev):
+    """(verdict, basis) from how the routine sets v0 and what its callers do with it. A write that nothing reads
+    before the return is a returned value; one that something reads is a scratch register."""
+    reads, calls = ev['callers_read_v0'], ev['callers']
+    if ev['v0'] == 'own':
+        return 'value', 'v0 is written for the return'
+    if reads:
+        return ('value', 'a caller reads v0') if ev['v0'] != 'none' else ('unsure', 'a caller reads v0 on a path that leaves it unset')
+    if ev['v0'] == 'call' and not calls:
+        return 'unsure', 'v0 comes from a call and nothing calls it'
+    return 'void', 'no caller reads v0' if calls else 'v0 is unset or scratch'

@@ -103,7 +103,8 @@
       "properties": {
         "kind": {"enum": ["function", "data", "tail"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
         "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
-        "method": {"enum": ["image-symtab", "string-anchor", "data-table", "call-graph", "constant"]},
+        "method": {"enum": ["image-symtab", "string-anchor", "data-table", "call-graph", "constant", "facts"]},
+        "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out."},
         "confidence": {"type": "integer"}, "departures": {"type": "object"}
       }
     },
@@ -120,6 +121,13 @@
         },
         "functions": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
+        "data": {
+          "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one).",
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["address", "size", "type", "name"],
+                    "properties": {"address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex"},
+                                   "type": {"type": "string"}, "name": {"type": "string"}}}
+        },
         "calls": {"type": "array", "items": {"type": "object", "required": ["from", "to", "grade"],
                   "properties": {"from": {"$ref": "#/$defs/address"}, "to": {"$ref": "#/$defs/address"},
                                  "grade": {"$ref": "#/$defs/grade"}}}},
