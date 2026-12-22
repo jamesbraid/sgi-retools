@@ -28,6 +28,8 @@ jobs:
         uses: https://code.forgejo.org/actions/checkout@v4
         with:
           submodules: false
+          # The checklist resolves cold-read stamps to commits, so it needs the history.
+          fetch-depth: 0
       - name: Fetch retools and the siblings at their pins
         # The job token reads only this repository; the secret is a read-only
         # token for the private retools and the siblings. The header is scoped to these commands.
