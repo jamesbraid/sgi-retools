@@ -254,7 +254,34 @@ def stack_use(flow, start, end, frame, abi):
             loaded.add((off - frame) // 4)
         elif op in (9, 0x19) and home and rt != SP:
             taken = True
+    if not abi['home']:
+        stored, loaded, taken, spills = save_area(flow, start, end, frame, abi)
     return top, stored, loaded, taken, frozenset(spills)
+
+
+def save_area(flow, start, end, frame, abi):
+    """The register save area of a variable-argument routine where the caller reserves no home slots (n32, n64): the
+    callee stores the argument registers k..last to consecutive slots of its own frame and passes the address of the
+    first one on. (stored indexes, loaded indexes, whether that address is taken, store instructions)"""
+    regs, slot = abi['regs'], abi['slot']
+    stores = defaultdict(dict)                  # base offset -> {register index: instruction}
+    taken = set()
+    for i in range(start, min(end, flow.n)):
+        w = flow.words[i]
+        op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
+        if rs != SP:
+            continue
+        if op in (0x2b, 0x3f) and rt in regs and 0 <= _simm(w) < frame:
+            k = regs.index(rt)
+            stores[_simm(w) - slot * k].setdefault(k, i)
+        elif op in (9, 0x19) and rt != SP:
+            taken.add(_simm(w))
+    for base, got in sorted(stores.items()):
+        run = [k for k in range(len(regs)) if all(j in got for j in range(k, len(regs)))]
+        if run and run[0] < len(regs) - 1 and any(base + slot * k in taken for k in range(run[0], len(regs))):
+            spill = range(run[0], len(regs))
+            return set(spill), set(), True, {got[k] for k in spill}
+    return set(), set(), False, set()
 
 
 def highest(mask_, regs):
@@ -265,8 +292,10 @@ def highest(mask_, regs):
     return n
 
 
-def analyse(img, entries, abi=None):
-    """{entry word index: evidence dict} for entries [(byte offset, byte size)] of a unit, and the ABI used."""
+def analyse(img, entries, abi=None, tails=()):
+    """{entry word index: evidence dict} for entries [(byte offset, byte size)] of a unit, and the ABI used. tails
+    are the byte offsets of entries that are fragments of another routine: with no prologue their frame is unknown,
+    so their stack reads say nothing about arguments."""
     flow = Flow(img)
     abi = abi or detect(flow.words)
     spec = ABIS[abi]
@@ -274,7 +303,9 @@ def analyse(img, entries, abi=None):
     ents = sorted((s // 4, (s + z) // 4) for s, z in entries)
     starts = {s for s, _ in ents}
     frames = {s: frame_size(flow, s, e) for s, e in ents}
-    stack = {s: stack_use(flow, s, e, frames[s], spec) for s, e in ents}
+    fragment = {t // 4 for t in tails}
+    stack = {s: stack_use(flow, s, e, frames[s], spec) if s not in fragment else (0, set(), set(), False, frozenset())
+             for s, e in ents}
     # a variadic routine stores every argument register to its home slot; that store is not a use of the argument
     graphs = {s: Routine(flow, s, e, starts, stack[s][4]) for s, e in ents}
     reloaded = {s: max((k + 1 for k in stack[s][2] if k < len(regs)), default=0) for s in graphs}
@@ -303,10 +334,11 @@ def analyse(img, entries, abi=None):
         evidence = {
             'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top,
             'spilled_only': spilled, 'home_address_taken': taken,
-            'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))),
+            'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))
+                            or not spec['home'] and taken and spilled),
             'other_regs': sorted(x for x in range(1, 26) if entry & bit(x) and x not in regs and x not in NOT_ARGS),
             'callers': callers[s], 'callers_read_v0': readers[s], 'indirect_calls': g.indirect, 'unresolved': g.opaque,
-            'frame': frames[s],
+            'frame': frames[s], 'fragment': s in fragment,
         }
         for reg, name in ((V0, 'v0'), (V1, 'v1')):
             exits = list(g.written(reg).values())

@@ -142,7 +142,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
         if facts is not None:
-            found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs])
+            found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
             others = [s.load for s in an.segments if s.load and s.name != seg and s.load > img.base]
             stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()},
                         regions=regions.find(img, funcs, img.base + max(f.start + f.size for f in funcs),

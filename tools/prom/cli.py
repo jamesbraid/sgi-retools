@@ -195,7 +195,7 @@ def abi(args, index):
     from .symbols import abi as evidence
     an = analyze(_read(args.image))
     for segment, img, entries, tails, _ in _units(args, an):
-        found, used = evidence.analyse(img, entries, args.abi)
+        found, used = evidence.analyse(img, entries, args.abi, tails)
         print('%s: %s, %d routines' % (segment, used, len(found)), file=sys.stderr)
         for start, ev in sorted(found.items()):
             print(json.dumps(dict(ev, segment=segment, address='0x%x' % (img.base + 4 * start)), sort_keys=True))
@@ -212,8 +212,8 @@ def protos(args, index):
     tree = protosrc.Tree(args.source) if args.source else None
     status, drafted, skipped = 0, [], {}
     counts = {'error': 0, 'warn': 0, 'note': 0, 'checked': 0}
-    for segment, img, entries, _, names in _units(args, an):
-        found, abi = evidence.analyse(img, entries, args.abi)
+    for segment, img, entries, tails, names in _units(args, an):
+        found, abi = evidence.analyse(img, entries, args.abi, tails)
         ev = {(segment, img.base + 4 * k): v for k, v in found.items()}
         for (seg, addr), r in sorted(routines.items()):
             if seg == segment and r.get('prototype'):

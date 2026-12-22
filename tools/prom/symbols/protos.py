@@ -303,6 +303,10 @@ def annotate(functions, stats, facts, header):
             f.pop('departures', None)
             count['renamed'] += 1
         text, basis = fact.get('prototype'), fact.get('basis', 'binary')
+        if e.get('fragment'):
+            count['none'] += 1
+            findings.append((addr, 'left', 'a fragment of another routine, not an entry'))
+            continue
         if text:
             proto = parse(text, header)
             if f.get('name') and proto.name != f['name']:

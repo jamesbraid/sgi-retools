@@ -33,12 +33,12 @@ def ret(*delay):
     return [JR_RA, *(delay or [NOP])]
 
 
-def evidence(items, entries, mode=None):
+def evidence(items, entries, mode=None, tails=()):
     data, at = assemble(items)
     img = binary.Image(binary.Unit('seg', BASE, data, None))
     starts = sorted(at[e] for e in entries)
     ents = list(zip(starts, [e - s for s, e in zip(starts, starts[1:] + [len(data)])]))
-    found, used = abi.analyse(img, ents, mode)
+    found, used = abi.analyse(img, ents, mode, [at[t] for t in tails])
     return {n: found[at[n] // 4] for n in entries}, used
 
 
@@ -88,6 +88,22 @@ class Registers(unittest.TestCase):
                 i_type(0x23, A0, V0, 0), *ret(addiu(SP, SP, 24))]
         ev, _ = evidence(body, ['f'])
         self.assertEqual((ev['f']['varargs'], ev['f']['args_used'], ev['f']['spilled_only']), (True, 1, [1, 2, 3]))
+
+    def test_an_n32_save_area_is_variable_arguments_not_eight_arguments(self):
+        regs = range(A0, A0 + 8)
+        body = [('label', 'f'), i_type(0x19, SP, SP, -0x50), *[i_type(0x3f, SP, r, 0x10 + 8 * k) for k, r in enumerate(regs)],
+                i_type(0x19, SP, A3, 0x18), move(V0, A0), *ret(i_type(0x19, SP, SP, 0x50))]
+        ev, _ = evidence(body, ['f'], 'n32')
+        self.assertEqual((ev['f']['varargs'], ev['f']['args_used'], ev['f']['stack_args']), (True, 1, 0))
+        plain = [x for x in body if x != i_type(0x19, SP, A3, 0x18)]     # no address taken: eight arguments
+        ev, _ = evidence(plain, ['f'], 'n32')
+        self.assertEqual((ev['f']['varargs'], ev['f']['args_used']), (False, 8))
+
+    def test_a_fragment_has_no_frame_so_its_stack_reads_are_not_arguments(self):
+        items = [('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()]
+        self.assertEqual(evidence(items, ['f'], 'n32')[0]['f']['stack_args'], 40)
+        ev, _ = evidence(items, ['f'], 'n32', ['f'])
+        self.assertEqual((ev['f']['stack_args'], ev['f']['fragment']), (0, True))
 
     def test_a_tail_jump_takes_the_callee_arguments_and_return(self):
         items = [('label', 'wrap'), 2 << 26 | ((BASE + 8) >> 2) & 0x3ffffff, NOP,
