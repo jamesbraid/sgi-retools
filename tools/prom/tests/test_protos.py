@@ -180,6 +180,7 @@ class Declarations(unittest.TestCase):
         self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, int a1)')
         ev['returns'] = 'unsure'
         self.assertIsNone(protos.derive('f', ev, used)[0])
+        self.assertEqual(protos.derive('f', ev, used, guess=True)[0], 'int f(int a0, int a1)')
 
     def test_a_routine_that_reads_a_frame_it_never_took_gets_no_prototype(self):
         ev, used = self.evidence([('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()])

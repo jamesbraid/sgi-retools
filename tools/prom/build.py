@@ -59,7 +59,7 @@ def build(data, name, row=None, trees=(), board=None):
     name_unnamed(code)
     header = protos.Header('')
     routines, skipped = source_prototypes(protosrc.Tree(*trees), header, code, stats) if trees else ({}, {})
-    held, report = protos.finish(code, stats, (routines, []), header)
+    held, report = protos.finish(code, stats, (routines, []), header, guess=True)
     bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
     if bad:
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))

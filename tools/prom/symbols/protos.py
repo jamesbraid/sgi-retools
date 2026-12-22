@@ -279,12 +279,13 @@ def check(proto, header, ev, abi):
     return out
 
 
-def derive(name, ev, abi):
+def derive(name, ev, abi, guess=False):
     """A prototype from the evidence alone, or (None, why). Every argument is an int: the instructions give a count,
-    not a type."""
+    not a type. guess declares a routine that may or may not return a value as returning an int: a value nothing
+    reads costs a decompiler nothing, a dropped one costs it the result."""
     if ev['other_regs']:
         return None, 'reads registers that are not argument registers'
-    if ev['returns'] == 'unsure':
+    if ev['returns'] == 'unsure' and not guess:
         return None, 'cannot tell whether it returns a value'
     if ev['unresolved']:
         return None, 'jumps through a register, so its arguments pass on unseen'
@@ -293,7 +294,7 @@ def derive(name, ev, abi):
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
     n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
     params = ['int a%d' % k for k in range(n)] + (['...'] if ev['varargs'] else [])
-    return '%s %s(%s)' % ('int' if ev['returns'] == 'value' else 'void', name, ', '.join(params) or 'void'), None
+    return '%s %s(%s)' % ('void' if ev['returns'] == 'void' else 'int', name, ', '.join(params) or 'void'), None
 
 
 def held_out(segment, address):
@@ -301,7 +302,7 @@ def held_out(segment, address):
     return int(hashlib.sha256(('%s:%s' % (segment, address)).encode()).hexdigest()[:8], 16) % HELD_OUT == 0
 
 
-def annotate(functions, stats, facts, header):
+def annotate(functions, stats, facts, header, guess=False):
     """Add names and prototypes to the code file's function entries in place, check each one, and return
     (heldout list, report) where report is {'checked': n, 'findings': [(address, severity, message)], ...}."""
     routines = facts[0]
@@ -333,7 +334,7 @@ def annotate(functions, stats, facts, header):
             for sev, msg in check(proto, header, e, abi):
                 findings.append((addr, sev, msg))
         else:
-            text, why = derive(f.get('name') or 'unnamed_%x' % key[1], e, abi)
+            text, why = derive(f.get('name') or 'unnamed_%x' % key[1], e, abi, guess)
             basis = 'binary'
             if text is None:
                 count['none'] += 1
@@ -374,8 +375,8 @@ def data_list(stats, facts, header):
     return rows
 
 
-def finish(doc, stats, facts, header):
+def finish(doc, stats, facts, header, guess=False):
     """Apply the facts to a code document in place: names, prototypes, data. Returns (heldout list, report)."""
-    held, report = annotate(doc['functions'], stats, facts, header)
+    held, report = annotate(doc['functions'], stats, facts, header, guess)
     doc['data'] = data_list(stats, facts, header)
     return held, report
