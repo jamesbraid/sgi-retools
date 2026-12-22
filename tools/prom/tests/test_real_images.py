@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""promkit against catalogued PROM images, found by sha256 in the directory RETOOLS_PROM_IMAGES names.
+"""promkit against catalogued PROM images, found by sha256 anywhere under the directory RETOOLS_PROM_IMAGES names.
 
 An image that is not there skips its test and prints the sha256 to fetch. The expected results are the golden
 sgi-prom documents in golden/ (derived numbers only, no image bytes) and the values the chips pages establish.
@@ -35,11 +35,12 @@ def find(sha):
     """Path of the file under RETOOLS_PROM_IMAGES whose sha256 is sha, else None."""
     root = os.environ.get('RETOOLS_PROM_IMAGES')
     if root and not _found and os.path.isdir(root):
-        for name in sorted(os.listdir(root)):
-            path = os.path.join(root, name)
-            if os.path.isfile(path):
+        for top, dirs, names in os.walk(root, followlinks=True):
+            dirs.sort()
+            for name in sorted(names):
+                path = os.path.join(top, name)
                 with open(path, 'rb') as f:
-                    _found[hashlib.sha256(f.read()).hexdigest()] = path
+                    _found.setdefault(hashlib.sha256(f.read()).hexdigest(), path)
     return _found.get(sha)
 
 
