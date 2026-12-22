@@ -381,6 +381,36 @@ class RealPointers(unittest.TestCase):
             self.assertEqual(counts, want, prefix)
 
 
+O2_418 = '11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c'
+IP35_6104 = '044a1205d655d6859f8876e6140ce932c37fd2399ac199ee58d09afd395faaaf'
+IO6_6156 = '024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9'
+
+
+def settled(sha, segment):
+    from prom.symbols import prepare, settle, units
+    ready = [(u, prepare(u, None, True)) for u, _ in units(analyze(load(sha)), True)]
+    settle([i for _, i in ready if i])
+    return next(i for u, i in ready if i and u.segment == segment)
+
+
+class RealLinked(unittest.TestCase):
+    def test_the_o2_second_stage_copies_0x2150_bytes_to_0xa0004000_and_every_call_into_it_lands_on_a_routine(self):
+        from prom.symbols import binary
+        img = settled(O2_418, 'post1')
+        self.assertEqual([(img.base + b.rom, b.length, b.link, b.exact, b.bound) for b in img.links],
+                         [(0xbfc06fd0, 0x2150, 0xa0004000, True, True)])
+        starts = {img.base + s for s in binary.find_functions(img, [0])}
+        for rom in (0xbfc07354, 0xbfc077a0, 0xbfc077f0):
+            self.assertIn(rom, starts)
+        calls = {img.offset28((w & 0x3ffffff) << 2) for w in img.words if w >> 26 in (2, 3)} - {None}
+        self.assertFalse({img.base + o for o in calls if img.links[0].rom <= o < img.links[0].rom + img.links[0].length} - starts)
+
+    def test_an_old_ip35_image_has_a_block_known_only_from_its_calls_and_an_io6_image_has_none(self):
+        img = settled(IP35_6104, 'ip35prom')
+        self.assertEqual([(b.exact, b.bound, b.hits) for b in img.links], [(False, False, 1395)])
+        self.assertEqual(settled(IO6_6156, 'io6prom').links, [])
+
+
 class RealFacts(unittest.TestCase):
     def tables(self, sha):
         return {t['name']: t for t in facts_of(load(sha))['tables']}

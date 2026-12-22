@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import abi as evidence
-from . import binary, corrections, elf, match, regions, source
+from . import binary, corrections, elf, linked, match, regions, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
@@ -79,6 +79,15 @@ def prepare(unit, load=None, alone=False):
     return binary.Image(unit._replace(base=base), alone)
 
 
+def settle(imgs):
+    """Tell each Image where the others of its image sit, so a call into a sibling is not taken for code linked elsewhere,
+    and find the blocks each runs at another address."""
+    for img in imgs:
+        img.siblings = [(o.base & 0x0fffffff, o.size) for o in imgs if o is not img]
+        img.links = []
+        img.links = linked.detect(img)
+
+
 def board_keys(board, segment):
     """Source keys a unit may take board-specific names from: its board's and its platform's, and the same for a
     board-named segment (an IO4 image holds IP19, IP21 and IP25 payloads). None when neither names a board."""
@@ -113,8 +122,9 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     (corrections.load) the map takes before names are matched."""
     functions, objects, stats = [], [], []
     views = {}
-    for unit, symtab in units(an, alone):
-        img = prepare(unit, load, alone)
+    ready = [(unit, symtab, prepare(unit, load, alone)) for unit, symtab in units(an, alone)]
+    settle([img for _, _, img in ready if img])
+    for unit, symtab, img in ready:
         if img is None:
             continue
         keys = board_keys(board, unit.segment)

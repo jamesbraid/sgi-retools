@@ -117,7 +117,7 @@ class Flow:
         if op in (0x10, 0x11, 0x12) and rs == 8:
             return 'branch', i + 1 + _simm(w)
         if op in (2, 3):
-            tgt = self.img.offset(((self.img.base + 4 * (i + 1)) & 0xf0000000) | (w & 0x3ffffff) << 2)
+            tgt = self.img.offset28((w & 0x3ffffff) << 2)
             return ('jump' if op == 2 else 'call'), None if tgt is None else tgt // 4
         if op == 0:
             f = w & 63

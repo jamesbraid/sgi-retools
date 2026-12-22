@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Code a unit copies to RAM and runs there: found from its calls and the copy's constants, never declared, and
+resolved through its link address. MIPS words assembled here (no SGI bytes or text).
+
+Run: python3 tools/prom/tests/test_linked.py
+"""
+import os
+import struct
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from prom.symbols import binary, linked, settle  # noqa: E402
+from test_bounds import BASE, NOP, T0, T1, addiu, lui, pop, push  # noqa: E402
+
+LINK = 0xa0004000
+COUNT = 40
+SIZES = [(7 + (k * 2654435761 >> 7) % 11) * 4 for k in range(COUNT)]     # push, jal and its slot, pop, and more words; no pattern
+OFFS = [sum(SIZES[:k]) for k in range(COUNT + 1)]
+
+
+def jal(target):
+    return 3 << 26 | (target >> 2) & 0x3ffffff
+
+
+def build(constants=True, calls=COUNT - 1):
+    """(bytes, block offset, block end). A boot routine, padding, then COUNT routines that each call the next at its
+    link address; the boot routine builds the copy's source, end and destination when constants is true."""
+    block = 0x80
+    end = block + OFFS[COUNT]
+    words = [*push(), *([x for reg, v in ((T0, BASE + block), (T1, BASE + end), (4, LINK)) for x in (lui(reg, v >> 16), addiu(reg, reg, v & 0xffff))]
+                        if constants else [NOP] * 6), 4 << 21 | 31 << 11 | 9, NOP, *pop()]
+    words += [NOP] * (block // 4 - len(words))
+    for k in range(COUNT):
+        call = jal(LINK + OFFS[k + 1]) if k < calls else NOP
+        words += [*push(), call, NOP, *[addiu(T0, T0, k)] * (SIZES[k] // 4 - 7), *pop()]
+    words += [*push(), *pop(), *[NOP] * 8]       # a routine after the block, and padding
+    return struct.pack('>%dI' % len(words), *words), block, end
+
+
+def image(constants=True, calls=COUNT - 1, alone=True):
+    data, block, end = build(constants, calls)
+    img = binary.Image(binary.Unit('seg', BASE, data, None), alone)
+    settle([img])
+    return img, block, end
+
+
+class Detect(unittest.TestCase):
+    def test_a_block_whose_copy_the_unit_builds_constants_for_is_found_with_its_link_address_and_bound(self):
+        for alone in (True, False):
+            img, block, end = image(alone=alone)
+            self.assertEqual([(b.rom, b.length, b.link, b.exact, b.bound, b.hits) for b in img.links],
+                             [(block, end - block, LINK, True, True, COUNT - 1)])
+
+    def test_each_call_target_starts_a_routine_and_a_call_inside_the_block_resolves_through_the_link_address(self):
+        img, block, end = image()
+        got = binary.find_functions(img, [0])
+        self.assertEqual([s for s in got if block <= s < end], [block + o for o in OFFS[:COUNT]])
+        self.assertEqual(img.offset28((LINK + OFFS[3]) & 0x0fffffff), block + OFFS[3])
+        self.assertIsNone(img.offset28((LINK + OFFS[COUNT]) & 0x0fffffff))
+        funcs = binary.analyse(img, got)
+        self.assertEqual([f.size for f in funcs if f.start == block], [SIZES[0]])
+
+    def test_a_block_with_no_constants_is_found_from_its_calls_alone_with_only_the_bits_a_call_holds(self):
+        img, block, end = image(constants=False)
+        self.assertEqual([(b.rom, b.exact, b.bound, b.link, b.hits) for b in img.links], [(block, False, False, BASE & 0xf0000000 | LINK & 0x0fffffff, COUNT - 1)])
+        self.assertEqual(img.links[0].link28, LINK & 0x0fffffff)
+        self.assertGreaterEqual(img.links[0].rom + img.links[0].length, end - SIZES[-1])
+
+    def test_calls_that_agree_on_no_offset_are_not_a_block(self):
+        words = [w for k in range(12) for w in (*push(), jal(0x3000000 + k * 0x1234 * 4), NOP, *pop())] + [NOP] * 4
+        data = struct.pack('>%dI' % len(words), *words)
+        img = binary.Image(binary.Unit('seg', BASE, data, None), True)
+        settle([img])
+        self.assertEqual(img.links, [])
+
+    def test_calls_into_another_unit_of_the_image_are_not_a_block(self):
+        img, _, _ = image()
+        img.siblings, img.links = [(LINK & 0x0fffffff, 0x1000)], []
+        self.assertEqual(linked.detect(img), [])
+
+    def test_too_few_calls_are_not_a_block(self):
+        img, _, _ = image(calls=linked.MIN_HITS - 2)
+        self.assertEqual(img.links, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

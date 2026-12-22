@@ -3,6 +3,7 @@ strings it refers to, the routines it calls and the constants it builds. No disa
 import struct
 from collections import Counter, namedtuple
 
+from . import linked
 from .bounds import _text, is_insn
 
 MASK32 = 0xffffffff
@@ -33,6 +34,8 @@ class Image:
         self._flow = None
         self.vectors = None     # byte offset where the vector table at the head of the unit ends, once found
         self.vector_starts = frozenset()    # the table's entry points: routines whatever a corrections file says
+        self.siblings = ()      # (low 28 bits of base, size) of the other units of the image: calls into them are not this unit's
+        self.links = None       # linked.Link of each block that runs at another address, once found (see linked.py)
 
     @property
     def flow(self):
@@ -63,8 +66,16 @@ class Image:
         return off if off < self.size else None
 
     def offset28(self, target):
+        """Byte offset in the unit of the 28 bits a jal or j holds: where the unit sits, else where a block that runs at
+        another address sits in it."""
         off = (target - (self.base & 0x0fffffff)) & 0x0fffffff
-        return off if off < self.size else None
+        if off < self.size:
+            return off
+        for b in self.links or ():
+            at = (target - b.link28) & 0x0fffffff
+            if at < b.length:
+                return b.rom + at
+        return None
 
     def string_at(self, off):
         """The NUL-terminated printable text at off, else None."""
@@ -103,7 +114,6 @@ def _end_of(img, start, limit, starts):
     """Index one past the last word of the function that starts at word index start: its first return (or
     tail jump) that no forward branch or jump inside the function passes."""
     words = img.words
-    base = (img.base & 0x0fffffff) >> 2
     reach = start
     i = start
     n = min(len(words), limit)
@@ -118,7 +128,8 @@ def _end_of(img, start, limit, starts):
             if tgt > reach:
                 reach = tgt
         if op == 2:                                  # a forward j to a non-function is a jump inside this one
-            tgt = ((w & 0x3ffffff) - base) & 0x3ffffff
+            off = img.offset28((w & 0x3ffffff) << 2)
+            tgt = -1 if off is None else off // 4
             if i < tgt < len(words) and tgt not in starts:
                 reach = max(reach, tgt)
                 i += 1
@@ -143,6 +154,9 @@ def find_functions(img, extra_starts=()):
     into the code that land on a prologue, and the word after each function's end up to the last called one."""
     words = img.words
     code = img.unit.code or [(0, img.size)]
+    if img.links is None:
+        img.links = []
+        img.links = linked.detect(img)
 
     def in_code(off):
         return off is not None and off % 4 == 0 and any(lo <= off < hi for lo, hi in code)
@@ -178,6 +192,7 @@ def find_functions(img, extra_starts=()):
     for e in extra_starts:
         if in_code(e):
             starts.add(e)
+    starts |= {b.rom for b in img.links if b.exact and in_code(b.rom)}     # the copy's source is the entry it jumps to at the link address
     if img.alone and words and (words[0] >> 26 == 2 or 0 not in starts and words[0] >> 26 == 4 and (words[0] >> 21) & 31 == (words[0] >> 16) & 31):
         head = img.offset28((words[0] & 0x3ffffff) << 2) if words[0] >> 26 == 2 else 4 * (1 + _simm(words[0]))
         if head and in_code(head):         # a unit that begins with a jump or branch to its entry has a header or vectors between

@@ -145,7 +145,7 @@ def symbols(args, index):
 def _units(args, an):
     """[(segment, Image, [(offset, size)], [tail offsets])] for each code unit of the image, from the code file given
     as --map, else from the map "symbols" would make with --corrections applied."""
-    from .symbols import binary, corrections, prepare, units
+    from .symbols import binary, corrections, prepare, settle, units
     given = []
     if args.corrections:
         with open(args.corrections, encoding='utf-8') as f:
@@ -157,8 +157,9 @@ def _units(args, an):
         if mapped.get('image', {}).get('sha256') != an.sha256:
             raise ValueError('%s is a map of another image' % args.map)
     out = []
-    for unit, _ in units(an):
-        img = prepare(unit, int(args.load, 0) if args.load else None)
+    ready = [(unit, prepare(unit, int(args.load, 0) if args.load else None)) for unit, _ in units(an)]
+    settle([img for _, img in ready if img])
+    for unit, img in ready:
         if img is None or args.segment and unit.segment != args.segment:
             continue
         if mapped:
