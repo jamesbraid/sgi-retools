@@ -38,7 +38,7 @@ def edges(img, funcs):
 
 def strings(img, f):
     """The text the routine's constant addresses point at, in address order."""
-    seen, built = regions.scan(img, f.start // 4, (f.start + f.size) // 4)
+    seen, built = regions.scan(img, f.start // 4, (f.start + f.size) // 4)[:2]
     found = {}
     for addr in sorted(set(built.values()) | set(seen)):
         off = img.offset(addr)

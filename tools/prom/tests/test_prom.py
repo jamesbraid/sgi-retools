@@ -367,6 +367,13 @@ class Schema(unittest.TestCase):
         validate(json.loads(json.dumps(self.doc())))
         validate(self.code())
 
+    def test_a_data_entry_may_say_whether_it_is_writable_but_only_with_a_boolean(self):
+        doc = self.code()
+        doc['data'] = [{'address': doc['functions'][0]['address'], 'size': '0x4', 'type': 'unsigned int', 'name': 'v', 'writable': False}]
+        validate(doc)
+        doc['data'][0]['writable'] = 'no'
+        self.refused(doc, 'writable')
+
     def test_an_unknown_version_is_refused_before_anything_else(self):
         for version in (2, 0, '1', True):
             doc = self.doc()

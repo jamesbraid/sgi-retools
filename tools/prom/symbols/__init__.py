@@ -144,10 +144,11 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         if facts is not None:
             found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
             others = [s.load for s in an.segments if s.load and s.name != seg and s.load > img.base]
-            stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()},
+            refs = regions.gather(img, funcs)
+            stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()}, refs=refs,
                         regions=regions.find(img, funcs, img.base + max(f.start + f.size for f in funcs),
                                              min(img.base + img.size + regions.BSS, min(others, default=1 << 64)),
-                                             [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size]))
+                                             [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size], refs))
         stats.append(stat)
     doc = {'schema': 'sgi-prom', 'version': 1, 'kind': 'code', 'tool': {'name': 'promkit', 'revision': revision},
            'image': {'sha256': an.sha256, 'file': file},

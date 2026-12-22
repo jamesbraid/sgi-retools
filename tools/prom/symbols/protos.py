@@ -8,6 +8,7 @@ import re
 import tomllib
 
 from . import abi as evidence
+from . import regions
 
 BASE = {'void': 0, 'char': 1, 'short': 1, 'int': 1, 'long': 1, 'float': 1, 'double': 2, '_Bool': 1}
 QUALS = frozenset({'const', 'volatile', 'signed', 'unsigned', 'short', 'long', 'static', 'extern', 'register'}) | set(BASE)
@@ -349,7 +350,7 @@ def annotate(functions, stats, facts, header):
 
 def data_list(stats, facts, header):
     """The code file's data list: hand-typed regions from the facts first, then the regions the routines' constant
-    addresses led to, minus any that overlap a hand-typed one."""
+    addresses led to, minus any that overlap a hand-typed one. Each gets the writable flag the instructions give it."""
     hand = {}
     for r in facts[1]:
         base = r['type'].split('[')[0]
@@ -362,8 +363,15 @@ def data_list(stats, facts, header):
             if not any(seg == s['segment'] and lo < r['address'] + r['size'] and r['address'] < hi for seg, lo, hi in taken):
                 out.append((s['segment'], r['address'], r['size'], r['type'], r['name']))
     out += [(seg, a, n, r['type'], r['name']) for (seg, a), (n, r) in hand.items()]
-    return [{'address': {'segment': seg, 'address': '0x%x' % a}, 'size': '0x%x' % n, 'type': t, 'name': name}
-            for seg, a, n, t, name in sorted(out)]
+    refs = {}
+    for s in stats:
+        refs.setdefault(s['segment'], regions.Refs()).pool(s['refs'])
+    rows = []
+    for seg, a, n, t, name in sorted(out):
+        row = {'address': {'segment': seg, 'address': '0x%x' % a}, 'size': '0x%x' % n, 'type': t, 'name': name}
+        flag = refs[seg].writable(a, n, t.startswith('char[')) if seg in refs else None
+        rows.append(row if flag is None else dict(row, writable=flag))
+    return rows
 
 
 def finish(doc, stats, facts, header):

@@ -297,6 +297,40 @@ class Data(unittest.TestCase):
         self.assertEqual(got, {base + 0x300: ('char[5]', 5)})
 
 
+class Writable(unittest.TestCase):
+    """A data region is writable when a store resolves into it, read-only when none does and nothing hides one."""
+    A, B, C = BASE + 0x100, BASE + 0x200, BASE + 0x300
+
+    def refs(self, items):
+        data, _ = assemble(items + [('label', 'f'), *ret()])
+        img = binary.Image(binary.Unit('seg', BASE, data.ljust(0x400, b'\0'), None))
+        return regions.gather(img, [binary.Func(0, len(data), (), (), frozenset(), {})])
+
+    def test_a_resolved_store_makes_a_region_writable_and_a_load_does_not(self):
+        r = self.refs([lui(T0, BASE >> 16), i_type(0x2b, T0, V0, 0x100), i_type(0x23, T0, V1, 0x200),
+                       i_type(0x2a, T0, V0, 0x302), i_type(0x28, T0, V0, 0x3f0)])      # sw, lw, swl, sb
+        got = [r.writable(a, n) for a, n in ((self.A, 4), (self.B, 4), (self.C, 4), (self.C + 0x10, 4), (self.C + 0xf0, 1),
+                                             (self.C + 0xf1, 1))]
+        self.assertEqual(got, [True, False, True, False, True, False])
+
+    def test_a_pointer_that_leaves_the_scan_makes_a_table_unknown_but_not_a_string(self):
+        build = [lui(T0, BASE >> 16), addiu(T0, T0, 0x100)]
+        for what, items in (('passed to a call', [*build, move(A0, T0), ('jal', 'f'), NOP]),
+                            ('stored to memory', [*build, i_type(0x2b, SP, T0, 8)]),
+                            ('indexed by an unknown', [*build, T0 << 21 | V0 << 16 | T1 << 11 | 0x21, i_type(0x23, T1, V1, 0)]),
+                            ('held past a branch target', [*build, ('bnez', V0, 'more'), NOP, ('label', 'more'), i_type(0x23, T0, V1, 0)])):
+            r = self.refs(items)
+            self.assertEqual((r.writable(self.A, 16), r.writable(self.A, 16, string=True)), (None, False), what)
+
+    def test_a_store_wins_over_an_escape_and_the_data_list_leaves_unknown_out(self):
+        r = self.refs([lui(T0, BASE >> 16), addiu(A1, T0, 0x100), addiu(A0, T0, 0x200), i_type(0x2b, T0, V0, 0x100), ('jal', 'f'), NOP])
+        stats = [{'segment': 'seg', 'refs': r, 'regions': [{'address': a, 'size': 16, 'type': t, 'name': n} for a, t, n in
+                                                          ((self.A, 'unsigned int', 'a'), (self.B, 'unsigned int', 'b'),
+                                                           (self.C, 'char[16]', 'c'))]}]
+        got = {d['name']: d.get('writable', 'unknown') for d in protos.data_list(stats, ({}, []), protos.Header(''))}
+        self.assertEqual(got, {'a': True, 'b': 'unknown', 'c': False})
+
+
 class Publish(unittest.TestCase):
     """publish reads a facts file and a types header beside the corrections and writes the facts' outputs."""
     setUp, target, publish = (test_publish.PublishTests.__dict__[n] for n in ('setUp', 'target', 'publish'))
