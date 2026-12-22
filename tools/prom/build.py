@@ -8,11 +8,11 @@ import re
 
 from . import analyze, catalog, facts
 from .model import document
-from .publish import PublishError, forbidden_names, line_json, one, scan, TYPES_BANNER
+from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate
 from .symbols import code_document, protos, protosrc, source
 
-CACHE = os.path.join('.cache', 'prom')
+BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
 
 def used_types(prototypes):
@@ -64,7 +64,7 @@ def build(data, name, row=None, trees=(), board=None):
     if bad:
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
-    text = TYPES_BANNER + used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
+    text = BANNER + used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code), name + '.types.h': text,
            name + '.heldout.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))}
     paths, names = {os.path.abspath(t) for t in trees} | {os.path.expanduser('~'), os.path.abspath('.cache')}, set()
