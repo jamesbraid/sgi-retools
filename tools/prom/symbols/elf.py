@@ -60,3 +60,50 @@ def _symbols(data, wide, shoff, shentsize, shnum):
             if n and end > n:
                 out.append((names[n:end].decode('latin-1'), value, sz, info & 15))
     return out
+
+
+def functions(data):
+    """[(name, words)] of the function symbols of a big-endian ELF file that have a size, with the section bytes they
+    name; [] when the file has no section headers. Reads relocatable files and executables alike."""
+    if data[:4] != b'\x7fELF' or len(data) < 64 or data[5] != 2:
+        return []
+    wide = data[4] == 2
+    if wide:
+        shoff, = struct.unpack('>Q', data[40:48])
+        shentsize, shnum = struct.unpack('>HH', data[58:62])
+    else:
+        shoff, = struct.unpack('>I', data[32:36])
+        shentsize, shnum = struct.unpack('>HH', data[46:50])
+    kind, = struct.unpack('>H', data[16:18])
+    if not shoff or shoff + shentsize * shnum > len(data):
+        return []
+    secs = []
+    for i in range(shnum):
+        o = shoff + i * shentsize
+        if wide:
+            _, t, _, addr, off, size, link, _, _, entsize = struct.unpack('>IIQQQQIIQQ', data[o:o + 64])
+        else:
+            _, t, _, addr, off, size, link, _, _, entsize = struct.unpack('>IIIIIIIIII', data[o:o + 40])
+        secs.append((t, addr, off, size, link, entsize))
+    out = []
+    for t, _, off, size, link, entsize in secs:
+        if t != SHT_SYMTAB or not entsize or link >= len(secs):
+            continue
+        names = data[secs[link][2]:secs[link][2] + secs[link][3]]
+        for k in range(size // entsize):
+            o = off + k * entsize
+            if wide:
+                n, info, _, shndx, value, sz = struct.unpack('>IBBHQQ', data[o:o + 24])
+            else:
+                n, value, sz, info, _, shndx = struct.unpack('>IIIBBH', data[o:o + 16])
+            if info & 15 != 2 or not sz or sz % 4 or not 0 < shndx < len(secs) or secs[shndx][0] != 1 or not n:
+                continue
+            _, addr, soff, ssize, _, _ = secs[shndx]
+            at = value - (0 if kind == 1 else addr)
+            if at < 0 or at + sz > ssize:
+                continue
+            body = data[soff + at:soff + at + sz]
+            end = names.find(b'\0', n)
+            if len(body) == sz and end > n:
+                out.append((names[n:end].decode('latin-1'), struct.unpack('>%dI' % (sz // 4), body)))
+    return out

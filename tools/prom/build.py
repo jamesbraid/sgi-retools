@@ -10,7 +10,7 @@ from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate
-from .symbols import code_document, protos, protosrc, source
+from .symbols import code_document, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -45,8 +45,9 @@ def source_prototypes(tree, header, doc, stats):
     return found, skipped
 
 
-def build(data, name, row=None, trees=(), board=None):
-    """({file name: text}, report) for one image. trees are source directories, a sibling platform's included.
+def build(data, name, row=None, trees=(), board=None, elfs=()):
+    """({file name: text}, report) for one image. trees are source directories, a sibling platform's included. elfs are the
+    bytes of shipped ELF files with symbols, whose functions name the routines that have the same body.
     Raises ContainerError, ValueError, SchemaError or PublishError."""
     an = analyze(data)
     files = {i: 'segments/%s.bin' % s.name for i, s in enumerate(an.segments)}
@@ -56,6 +57,7 @@ def build(data, name, row=None, trees=(), board=None):
     idx = source.build(*trees) if trees else source.Index().finish()
     board = board or (row['board'] if row else None)
     code, stats = code_document(an, name, idx, '', None, board, (), ({}, []), alone=True)
+    named = shipped.apply(an, code, elfs) if elfs else 0
     name_unnamed(code)
     header = protos.Header('')
     routines, skipped = source_prototypes(protosrc.Tree(*trees), header, code, stats) if trees else ({}, {})
@@ -74,6 +76,6 @@ def build(data, name, row=None, trees=(), board=None):
         names |= forbidden_names(t)
     for fname, body in out.items():
         scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.types.h')) else (), fname)
-    report.update(sha256=hashlib.sha256(data).hexdigest(), skipped=skipped, stats=stats,
+    report.update(sha256=hashlib.sha256(data).hexdigest(), skipped=skipped, stats=stats, shipped=named,
                   corrections=sum(s['corrections'] for s in stats))
     return out, report

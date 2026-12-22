@@ -271,6 +271,11 @@ def dossier(args, index):
     return 0
 
 
+def _elfs(args):
+    """The bytes of the files --symbols names."""
+    return [_read(p) for p in args.symbols or ()]
+
+
 def build(args, index):
     """Everything about an image that its instructions say, and with --source its names and prototypes: the files publish writes."""
     from . import build as pipeline
@@ -282,15 +287,15 @@ def build(args, index):
     board = args.board or (row['board'] if row else None)
     if args.source and not board:
         print('promkit: board unknown (not in the PROM index, no --board): every board\'s source is a candidate', file=sys.stderr)
-    out, report = pipeline.build(data, name, row, [os.path.abspath(t) for t in args.source or ()], board)
+    out, report = pipeline.build(data, name, row, [os.path.abspath(t) for t in args.source or ()], board, _elfs(args))
     where = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
     for fname, text in out.items():
         write(os.path.join(where, fname), text)
         print(os.path.join(where, fname))
     n = report['counts']
-    print('%d boundary corrections; %d routines, %d with a prototype (%d from source, %d of those held out), %d without' % (
-        report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'] + n['source'], n['source'], n['held'], n['none']),
-        file=sys.stderr)
+    print('%d boundary corrections; %d routines, %d with a prototype (%d from source, %d of those held out), %d without%s' % (
+        report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'] + n['source'], n['source'], n['held'], n['none'],
+        '; %d named from ELF symbols' % report['shipped'] if args.symbols else ''), file=sys.stderr)
     return 0
 
 
@@ -303,7 +308,8 @@ def measure(args, index):
     other = m.load(args.other)
     if other.get('image', {}).get('sha256') != an.sha256:
         raise ValueError('%s is a code file of another image' % args.other)
-    out, _ = pipeline.build(data, os.path.basename(args.image), row, [os.path.abspath(t) for t in args.source or ()], args.board or (row['board'] if row else None))
+    out, _ = pipeline.build(data, os.path.basename(args.image), row, [os.path.abspath(t) for t in args.source or ()], args.board or (row['board'] if row else None),
+                            _elfs(args))
     name = os.path.basename(args.image)
     held = lambda text: json.loads(text) if text.strip() else []        # noqa: E731
     other_held = os.path.join(os.path.dirname(args.other), name + '.heldout.json')
@@ -413,6 +419,7 @@ def main(argv=None):
     s.add_argument('image')
     s.add_argument('--source', action='append', help='a directory of C and assembly source to take names and prototypes from (repeatable; a sibling platform\'s is fine)')
     s.add_argument('--board', help='board whose source may name routines, e.g. ip35 (default: the PROM index row of the image)')
+    s.add_argument('--symbols', action='append', help='a shipped ELF file with symbols (a standalone program built from the same libraries) whose functions name the routines with the same body (repeatable)')
     s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
@@ -421,6 +428,7 @@ def main(argv=None):
     s.add_argument('other', help='the code file to compare with (a heldout file beside it is counted too)')
     s.add_argument('--source', action='append', help='as for build')
     s.add_argument('--board', help='as for build')
+    s.add_argument('--symbols', action='append', help='as for build')
     s.add_argument('--json', action='store_true')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')

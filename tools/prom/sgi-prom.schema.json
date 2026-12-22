@@ -103,7 +103,7 @@
       "properties": {
         "kind": {"enum": ["function", "data", "tail"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
         "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
-        "method": {"enum": ["image-symtab", "string-anchor", "data-table", "call-graph", "constant", "facts", "address"]},
+        "method": {"enum": ["image-symtab", "symtab-match", "string-anchor", "data-table", "call-graph", "constant", "facts", "address"]},
         "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out."},
         "confidence": {"type": "integer"}, "departures": {"type": "object"}
       }
