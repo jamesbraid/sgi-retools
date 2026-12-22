@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-from . import binary, elf, match, source
+from . import binary, corrections, elf, match, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
@@ -76,9 +76,11 @@ def board_keys(board, segment):
     return frozenset(keys) or None
 
 
-def analyse_unit(img, idx, symtab):
-    """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols) for one image."""
+def analyse_unit(img, idx, symtab, segment='', fixes=()):
+    """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols) for one image, with the
+    corrections for its segment applied."""
     funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
+    funcs = corrections.apply(img, funcs, fixes, segment)
     own = {}
     for name, value, size, typ in symtab:
         off = img.offset(value & 0xffffffff) if value else None
@@ -87,9 +89,10 @@ def analyse_unit(img, idx, symtab):
     return funcs, match.Matcher(idx, img, funcs).run(), own
 
 
-def code_document(an, file, idx, revision, load=None, board=None):
+def code_document(an, file, idx, revision, load=None, board=None, fixes=()):
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
-    any board but the image's own (or its segment's) are never candidates."""
+    any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
+    (corrections.load) the map takes before names are matched."""
     functions, objects, stats = [], [], []
     views = {}
     for unit, symtab in units(an):
@@ -99,14 +102,14 @@ def code_document(an, file, idx, revision, load=None, board=None):
         keys = board_keys(board, unit.segment)
         if keys not in views:
             views[keys] = idx if keys is None else idx.view(keys)
-        funcs, m, sym = analyse_unit(img, views[keys], symtab)
+        funcs, m, sym = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
         starts = {f.start for f in funcs}
         seg = unit.segment
         mine, data = [], []
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
                 'boards': sorted(keys) if keys else None}
         for f in funcs:
-            e = {'kind': 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
+            e = {'kind': 'tail' if f.tail else 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
                  'size': hexs(f.size), 'grade': 'unknown'}
             if f.start in sym:
                 name, _, _ = sym[f.start]
@@ -152,8 +155,12 @@ def command(args, data, catalog=None):
     board = args.board or (row['board'] if row else None)
     if not board:
         print('promkit: board unknown (not in the PROM index, no --board): every board\'s source is a candidate', file=sys.stderr)
+    fixes = []
+    if args.corrections:
+        with open(args.corrections, encoding='utf-8') as f:
+            fixes = corrections.load(f.read(), an.sha256)
     doc, stats = code_document(an, name, source.build(args.source), tool_revision(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__)))), int(args.load, 0) if args.load else None, board)
+        os.path.abspath(__file__)))), int(args.load, 0) if args.load else None, board, fixes)
     validate(doc)
     out = args.out or os.path.join('.cache', 'prom', an.sha256[:16])
     os.makedirs(out, exist_ok=True)

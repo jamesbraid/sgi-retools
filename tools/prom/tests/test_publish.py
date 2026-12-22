@@ -89,6 +89,31 @@ class PublishTests(unittest.TestCase):
             gen = os.path.join(fw, 'ip32', 'generated')
             self.assertEqual(cli.main(['validate', *(os.path.join(gen, n) for n in sorted(os.listdir(gen)))]), 0)
 
+    def test_a_corrections_file_is_applied_and_one_for_another_image_fails_it(self):
+        t = self.target('a')
+        self.assertEqual(self.publish(t).returncode, 0)
+        fw = os.path.join(t, 'software', 'firmware')
+        code = os.path.join(fw, 'ip32', 'generated', 'blob.img.code.json')
+        with open(code) as f:
+            funcs = json.load(f)['functions']
+        first, last = funcs[0], funcs[-1]
+        fixes = os.path.join(fw, 'ip32', 'corrections', 'blob.img.toml')
+        os.makedirs(os.path.dirname(fixes))
+        for sha, ok in ((hashlib.sha256(self.data).hexdigest(), True), ('0' * 64, False)):
+            with open(fixes, 'w') as f:
+                f.write('sha256 = "%s"\n\n[[remove]]\nsegment = "%s"\naddress = "%s"\n' % (
+                    sha, last['address']['segment'], last['address']['address']))
+            r = self.publish(t)
+            with open(os.path.join(fw, 'generated-index.json')) as f:
+                entry, = json.load(f)['images']
+            with open(code) as f:
+                starts = [x['address']['address'] for x in json.load(f)['functions']]
+            if ok:
+                self.assertEqual((r.returncode, entry['steps'][-1], last['address']['address'] in starts), (0, 'corrections', False))
+                self.assertIn(first['address']['address'], starts)
+            else:
+                self.assertEqual((r.returncode, 'failed' in entry), (1, True))
+
     def test_no_path_or_source_file_name_is_written(self):
         t = self.target('a')
         self.assertEqual(self.publish(t).returncode, 0)

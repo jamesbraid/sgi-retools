@@ -321,6 +321,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit identify IMAGE... [--cat
 retools/tools/re-run python3 retools/tools/prom/promkit unpack IMAGE [--out DIR] [--catalog FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit facts IMAGE [--out DIR] [--catalog FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit layouts [--out DIR] [--check]
+retools/tools/re-run python3 retools/tools/prom/promkit bounds IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--out FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
@@ -346,6 +347,16 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   are beside `--sn2-prom`. The OBJECT is the image the manifest describes. `--program` picks one of the manifest's Ghidra programs when there are several
   (each CPU payload of an IO4 container is its own program). `--facts` defaults to the `.prom.json` file's own tables and strings.
 
+- `bounds IMAGE` checks a routine map against the image's instructions and exits 1 when entries need correcting. The
+  map is `--map` (a code file of the same image) or what `symbols` would make, with `--corrections` applied first.
+  It follows each entry's branches, jumps and `sltiu`-bounded jump tables, and reports an entry that falls into or
+  is branched to by other routines (`merge`, or `tail` when several share it), a branch into the middle of another
+  entry (`split` and `tail`), and an entry nothing reaches that is not code (`remove`, or `trim` of the stack
+  pops or text before its first real word). `--out` writes the findings as a corrections file.
+- Corrections live beside the generated files as `software/firmware/<family>/corrections/<image>.toml`, keyed by the
+  image's sha256; `publish` and `symbols --corrections` apply them to the map before names are matched. The kinds
+  and the refusal of one that no longer fits are in `tools/prom/symbols/corrections.py`. A shared tail is written
+  as `"kind": "tail"` in the code file.
 - `publish --target REPO --source TREE` runs identify, unpack, facts and symbols for every image in the PROM index and
   writes `software/firmware/<family>/generated/<image>.prom.json` and `.code.json`, plus
   `software/firmware/generated-index.json` (image, family, sha256, version, which steps ran, tool commit), into REPO.

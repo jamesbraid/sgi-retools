@@ -13,10 +13,11 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate
-from .symbols import code_document, source
+from .symbols import code_document, corrections, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
+CORRECTIONS = 'corrections'     # <family>/corrections/<image>.toml: boundary corrections the map takes (symbols/corrections.py)
 # Catalogue board -> the chips family directory its pages live in. Boards that share a monitor or a carrier
 # share a directory (ip12 and ip6 with ip20, ip19 with io4, l1 and l2 as l1-sysco); the reasons are in the commits.
 FAMILY = {'io4': 'io4', 'ip19': 'io4', 'ip17': 'ip17', 'ip12': 'ip20', 'ip20': 'ip20', 'ip22': 'ip22', 'ip24': 'ip22', 'ip26': 'ip22',
@@ -101,7 +102,7 @@ def scan(text, paths, names, label):
             raise PublishError('%s: carries a source file name' % label)
 
 
-def process(row, data, idx, revision, paths, names, family):
+def process(row, data, idx, revision, paths, names, family, fixes=()):
     """(entry, {file name: text}) for one image. Raises ContainerError, ValueError or SchemaError on a bad one."""
     an = analyze(data)
     name = os.path.basename(row['name'])
@@ -109,15 +110,25 @@ def process(row, data, idx, revision, paths, names, family):
     prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS}, '')
     prom['tables'], prom['strings'] = facts.find(an.segments)
     validate(prom)
-    code, _ = code_document(an, name, idx, '', None, row['board'])
+    code, _ = code_document(an, name, idx, '', None, row['board'], fixes)
     validate(code)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code)}
     for fname, text in out.items():
         scan(text, paths, names if fname.endswith('.code.json') else (), fname)
     entry = {'image': name, 'family': family, 'board': row['board'], 'version': row['version'], 'rev': row['rev'],
              'sha256': an.sha256, 'size': an.size, 'container': '>'.join(an.containers), 'byte_order': an.byte_order,
-             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'], 'tool': revision}
+             'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols'] + (['corrections'] if fixes else []),
+             'tool': revision}
     return entry, out
+
+
+def load_fixes(fw, family, name, sha256):
+    """The image's boundary corrections, or [] when it has none."""
+    try:
+        with open(os.path.join(fw, family, CORRECTIONS, name + '.toml'), encoding='utf-8') as f:
+            return corrections.load(f.read(), sha256)
+    except FileNotFoundError:
+        return []
 
 
 def write(path, text):
@@ -169,7 +180,7 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
             if data is None:
                 entries[key] = dict(base, skipped='not held: unpublished and not found under --images or --held')
                 continue
-            entry, out = process(row, data, idx, revision, paths, names, family)
+            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']))
         except (ContainerError, ValueError, SchemaError, PublishError, OSError) as e:
             entries[key] = dict(base, failed=str(e))
             warn('%s: %s' % (name, e))

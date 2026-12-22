@@ -5,7 +5,7 @@ from collections import Counter, namedtuple
 
 MASK32 = 0xffffffff
 Unit = namedtuple('Unit', 'segment base data code')       # code: [(lo, hi)] byte offsets, or None for all of it
-Func = namedtuple('Func', 'start size strings calls consts pos')
+Func = namedtuple('Func', 'start size strings calls consts pos tail', defaults=(False,))
 
 
 def phys(addr):

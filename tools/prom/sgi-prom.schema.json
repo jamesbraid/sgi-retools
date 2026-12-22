@@ -98,10 +98,10 @@
       }
     },
     "symbol": {
-      "description": "A routine or data object at an address. name, method and confidence appear together once something names it; confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
+      "description": "A routine or data object at an address; kind tail is code several routines share, not a routine of its own. name, method and confidence appear together once something names it; confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
       "type": "object", "additionalProperties": false, "required": ["address", "grade"],
       "properties": {
-        "kind": {"enum": ["function", "data"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
+        "kind": {"enum": ["function", "data", "tail"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
         "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
         "method": {"enum": ["image-symtab", "string-anchor", "data-table", "call-graph", "constant"]},
         "confidence": {"type": "integer"}, "departures": {"type": "object"}

@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -141,6 +141,42 @@ def symbols(args, index):
     return command(args, _read(args.image), index)
 
 
+def bounds(args, index):
+    from .symbols import binary, bounds as check, corrections, prepare, units
+    an = analyze(_read(args.image))
+    given = []
+    if args.corrections:
+        with open(args.corrections, encoding='utf-8') as f:
+            given = corrections.load(f.read(), an.sha256)
+    mapped = None
+    if args.map:
+        with open(args.map, encoding='utf-8') as f:
+            mapped = json.load(f)
+        if mapped.get('image', {}).get('sha256') != an.sha256:
+            raise ValueError('%s is a map of another image' % args.map)
+    found = []
+    for unit, _ in units(an):
+        img = prepare(unit, int(args.load, 0) if args.load else None)
+        if img is None or args.segment and unit.segment != args.segment:
+            continue
+        if mapped:
+            fns = [f for f in mapped['functions'] if f['address']['segment'] == unit.segment]
+            entries = [(int(f['address']['address'], 16) - img.base, int(f['size'], 16)) for f in fns]
+            tails = [s for (s, _), f in zip(entries, fns) if f.get('kind') == 'tail']
+        else:
+            funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
+            funcs = corrections.apply(img, funcs, given, unit.segment)
+            entries, tails = [(f.start, f.size) for f in funcs], [f.start for f in funcs if f.tail]
+        findings = check.check(img, entries, tails)
+        for f in findings:
+            print('%s 0x%x %s' % (f.kind, img.base + f.address, f.why))
+        found += corrections.records(findings, img, unit.segment)
+    if args.out and found:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(corrections.dump(an.sha256, found))
+    return 1 if found else 0
+
+
 def check_files(args, index):
     status = 0
     for path in args.files:
@@ -186,8 +222,16 @@ def main(argv=None):
     s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
     s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
     s.add_argument('--board', help='board whose source may name routines, e.g. ip22 (default: the PROM index row of the image)')
+    s.add_argument('--corrections', help='boundary corrections to apply to the map (see tools/prom/symbols/corrections.py)')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
+    s = sub.add_parser('bounds', help='check the routine map of an image against its instructions; exit 1 when entries need correcting')
+    s.add_argument('image')
+    s.add_argument('--map', help='a code file to check (default: the map promkit symbols would make, with --corrections applied)')
+    s.add_argument('--segment', help='only this segment')
+    s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
+    s.add_argument('--corrections', help='a corrections file the default map takes first')
+    s.add_argument('--out', help='write the findings as a corrections file')
     s = sub.add_parser('publish', help="write every catalogued image's prom.json and code.json into a repository")
     s.add_argument('--target', required=True, help='repository root; output goes under software/firmware/<family>/generated/')
     s.add_argument('--source', required=True, help='directory of C and assembly source to take routine names from')
@@ -205,10 +249,10 @@ def main(argv=None):
         if args.cmd == 'publish':
             from . import publish
             return publish.command(args, catalog.rows(args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr)))
-        index = None if args.cmd in ('validate', 'layouts') else catalog.load(
+        index = None if args.cmd in ('validate', 'layouts', 'bounds') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
-                'symbols': symbols, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+                'symbols': symbols, 'bounds': bounds, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2

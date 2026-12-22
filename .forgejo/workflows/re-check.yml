@@ -96,6 +96,7 @@ jobs:
           python3 tools/prom/promkit layouts --check
           python3 tools/prom/tests/test_real_images.py
           python3 tools/prom/tests/test_symbols.py
+          python3 tools/prom/tests/test_bounds.py
           python3 tools/prom/tests/test_publish.py
       - name: Run the IA-64 processor table tests
         run: |
