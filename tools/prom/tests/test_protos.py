@@ -331,6 +331,33 @@ class Writable(unittest.TestCase):
         self.assertEqual(got, {'a': True, 'b': 'unknown', 'c': False})
 
 
+class WritableReach(unittest.TestCase):
+    """A region a store can reach through $gp or through a pointer held in memory is not read-only."""
+    GP, A = 28, BASE + 0x200
+
+    def refs(self, body, tail=b''):
+        """Gather a routine that builds $gp, then another that does not and runs body."""
+        build = [lui(self.GP, BASE >> 16), addiu(self.GP, self.GP, 0), *ret()]       # gp = BASE
+        words = [*build, *body, *ret()]
+        raw = struct.pack('>%dI' % len(words), *words).ljust(0x200, b'\0') + b'\0' * 0x100 + tail
+        img = binary.Image(binary.Unit('seg', BASE, raw, None))
+        return regions.gather(img, [binary.Func(0, 4 * len(build), (), (), frozenset(), {}),
+                                    binary.Func(4 * len(build), 4 * (len(words) - len(build)), (), (), frozenset(), {})])
+
+    def test_a_store_relative_to_gp_resolves_into_the_region(self):
+        r = self.refs([i_type(0x2b, self.GP, V0, 0x200)])
+        self.assertEqual(r.writable(self.A, 4), True)
+
+    def test_the_address_of_a_gp_relative_variable_passed_on_makes_it_unknown(self):
+        r = self.refs([addiu(A0, self.GP, 0x200), 3 << 26 | (BASE >> 2) & 0x3ffffff, NOP])
+        self.assertEqual(r.writable(self.A, 4), None)
+
+    def test_a_pointer_the_data_holds_makes_its_target_unknown(self):
+        r = self.refs([], tail=struct.pack('>I', self.A))
+        self.assertEqual((r.writable(self.A, 4), r.writable(self.A, 4, string=True)), (None, False))
+        self.assertEqual(r.writable(self.A + 0x40, 4), False)
+
+
 class Publish(unittest.TestCase):
     """publish reads a facts file and a types header beside the corrections and writes the facts' outputs."""
     setUp, target, publish = (test_publish.PublishTests.__dict__[n] for n in ('setUp', 'target', 'publish'))

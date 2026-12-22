@@ -122,7 +122,7 @@
         "functions": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "data": {
-          "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one). writable is true when a store instruction resolves into the object, false when none does and no pointer to it escapes the scan, and absent when a write through such a pointer would be invisible.",
+          "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one). writable is true when a store instruction resolves into the object, false when none does and no pointer to it escapes the scan or is held in the image's data, and absent when a write through such a pointer would be invisible.",
           "type": "array",
           "items": {"type": "object", "additionalProperties": false, "required": ["address", "size", "type", "name"],
                     "properties": {"address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex"},

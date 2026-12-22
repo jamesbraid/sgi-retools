@@ -92,7 +92,7 @@ def scan(img, start, end):
     words = img.words
     wide = img.base >> 32 != 0
     mask = M64 if wide else MASK32
-    reg, lost = {}, {}
+    reg, lost = ({28: img.gp & mask} if img.gp is not None else {}), {}        # $gp holds one value for the whole image
     seen, built, stores, escapes = defaultdict(set), {}, [], set()
     stops = _targets(img, start, end)
     clear = pend = -1
@@ -100,7 +100,7 @@ def scan(img, start, end):
     out = ()
 
     def forget(keep=()):
-        for r in [r for r in reg if r not in keep]:
+        for r in [r for r in reg if r not in keep and r != 28]:
             lost[r] = reg.pop(r)
 
     def reaches(regs):
@@ -207,9 +207,32 @@ class Refs:
         return None if at < len(esc) and esc[at] < addr + size else False
 
 
+def pointers(img, funcs):
+    """The words of the unit outside funcs that hold an address inside the unit or its zero-filled data: a routine can
+    load one and write through it, which no scan of the routines sees."""
+    wide = img.base >> 32 != 0
+    mask = M64 if wide else MASK32
+    lo, hi = img.base & mask, (img.base + img.size + BSS) & mask
+    covered = bytearray(len(img.words))
+    for f in funcs:
+        covered[f.start // 4:(f.start + f.size) // 4] = b'\1' * (f.size // 4)
+    out = set()
+    for i, w in enumerate(img.words):
+        if covered[i]:
+            continue
+        if lo <= w < hi and not wide:
+            out.add(w)
+        elif wide and i % 2 == 0 and i + 1 < len(img.words):
+            v = w << 32 | img.words[i + 1]
+            if lo <= v < hi:
+                out.add(v)
+    return out
+
+
 def gather(img, funcs):
-    """The Refs of the funcs (binary.Func) of one unit."""
+    """The Refs of the funcs (binary.Func) of one unit, with the pointers the unit holds in its data."""
     refs = Refs()
+    refs.escapes |= pointers(img, funcs)
     for f in funcs:
         a = f.start // 4
         seen, built, stores, escapes = scan(img, a, a + f.size // 4)
