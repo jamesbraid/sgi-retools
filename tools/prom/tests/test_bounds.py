@@ -78,8 +78,8 @@ def assemble(items):
     for it in items:
         if isinstance(it, int):
             words.append(it)
-        elif it[0] == 'jal':
-            words.append(3 << 26 | ((BASE + at[it[1]]) >> 2) & 0x3ffffff)
+        elif it[0] in ('jal', 'j'):
+            words.append((3 if it[0] == 'jal' else 2) << 26 | ((BASE + at[it[1]]) >> 2) & 0x3ffffff)
         elif it[0] == 'b':
             words.append(i_type(4, 0, 0, (at[it[1]] - len(words) * 4 - 4) // 4))
         elif it[0] == 'bal':
@@ -229,6 +229,15 @@ class Findings(unittest.TestCase):
                                           ('label', 'b'), *push(), ('bnez', A0, 'mid'), NOP, *pop()]
         img, ents, at = unit(items, ['main', 'a', 'dead', 'b'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['dead'], None)])
+
+    def test_an_entry_a_jump_in_unwalked_code_names_is_not_removed(self):
+        items = main_calling('a') + [('label', 'a'), *push(), *pop(), ('j', 'handler'), NOP, ('label', 'handler'), *pop()]
+        img, ents, at = unit(items, ['main', 'a', 'handler'])
+        self.assertEqual(bounds.check(img, ents), [])
+        self.assertEqual(kinds(bounds.check(img, ents[:2] + [(at['handler'], 12)])), [])
+        items = [i for i in items if i != ('j', 'handler')]
+        img, ents, at = unit(items, ['main', 'a', 'handler'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['handler'], None)])
 
     def test_stack_given_back_before_a_routine_starts_is_trimmed_off(self):
         items = main_calling('a') + [('label', 'a'), *push(), JR_RA, NOP,

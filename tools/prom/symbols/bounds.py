@@ -299,14 +299,17 @@ class Flow:
 
 
 def references(flow, starts):
-    """{entry word: {how: words that name it}} for the ways code or data outside the flow names an entry: call (jal,
-    bal), pointer (a word holding its address) and address (lui with addiu or ori building it)."""
+    """{entry word: {how: words that name it}} for the ways code or data outside the flow names an entry: jump (j, as
+    in a vector table the walk never enters), call (jal, bal), pointer (a word holding its address) and address (lui
+    with addiu or ori building it)."""
     img, words = flow.img, flow.words
     out = defaultdict(lambda: defaultdict(set))
     for i in range(flow.n):
         k, t = flow.op(i)
         if k == 'call' and t in starts:
             out[t]['call'].add(i)
+        if k == 'jump' and t in starts:
+            out[t]['jump'].add(i)
         w = words[i]
         if w & 3 == 0 and w > 0x10000:
             off = img.offset(w)
