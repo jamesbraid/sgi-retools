@@ -4,13 +4,18 @@ start, and which bytes are not code. MIPS words assembled here (no SGI bytes or 
 
 Run: python3 tools/prom/tests/test_alone.py
 """
+import gzip
 import os
+import struct
 import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from prom.symbols import binary  # noqa: E402
+from prom import analyze  # noqa: E402
+from prom.payloads import extents  # noqa: E402
+from prom.symbols import binary, not_code, units  # noqa: E402
+from test_symbols import link, sample_blob  # noqa: E402
 from test_bounds import A0, BASE, JR_RA, NOP, T0, T1, addiu, assemble, i_type, jr, sltiu  # noqa: E402
 
 
@@ -38,6 +43,44 @@ class Ends(unittest.TestCase):
                  ('label', 'done'), JR_RA, NOP, ('label', 'table'), ('word', 'case0'), ('word', 'case1')]
         img, at = image(items)
         self.assertEqual(end(img), at['table'])
+
+
+class Extents(unittest.TestCase):
+    def test_a_gzip_stream_and_text_are_found_with_their_extents(self):
+        body = gzip.compress(bytes(range(256)) * 8, mtime=0)
+        data = struct.pack('>2I', JR_RA, NOP) + body + b'\0' * 6 + b'a long enough string to count, and more\0\0\0' + struct.pack('>I', JR_RA)
+        found = extents.find(data)
+        self.assertEqual([(o, n, k) for o, n, k in found if k == 'gzip'], [(8, len(body), 'gzip')])
+        text, = [e for e in found if e[2] == 'text']
+        self.assertIn(b'long enough', data[text[0]:text[0] + text[1]])
+        self.assertLess(text[0] + text[1], len(data))
+
+    def test_an_elf_file_is_found_by_its_headers(self):
+        ehdr = bytearray(52)
+        ehdr[:7] = b'\x7fELF\x01\x02\x01'
+        struct.pack_into('>II', ehdr, 28, 52, 0)
+        struct.pack_into('>HHHH', ehdr, 42, 32, 1, 40, 0)
+        phdr = struct.pack('>8I', 1, 84, 0, 0, 16, 16, 5, 4)
+        elf = bytes(ehdr) + phdr + b'\0' * 16
+        data = struct.pack('>2I', JR_RA, NOP) + elf + struct.pack('>2I', JR_RA, NOP)
+        self.assertEqual(extents.find(data), [(8, len(elf), 'elf')])
+
+    def test_words_that_only_look_like_text_to_a_byte_test_are_code(self):
+        moves = [0x44213000, 0x44243800, 0x44254000, 0x44264800, 0x44225000, 0x44235800, 0x442c6000, JR_RA, NOP]
+        self.assertEqual(extents.find(struct.pack('>9I', *moves)), [])
+
+    def test_code_ranges_leave_out_the_extents_and_only_for_a_map_made_alone(self):
+        body = gzip.compress(b'x' * 4096, mtime=0)
+        data = struct.pack('>2I', JR_RA, NOP) + body + b'\0' * (-len(body) % 4) + struct.pack('>2I', JR_RA, NOP)
+        self.assertEqual(not_code(data), [(0, 8), (8 + len(body), len(data))])
+        self.assertEqual(not_code(struct.pack('>2I', JR_RA, NOP)), None)
+
+    def test_a_unit_made_alone_does_not_cover_a_payload_in_its_segment(self):
+        code = link(sample_blob)[0]
+        an = analyze(code + gzip.compress(b'x' * 4096, mtime=0))
+        unit, = [u for u, _ in units(an, True)]
+        self.assertTrue(unit.code and all(hi <= len(code) for _, hi in unit.code))
+        self.assertIsNone([u for u, _ in units(an)][0].code)
 
 
 if __name__ == '__main__':

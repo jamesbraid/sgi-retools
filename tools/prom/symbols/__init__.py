@@ -21,9 +21,10 @@ def hexs(n):
     return '0x%x' % n
 
 
-def units(an):
+def units(an, alone=False):
     """[(binary.Unit, symtab)] for each code-looking part of each segment of an Analysis. A segment with
-    regions is laid out at the regions' addresses; an ELF payload at its program headers'."""
+    regions is laid out at the regions' addresses; an ELF payload at its program headers'. A map made alone
+    takes the stretches of a flat segment that are compressed streams, ELF files or text as not code."""
     out = []
     for seg in an.segments:
         if 'cpu' in seg.extra:      # controller firmware is not MIPS code
@@ -45,8 +46,19 @@ def units(an):
             out.append((binary.Unit(seg.name, lo, bytes(mem), [(r['address'] - lo, r['address'] - lo + r['length'])
                                                                for r in code]), []))
             continue
-        out.append((binary.Unit(seg.name, seg.load, data, None), []))
+        out.append((binary.Unit(seg.name, seg.load, data, not_code(data) if alone else None), []))
     return out
+
+
+def not_code(data):
+    """The byte ranges of data left when payloads.extents is taken out, or None when there are none."""
+    from ..payloads import extents
+    found, at, code = extents.find(data), 0, []
+    for off, length, _ in found:
+        if off > at:
+            code.append((at, off))
+        at = off + length
+    return code + [(at, len(data))] if found and at < len(data) else code or None
 
 
 def prepare(unit, load=None, alone=False):
@@ -101,7 +113,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     (corrections.load) the map takes before names are matched."""
     functions, objects, stats = [], [], []
     views = {}
-    for unit, symtab in units(an):
+    for unit, symtab in units(an, alone):
         img = prepare(unit, load, alone)
         if img is None:
             continue
