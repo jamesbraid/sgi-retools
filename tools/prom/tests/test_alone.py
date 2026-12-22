@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze  # noqa: E402
 from prom.payloads import extents  # noqa: E402
-from prom.symbols import binary, not_code, units  # noqa: E402
+from prom.symbols import binary, corrections, not_code, units  # noqa: E402
 from test_symbols import link, sample_blob  # noqa: E402
 from test_bounds import A0, BASE, JR_RA, NOP, T0, T1, addiu, assemble, i_type, jr, main_calling, pop, push, sltiu  # noqa: E402
 
@@ -85,6 +85,40 @@ class Starts(unittest.TestCase):
         got = binary.find_functions(img, [0])
         self.assertEqual(got[:4], [0, at['reset'], at['one'], at['two']])
         self.assertEqual([(f.start, f.size) for f in binary.analyse(img, got)][0], (0, at['reset']))
+
+    VECTORS = [('j', 'reset'), NOP, ('j', 'one'), NOP, NOP, NOP, ('j', 'two'), NOP, *[NOP] * 3, ('label', 'reset'), *push(), *pop(),
+               ('label', 'one'), addiu(T0, T0, 1), JR_RA, NOP, ('label', 'two'), addiu(T1, T1, 1), JR_RA, NOP]
+
+    def test_a_map_a_corrections_file_will_fix_starts_the_same_vector_routines(self):
+        alone, at = image(self.VECTORS)
+        fixed, _ = image(self.VECTORS, alone=False)
+        got = binary.find_functions(fixed, [0])
+        self.assertEqual(got[:4], [0, at['reset'], at['one'], at['two']])
+        self.assertEqual((fixed.vectors, fixed.vector_starts), (at['reset'], {0, at['reset'], at['one'], at['two']}))
+        self.assertEqual([(f.start, f.size) for f in binary.analyse(fixed, got)][:2], [(0, at['reset']), (at['reset'], at['one'] - at['reset'])])
+
+    def test_a_vector_that_is_a_stub_jumping_on_starts_a_routine_where_it_goes(self):
+        items = [('j', 'reset'), NOP, ('j', 'stub'), NOP, NOP, NOP, ('j', 'two'), NOP, *[NOP] * 3, ('label', 'reset'), *push(), *pop(),
+                 ('label', 'stub'), ('j', 'handler'), NOP, ('label', 'two'), addiu(T1, T1, 1), JR_RA, NOP,
+                 ('label', 'handler'), addiu(T0, T0, 1), JR_RA, NOP]
+        for alone in (True, False):
+            img, at = image(items, alone)
+            binary.find_functions(img, [0])
+            self.assertIn(at['handler'], img.vector_starts)
+            self.assertIn(at['handler'], [f.start for f in binary.analyse(img, binary.find_functions(img, [0]))])
+
+    def refused(self, kind, **fields):
+        img, at = image(self.VECTORS, alone=False)
+        funcs = binary.analyse(img, binary.find_functions(img, [0]))
+        found = [(kind, dict({'segment': 'seg'}, **{k: hex(BASE + at[v]) for k, v in fields.items()}))]
+        with self.assertRaisesRegex(corrections.CorrectionError, 'vector table'):
+            corrections.apply(img, funcs, found, 'seg')
+
+    def test_a_correction_that_undoes_a_vector_entry_is_refused_by_name(self):
+        self.refused('merge', address='one', into='reset')
+        self.refused('remove', address='two')
+        self.refused('trim', address='reset', to='one')
+        self.refused('split', address='one')
 
     def test_one_jump_at_the_head_is_not_a_vector_table(self):
         items = [('j', 'reset'), NOP, ('label', 'gap'), NOP, NOP, ('label', 'reset'), *push(), *pop()]

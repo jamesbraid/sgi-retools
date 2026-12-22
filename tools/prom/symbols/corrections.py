@@ -14,7 +14,8 @@ short `why`. The kinds, applied in this order:
   [[rename]]  address, name   the entry is called name; names() reads these, so the matcher's guess is replaced
 
 A correction that does not fit the map it meets (no entry there, a different size) is an error, so a change in
-the generator shows up as a refusal rather than a silent miss."""
+the generator shows up as a refusal rather than a silent miss. So is one that contradicts the unit's vector table: the
+table's jump targets are routines the CPU enters, and a merge, remove or trim of one, or a split at one, is refused."""
 import tomllib
 
 from . import binary, bounds
@@ -79,9 +80,10 @@ def names(img, found, segment):
     return {img.offset(int(r['address'], 16)): r['name'] for k, r in found if k == 'rename' and r['segment'] == segment}
 
 
-def apply(img, funcs, found, segment):
+def apply(img, funcs, found, segment, own=False):
     """funcs (binary.Func, sorted) with the corrections for segment applied. Names are matched afterwards, so
-    they follow the corrected bounds."""
+    they follow the corrected bounds. A correction of a file may not undo the vector table; the checker's own (own)
+    may, since it reads the same table."""
     funcs = {f.start: f for f in funcs}
 
     def entry(r, field='address', want=True):
@@ -112,6 +114,8 @@ def apply(img, funcs, found, segment):
                 continue
             if kind == 'split':
                 off = img.offset(int(r['address'], 16))
+                if off in img.vector_starts and not own:
+                    raise CorrectionError('%s %s: the vector table already makes it a routine' % (segment, r['address']))
                 home = max((s for s in funcs if s <= (off if off is not None else -1)), default=None)
                 if home is None or off % 4 or not home < off < home + funcs[home].size:
                     raise CorrectionError('%s %s: is not inside an entry' % (segment, r['address']))
@@ -120,11 +124,13 @@ def apply(img, funcs, found, segment):
                 rescan(off, end)
                 continue
             off = entry(r)
+            if off in img.vector_starts and not own and kind in ('merge', 'remove', 'trim'):
+                raise CorrectionError('%s %s: the CPU enters it through the vector table, so it stays a routine of its own' % (segment, r['address']))
             f = funcs[off]
             if kind == 'merge':
                 into = entry(r, 'into')
                 if into + funcs[into].size != off:
-                    raise CorrectionError('%s %s: %s does not end where it starts' % (segment, r['address'], r['into']))
+                    raise CorrectionError('%s %s: %s does not end where it starts (it ends at 0x%x)' % (segment, r['address'], r['into'], img.base + into + funcs[into].size))
                 del funcs[off]
                 rescan(into, off + f.size, funcs[into].tail)
             elif kind == 'trim':
@@ -157,7 +163,7 @@ def converge(img, funcs, segment, limit=40):
             break
         seen.add(key)
         try:
-            funcs = apply(img, funcs, recs, segment)
+            funcs = apply(img, funcs, recs, segment, own=True)
         except CorrectionError:
             break
         found += recs

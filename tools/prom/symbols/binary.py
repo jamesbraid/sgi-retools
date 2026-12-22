@@ -32,6 +32,7 @@ class Image:
         self._gp = False
         self._flow = None
         self.vectors = None     # byte offset where the vector table at the head of the unit ends, once found
+        self.vector_starts = frozenset()    # the table's entry points: routines whatever a corrections file says
 
     @property
     def flow(self):
@@ -181,11 +182,17 @@ def find_functions(img, extra_starts=()):
         head = img.offset28((words[0] & 0x3ffffff) << 2) if words[0] >> 26 == 2 else 4 * (1 + _simm(words[0]))
         if head and in_code(head):         # a unit that begins with a jump or branch to its entry has a header or vectors between
             starts.add(head)
-            slots = [(i, img.offset28((words[i] & 0x3ffffff) << 2)) for i in range(0, head // 4 - 1, 2)
-                     if words[i] >> 26 == 2 and words[i + 1] == 0]
-            if len(slots) > 1:         # a table of jumps in 8-byte slots, entered by the CPU: one entry, its targets routines
-                img.vectors = head
-                starts |= {t for _, t in slots if t is not None and in_code(t)} | {0}
+    head = img.offset28((words[0] & 0x3ffffff) << 2) if words and words[0] >> 26 == 2 else None
+    if head and in_code(head):             # also for a map a corrections file will fix: the CPU enters these, nothing calls them
+        slots = [(i, img.offset28((words[i] & 0x3ffffff) << 2)) for i in range(0, head // 4 - 1, 2)
+                 if words[i] >> 26 == 2 and words[i + 1] == 0]
+        if len(slots) > 1:         # a table of jumps in 8-byte slots, entered by the CPU: one entry, its targets routines
+            img.vectors = head
+            hit = {t for _, t in slots if t is not None and in_code(t)}
+            stubs = {img.offset28((words[t // 4] & 0x3ffffff) << 2) for t in hit if t // 4 + 1 < len(words) and words[t // 4] >> 26 == 2 and words[t // 4 + 1] == 0}
+            stubs = {x for x in stubs if x is not None and in_code(x)}      # a stub's jump goes on to the handler
+            img.vector_starts = hit | stubs | {0, head}
+            starts |= hit | {0, head} if img.alone else img.vector_starts      # a map made alone gets the handlers from the checker
     if img.alone:
         starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
     # flow sweep: the word after a function's end starts the next one, up to the last function something calls
