@@ -68,7 +68,7 @@ or a model:
 Nothing taken from a source tree ships. SGI's source is not public documentation, so it gives no interface we
 are free to copy. SGI names, from source or symbol tables, are internal labels tracked by address. The command
 carries no file name, path, structure layout or comment, and it refuses to write output that holds a source path
-or file name. Today `promkit build` still takes a source prototype where the instructions agree; that changes.
+or file name. `promkit build` takes no source prototype: it writes each disagreement to a findings file and keeps the derived one.
 
 A routine without a name is `fn_<address>`. That costs readability, not the ability to rebuild. A fact the
 tool gets wrong is fixed in the tool, with a test, not in a file for one image. Data that sits between

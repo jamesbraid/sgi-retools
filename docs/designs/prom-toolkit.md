@@ -335,8 +335,11 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 - `build` takes an image to the files `publish` writes (`.prom.json`, `.code.json`, `.heldout.json`, `.types.h`) with
   no per-image input: routines found and their boundaries corrected with the checker's own findings until it has
   none, prototypes and data regions derived from the instructions, and a routine nobody names called `fn_<address>`.
-  With `--source` (repeatable, a sibling platform's tree allowed) it also matches names. `--symbols FILE` (repeatable)
-  names the routines whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
+  With `--source` (repeatable, a sibling platform's tree allowed) it also matches names. Prototypes always come from the
+  instructions (argument slots, value or void); a source declaration is a hint only. Where it differs in slots, return
+  or variadic-ness, build writes `<image>.prototype-findings.json`, a list of `{segment, address, name, derived,
+  source}` for the checker to settle, and keeps the derived prototype. `--symbols FILE` (repeatable) names the routines
+  whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and

@@ -1,7 +1,9 @@
 """promkit build: a PROM image to its stage 1 facts with no per-image input. Unpack, find the routines and correct their
 boundaries with the checker's own findings, derive prototypes and data regions from the instructions, and with source
-trees match names and take their prototypes where the instructions agree. Writes what publish writes: <image>.prom.json,
-.code.json, .heldout.json and, when the prototypes use any type beyond C's own, a types header declaring them."""
+trees match names. Prototypes come from the instructions alone; a source declaration that says something else about the
+argument slots or the return value is written to <image>.prototype-findings.json for the checker to settle. Writes what
+publish writes: <image>.prom.json, .code.json, .heldout.json and, when the prototypes use any type beyond C's own, a
+types header declaring them."""
 import hashlib
 import os
 import re
@@ -32,17 +34,18 @@ def name_unnamed(doc):
             f.update(name='fn_%x' % int(f['address']['address'], 16), method='address', confidence=0, grade='unknown')
 
 
-def source_prototypes(tree, header, doc, stats):
-    """{(segment, address): fact} for the named routines whose source declaration agrees with the instructions."""
-    found, skipped = {}, {}
+def prototype_findings(tree, header, doc, stats):
+    """([finding], counts): where the source declaration of a named routine disagrees with the prototype derived from
+    the instructions (symbols/protosrc.py compare). The derived prototype stays in the code file."""
+    found, counts = [], {}
+    derived = {(f['address']['segment'], int(f['address']['address'], 16)): f['prototype'] for f in doc['functions'] if 'prototype' in f}
     for s in stats:
         named = [(f['address']['segment'], int(f['address']['address'], 16), f['name']) for f in doc['functions']
-                 if f['address']['segment'] == s['segment'] and f['method'] != 'address' and int(f['address']['address'], 16) in s['evidence']]
-        ev = {(s['segment'], a): v for a, v in s['evidence'].items()}
-        got, skip = protosrc.draft(tree, header, named, ev, s['abi'])
-        found.update({k: {'prototype': t, 'basis': 'source'} for k, t in got.items()})
-        skipped = {k: skipped.get(k, 0) + v for k, v in skip.items()}
-    return found, skipped
+                 if f['address']['segment'] == s['segment'] and f['method'] != 'address']
+        got, n = protosrc.compare(tree, header, named, derived, s['abi'])
+        found += got
+        counts = {k: counts.get(k, 0) + n.get(k, 0) for k in n.keys() | counts.keys()}
+    return sorted(found, key=lambda e: (e['segment'], int(e['address'], 16))), counts
 
 
 def build(data, name, row=None, trees=(), board=None, elfs=()):
@@ -60,22 +63,23 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     named = shipped.apply(an, code, elfs) if elfs else 0
     name_unnamed(code)
     header = protos.Header('')
-    routines, skipped = source_prototypes(protosrc.Tree(*trees), header, code, stats) if trees else ({}, {})
-    held, report = protos.finish(code, stats, (routines, []), header, guess=True)
+    held, report = protos.finish(code, stats, ({}, []), header, guess=True)
     bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
     if bad:
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
+    findings, skipped = prototype_findings(protosrc.Tree(*trees), header, code, stats) if trees else ([], {})
     types = used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
-           name + '.heldout.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))}
+           name + '.heldout.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16))),
+           name + '.prototype-findings.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in findings)}
     if types:   # a header with no declarations breaks Ghidra's C parser
         out[name + '.types.h'] = BANNER + types
     paths, names = {os.path.abspath(t) for t in trees} | {os.path.expanduser('~'), os.path.abspath('.cache')}, set()
     for t in trees:
         names |= forbidden_names(t)
     for fname, body in out.items():
-        scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.types.h')) else (), fname)
-    report.update(sha256=hashlib.sha256(data).hexdigest(), skipped=skipped, stats=stats, shipped=named,
+        scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.prototype-findings.json', '.types.h')) else (), fname)
+    report.update(sha256=hashlib.sha256(data).hexdigest(), source=skipped, prototype_findings=findings, stats=stats, shipped=named,
                   corrections=sum(s['corrections'] for s in stats))
     return out, report

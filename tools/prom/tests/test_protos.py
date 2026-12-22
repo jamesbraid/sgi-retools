@@ -262,6 +262,16 @@ int vararg(char *fmt, ...) { return 0; }
         self.assertEqual(skipped.get('contradicted'), 1)
 
 
+    def test_compare_reports_a_source_declaration_that_says_otherwise_about_slots_or_return(self):
+        t = Tree({'x.c': 'int one(int a) { return a; }\nvoid two(int a) { }\nint three(int a, int b) { return a; }\n'}, self)
+        named = [('seg', 0x100, 'one'), ('seg', 0x200, 'two'), ('seg', 0x300, 'three'), ('seg', 0x400, 'absent')]
+        derived = {('seg', 0x100): 'int one(int a0)', ('seg', 0x200): 'int two(int a0)', ('seg', 0x300): 'int three(int a0)'}
+        got, counts = protosrc.compare(protosrc.Tree(t.root), protos.Header(''), named, derived, 'o32')
+        self.assertEqual([(e['name'], e['derived'], e['source']) for e in got],
+                         [('two', 'int two(int a0)', 'void two(int a0)'), ('three', 'int three(int a0)', 'int three(int a0, int a1)')])
+        self.assertEqual(counts, {'agree': 1, 'disagree': 2, 'not derived': 1})
+
+
 class Data(unittest.TestCase):
     def test_strings_and_variables_are_found_from_constant_addresses(self):
         text = b'hello\0'

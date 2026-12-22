@@ -293,8 +293,8 @@ def build(args, index):
         write(os.path.join(where, fname), text)
         print(os.path.join(where, fname))
     n = report['counts']
-    print('%d boundary corrections; %d routines, %d with a prototype (%d from source, %d of those held out), %d without%s' % (
-        report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'] + n['source'], n['source'], n['held'], n['none'],
+    print('%d boundary corrections; %d routines, %d with a derived prototype, %d without; %d source prototypes disagree%s' % (
+        report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'], n['none'], len(report['prototype_findings']),
         '; %d named from ELF symbols' % report['shipped'] if args.symbols else ''), file=sys.stderr)
     return 0
 

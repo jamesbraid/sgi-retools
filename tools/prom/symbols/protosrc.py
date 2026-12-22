@@ -184,3 +184,43 @@ def draft(tree, header, named, ev, abi):
         else:
             skipped['no candidate'] += 1
     return out, dict(skipped)
+
+
+def _shape(proto, header, abi):
+    """(argument slots, returns void, variadic): what a prototype says that the instructions can settle."""
+    got = protos.layout(proto, header, abi)
+    return (None if got is None else sum(got), not proto.ret.pointer and proto.ret.spec == ['void'], proto.variadic)
+
+
+def compare(tree, header, named, derived, abi):
+    """([finding], counts) for the named routines [(segment, address, name)] whose source declaration says something
+    other than the derived prototype ({(segment, address): text}) about the argument slots, the return value or
+    variadic-ness. A finding is {segment, address, name, derived, source}; the source never replaces the derived text."""
+    out, counts = [], defaultdict(int)
+    for seg, addr, name in named:
+        mine = derived.get((seg, addr))
+        if mine is None:
+            counts['not derived'] += 1
+            continue
+        want = _shape(protos.parse(mine, header), header, abi)
+        cands = []
+        for path, ret, params, kr in tree.defs.get(name, []):
+            text = plain_prototype(tree, header, name, ret, params, kr, abi)
+            try:
+                proto = protos.parse(text, header) if text else None
+            except protos.FactsError:
+                proto = None
+            if proto is None:
+                counts['unreadable'] += 1
+                continue
+            cands.append((next((i for i, d in enumerate(PRIORITY) if path.startswith(d)), len(PRIORITY)), text, _shape(proto, header, abi)))
+        if not cands:
+            counts['no candidate'] += 1
+            continue
+        bad = sorted((rank, text) for rank, text, shape in cands if shape != want)
+        if bad:
+            counts['disagree'] += 1
+            out.append({'segment': seg, 'address': '0x%x' % addr, 'name': name, 'derived': mine, 'source': bad[0][1]})
+        else:
+            counts['agree'] += 1
+    return out, dict(counts)

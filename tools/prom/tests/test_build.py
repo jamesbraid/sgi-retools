@@ -31,7 +31,7 @@ def built(case, source=True):
 class BuildTests(unittest.TestCase):
     def test_writes_the_files_publish_writes_and_they_validate(self):
         out, _ = built(self)
-        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json')])
+        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.prototype-findings.json')])
         for n in ('.code.json', '.prom.json'):
             validate(json.loads(out[NAME + n]))
         json.loads(out[NAME + '.heldout.json'])
@@ -54,15 +54,27 @@ class BuildTests(unittest.TestCase):
             if 'prototype' in f:
                 self.assertRegex(f['prototype'], r'^(int|void) %s\(' % f['name'])
 
-    def test_with_a_source_the_names_and_source_prototypes_come_from_it(self):
+    def test_with_a_source_the_names_come_from_it_and_the_prototypes_stay_derived(self):
         out, _ = built(self)
         funcs = {f['name']: f for f in json.loads(out[NAME + '.code.json'])['functions']}
-        held = {e['name']: e['prototype'] for e in json.loads(out[NAME + '.heldout.json'])}
         self.assertEqual(sorted(funcs), ['alpha', 'beta', 'gamma_leaf', 'helper'])
         self.assertEqual(funcs['alpha']['method'], 'string-anchor')
         self.assertEqual(funcs['gamma_leaf']['method'], 'call-graph')
-        held.update({n: f['prototype'] for n, f in funcs.items() if 'prototype' in f})
-        self.assertEqual(held['gamma_leaf'], 'int gamma_leaf(void)')
+        self.assertEqual(json.loads(out[NAME + '.heldout.json']), [])
+        self.assertEqual(funcs['alpha']['prototype'], 'int alpha(void)')        # the source says int alpha(int); the binary reads no argument
+        self.assertEqual(funcs['gamma_leaf']['prototype'], 'int gamma_leaf(void)')
+
+    def test_a_source_prototype_that_disagrees_is_a_finding_and_never_replaces_the_derived_one(self):
+        out, _ = built(self)
+        found = json.loads(out[NAME + '.prototype-findings.json'])
+        self.assertEqual([(e['name'], e['derived'], e['source']) for e in found],
+                         [('alpha', 'int alpha(void)', 'int alpha(int a0)'), ('beta', 'void beta(void)', 'int beta(int a0)')])
+        self.assertEqual(sorted(found[0]), ['address', 'derived', 'name', 'segment', 'source'])
+        self.assertEqual(found[0]['address'], '0xbfc00000')
+
+    def test_without_a_source_there_are_no_findings(self):
+        out, _ = built(self, source=False)
+        self.assertEqual(json.loads(out[NAME + '.prototype-findings.json']), [])
 
     def test_no_source_path_or_file_name_is_written(self):
         out, t = built(self)
@@ -88,7 +100,7 @@ class BuildTests(unittest.TestCase):
         out = os.path.join(tmp.name, 'out')
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['build', image, '--source', src.root, '--board', 'ip32', '--catalog', index, '--out', out]), 0)
-        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json')])
+        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.prototype-findings.json')])
 
 
 class MeasureTests(unittest.TestCase):
