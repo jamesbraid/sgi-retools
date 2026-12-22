@@ -351,10 +351,14 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 
 - `bounds IMAGE` checks a routine map against the image's instructions and exits 1 when entries need correcting. The
   map is `--map` (a code file of the same image) or what `symbols` would make, with `--corrections` applied first.
-  It follows each entry's branches, jumps and `sltiu`-bounded jump tables, and reports an entry that falls into or
-  is branched to by other routines (`merge`, or `tail` when several share it), a branch into the middle of another
-  entry (`split` and `tail`), and an entry nothing reaches that is not code (`remove`, or `trim` of the stack
-  pops or text before its first real word). `--out` writes the findings as a corrections file.
+  It follows each entry's branches, jumps and jump tables (`sltiu`-bounded, 32- or 64-bit entries, the base built
+  from constants or read from the image through `$gp`), and reports an entry that falls into or is branched to by
+  other routines (`merge`, or `tail` when several share it), a branch into the middle of another entry (`split`
+  and `tail`), and an entry nothing reaches that is not code (`remove`, or `trim` of the stack pops or text before
+  its first real word). A path that reaches a word no MIPS IV CPU decodes has left the code: the entry is cut
+  there (`cut`), or removed when no code that runs calls it. An extent that runs into the next entry, as when a
+  `jr`'s delay slot is that entry's first word, is cut too. `--out` writes the findings, with any given through
+  `--corrections`, as a corrections file.
 - Corrections live beside the generated files as `software/firmware/<family>/corrections/<image>.toml`, keyed by the
   image's sha256; `publish` and `symbols --corrections` apply them to the map before names are matched. The kinds
   and the refusal of one that no longer fits are in `tools/prom/symbols/corrections.py`. A shared tail is written

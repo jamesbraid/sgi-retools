@@ -7,6 +7,7 @@ short `why`. The kinds, applied in this order:
                           routine; it ends where its first return does, or after size bytes
   [[merge]]   address, into   the entry at address is the second half of the entry at into, which ends where it starts
   [[trim]]    address, to     the entry's first words are not code of its own; it starts at to
+  [[cut]]     address, to     the entry's last words are data; it ends at to
   [[remove]]  address         the entry is not a routine
   [[split]]   address         cut the entry that holds this address in two
   [[tail]]    address         the entry is code several routines share, not a routine of its own
@@ -17,8 +18,8 @@ import tomllib
 
 from . import binary
 
-KINDS = ('add', 'merge', 'trim', 'remove', 'split', 'tail')
-FIELDS = {'add': {'segment', 'address', 'size', 'why'}, 'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'},
+KINDS = ('add', 'merge', 'trim', 'cut', 'remove', 'split', 'tail')
+FIELDS = {'add': {'segment', 'address', 'size', 'why'}, 'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'}, 'cut': {'segment', 'address', 'to', 'why'},
           'remove': {'segment', 'address', 'why'}, 'split': {'segment', 'address', 'why'}, 'tail': {'segment', 'address', 'why'}}
 
 
@@ -39,7 +40,7 @@ def load(text, sha256=None):
             raise CorrectionError('unknown correction %r' % kind)
         for r in rows:
             bad = set(r) - FIELDS[kind]
-            if bad or not {'segment', 'address'} <= set(r) or kind == 'merge' and 'into' not in r or kind == 'trim' and 'to' not in r:
+            if bad or not {'segment', 'address'} <= set(r) or kind == 'merge' and 'into' not in r or kind in ('trim', 'cut') and 'to' not in r:
                 raise CorrectionError('[[%s]] %s: fields %s' % (kind, r, 'unknown ' + ', '.join(sorted(bad)) if bad else 'missing'))
             out.append((kind, r))
     return out
@@ -63,7 +64,7 @@ def records(findings, img, segment):
         r = {'segment': segment, 'address': at(f.address), 'why': f.why}
         if f.kind == 'merge':
             r['into'] = at(f.into)
-        elif f.kind == 'trim':
+        elif f.kind in ('trim', 'cut'):
             r['to'] = at(f.into)
         out.append((f.kind, r))
         if f.kind == 'split':
@@ -122,6 +123,11 @@ def apply(img, funcs, found, segment):
                     raise CorrectionError('%s %s: cannot start at %s' % (segment, r['address'], r['to']))
                 del funcs[off]
                 rescan(to, off + f.size, f.tail)
+            elif kind == 'cut':
+                to = img.offset(int(r['to'], 16))
+                if to is None or to % 4 or not off < to < off + f.size:
+                    raise CorrectionError('%s %s: cannot end at %s' % (segment, r['address'], r['to']))
+                rescan(off, to, f.tail)
             elif kind == 'remove':
                 del funcs[off]
             else:

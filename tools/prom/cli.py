@@ -177,6 +177,7 @@ def _units(args, an):
 def bounds(args, index):
     from .symbols import bounds as check, corrections
     an = analyze(_read(args.image))
+    given = corrections.load(_read(args.corrections).decode('utf-8'), an.sha256) if args.corrections else []
     found = []
     for segment, img, entries, tails, _ in _units(args, an):
         findings = check.check(img, entries, tails)
@@ -185,7 +186,7 @@ def bounds(args, index):
         found += corrections.records(findings, img, segment)
     if args.out and found:
         with open(args.out, 'w', encoding='utf-8') as f:
-            f.write(corrections.dump(an.sha256, found))
+            f.write(corrections.dump(an.sha256, given + found))
     return 1 if found else 0
 
 
@@ -290,7 +291,7 @@ def main(argv=None):
     s.add_argument('--segment', help='only this segment')
     s.add_argument('--load', help='load address of a flat segment that names none (default: voted from the calls)')
     s.add_argument('--corrections', help='a corrections file the default map takes first')
-    s.add_argument('--out', help='write the findings as a corrections file')
+    s.add_argument('--out', help='write the findings, with any given with --corrections, as a corrections file')
     s = sub.add_parser('abi', help='print what the instructions of each routine say about its arguments and return value')
     s.add_argument('image')
     s.add_argument('--map', help='a code file to read the routines from (default: the map promkit symbols would make)')

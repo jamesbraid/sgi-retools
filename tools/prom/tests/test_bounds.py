@@ -20,7 +20,7 @@ from prom.symbols import binary, bounds, corrections  # noqa: E402
 from test_symbols import Tree  # noqa: E402
 
 BASE = 0x80100000
-A0, A1, T0, T1, S0, SP, RA = 4, 5, 8, 9, 16, 29, 31
+A0, A1, T0, T1, S0, GP, SP, RA = 4, 5, 8, 9, 16, 28, 29, 31
 NOP, JR_RA, BREAK = 0, 0x03e00008, 0x0d
 
 
@@ -44,6 +44,10 @@ def jr(rs):
     return rs << 21 | 8
 
 
+def daddu(rd, rs, rt):
+    return [rs << 21 | rt << 16 | rd << 11 | 0x2d]
+
+
 def lui(rt, imm):
     return i_type(0xf, 0, rt, imm)
 
@@ -62,13 +66,14 @@ def pop(n=24):
 
 def assemble(items):
     """(bytes, {label: byte offset}). Items: a word, ('label', name), ('jal', name), ('b', name) for an
-    unconditional branch, ('bnez', reg, name) or ('word', name) for the address of a label."""
+    unconditional branch, ('bnez', reg, name), ('word', name) for the address of a label, ('dword', name) for it
+    sign-extended to 64 bits or ('la', reg, name) for the lui and addiu pair that build it."""
     at, off = {}, 0
     for it in items:
         if isinstance(it, tuple) and it[0] == 'label':
             at[it[1]] = off
         else:
-            off += 4
+            off += 8 if isinstance(it, tuple) and it[0] in ('dword', 'la') else 4
     words = []
     for it in items:
         if isinstance(it, int):
@@ -77,10 +82,15 @@ def assemble(items):
             words.append(3 << 26 | ((BASE + at[it[1]]) >> 2) & 0x3ffffff)
         elif it[0] == 'b':
             words.append(i_type(4, 0, 0, (at[it[1]] - len(words) * 4 - 4) // 4))
-        elif it[0] == 'bnez':
-            words.append(i_type(5, it[1], 0, (at[it[2]] - len(words) * 4 - 4) // 4))
+        elif it[0] in ('bnez', 'b0'):                    # b0: branch if the register is zero
+            words.append(i_type(5 if it[0] == 'bnez' else 4, it[1], 0, (at[it[2]] - len(words) * 4 - 4) // 4))
         elif it[0] == 'word':
             words.append(BASE + at[it[1]])
+        elif it[0] == 'dword':
+            words += [0xffffffff, BASE + at[it[1]]]
+        elif it[0] == 'la':
+            where = BASE + at[it[2]]
+            words += [lui(it[1], (where + 0x8000) >> 16), addiu(it[1], it[1], where)]
     return struct.pack('>%dI' % len(words), *words), at
 
 
@@ -185,10 +195,60 @@ class Findings(unittest.TestCase):
         img, ents, at = unit(items, ['main', 'a', 'str', 'str2'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['str2'], None), ('trim', at['str'], at['real'])])
 
+    def test_a_64_bit_jump_table_is_followed_and_its_cases_belong_to_the_routine(self):
+        items = main_calling('a') + [
+            ('label', 'a'), *push(), sltiu(T0, A0, 2), ('b0', T0, 'done'), NOP,
+            i_type(0, 0, A0, 0) | A0 << 11 | 3 << 6,                    # dsll a0, a0, 3
+            ('la', T1, 'table'), *daddu(T1, T1, A0), i_type(0x37, T1, T0, 0), jr(T0), NOP,
+            ('label', 'case0'), addiu(T0, T0, 1), ('b', 'done'), NOP,
+            ('label', 'case1'), addiu(T0, T0, 2),
+            ('label', 'done'), *pop(),
+            ('label', 'table'), ('dword', 'case0'), ('dword', 'case1')]
+        img, ents, at = unit(items, ['main', 'a', 'case0', 'case1', 'done', 'table'])
+        self.assertEqual(kinds(bounds.check(img, ents[:-1] + [(at['table'], 16)])),
+                         [('merge', at['case0'], at['a']), ('merge', at['case1'], at['a']), ('merge', at['done'], at['a'])])
+
+    def test_a_table_base_read_from_the_image_through_gp_is_followed(self):
+        items = [('label', 'got'), ('dword', 'table'), ('label', 'table'), ('dword', 'case0'), ('dword', 'case1'),
+                 ('label', 'start'), ('la', GP, 'got'), JR_RA, NOP] + main_calling('a') + [
+            ('label', 'a'), *push(), sltiu(T0, A0, 2), ('b0', T0, 'done'), NOP,
+            i_type(0, 0, A0, 0) | A0 << 11 | 3 << 6,
+            i_type(0x37, GP, T1, 0), *daddu(T1, T1, A0), i_type(0x37, T1, T0, 0), jr(T0), NOP,
+            ('label', 'case0'), addiu(T0, T0, 1), ('b', 'done'), NOP,
+            ('label', 'case1'), addiu(T0, T0, 2),
+            ('label', 'done'), *pop()]
+        img, ents, at = unit(items, ['start', 'main', 'a', 'case0', 'case1', 'done'])
+        self.assertEqual(kinds(bounds.check(img, ents)),
+                         [('merge', at['case0'], at['a']), ('merge', at['case1'], at['a']), ('merge', at['done'], at['a'])])
+
+    def test_a_jump_to_an_address_the_code_built_goes_there(self):
+        items = [('label', 'a'), ('la', T0, 'there'), jr(T0), NOP, ('label', 'there'), JR_RA, NOP]
+        data, at = assemble(items)
+        flow = bounds.Flow(binary.Image(binary.Unit('seg', BASE, data, None)))
+        self.assertEqual(flow.table(at['a'] // 4 + 2), [at['there'] // 4])
+
+    def test_code_that_runs_into_data_is_cut_and_entries_of_data_are_removed(self):
+        junk = [0x01280000] * 4                                         # sll with rs set: no CPU decodes it
+        items = main_calling('a') + [('label', 'a'), *push(), ('jal', 'main'), NOP, ('label', 'data'), *junk,
+                                     ('label', 'more'), *junk]
+        img, ents, at = unit(items, ['main', 'a'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('cut', at['a'], at['data'])])
+        img, ents, at = unit(items, ['main', 'a', 'data', 'more'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['data'], None), ('remove', at['more'], None)])
+
+    def test_a_delay_slot_that_is_the_next_entrys_first_word_is_cut_off(self):
+        items = [('label', 'a'), addiu(T0, T0, 1), JR_RA, ('label', 'b'), addiu(T1, T1, 1), JR_RA, NOP]
+        img, _, at = unit(items, ['a', 'b'])
+        self.assertEqual(kinds(bounds.check(img, [(at['a'], 16), (at['b'], 12)])), [('cut', at['a'], at['b'])])
+
+    def test_only_words_no_cpu_decodes_are_not_instructions(self):
+        self.assertTrue(all(map(bounds.is_insn, (NOP, JR_RA, addiu(SP, SP, -8), lw(RA, 4), lui(1, 5), 0x4085e000))))
+        self.assertFalse(any(map(bounds.is_insn, (0x01280000, 0x3b << 26, 0x0000000e, 0x3c200000))))
+
 
 class Corrections(unittest.TestCase):
     def setUp(self):
-        self.items = main_calling('a') + [('label', 'a'), *push(), addiu(T0, T0, 1),
+        self.items = main_calling('a') + [('label', 'a'), *push(), ('label', 'inner'), addiu(T0, T0, 1),
                                           ('label', 'second'), addiu(T1, T0, 2), *pop(),
                                           ('label', 'pad'), addiu(SP, SP, 24), ('label', 'real'), *push(), *pop()]
         self.img, _, self.at = unit(self.items, ['main'])
@@ -216,6 +276,10 @@ class Corrections(unittest.TestCase):
         self.assertIn(self.at['real'], out)
         self.assertNotIn(self.at['pad'], self.apply(self.fix('remove', address='pad')))
 
+    def test_cut_ends_the_entry_earlier(self):
+        out = self.apply(self.fix('cut', address='a', to='inner'))
+        self.assertEqual(out[self.at['a']].size, self.at['inner'] - self.at['a'])
+
     def test_tail_marks_without_changing_bounds(self):
         out = self.apply(self.fix('tail', address='second'))
         self.assertTrue(out[self.at['second']].tail)
@@ -223,7 +287,8 @@ class Corrections(unittest.TestCase):
 
     def test_a_correction_that_does_not_fit_the_map_is_refused(self):
         for kind, fields in (('remove', {'address': 'real'}), ('merge', {'address': 'second', 'into': 'main'}),
-                             ('trim', {'address': 'pad', 'to': 'a'}), ('split', {'address': 'main'})):
+                             ('trim', {'address': 'pad', 'to': 'a'}), ('split', {'address': 'main'}),
+                             ('cut', {'address': 'pad', 'to': 'a'})):
             with self.assertRaises(corrections.CorrectionError, msg=kind):
                 self.apply(self.fix(kind, **fields))
 
@@ -277,6 +342,20 @@ class CommandLine(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(args + ['--map', os.path.join(out, 'blob.bin.code.json')]), 0)
                 self.assertEqual(cli.main(args + ['--corrections', fixes]), 0)
+
+    def test_out_keeps_the_corrections_it_was_given(self):
+        items = main_calling('a') + [('label', 'a'), *push(), ('label', 'spin'), ('b', 'spin'), NOP, ('label', 'dead'), *pop(),
+                                     ('label', 'pad'), addiu(SP, SP, 24), ('label', 'real'), *push(), *pop()]
+        with tempfile.TemporaryDirectory() as d:
+            image, data, at = self.blob(d, items)
+            an = analyze(data)
+            given, out = os.path.join(d, 'given.toml'), os.path.join(d, 'out.toml')
+            with open(given, 'w') as f:
+                f.write(corrections.dump(an.sha256, [('remove', {'segment': an.segments[0].name, 'address': hex(BASE + at['dead']), 'why': 'x'})]))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(['bounds', image, '--load', hex(BASE), '--corrections', given, '--out', out]), 1)
+            with open(out) as f:
+                self.assertEqual(sorted(k for k, _ in corrections.load(f.read())), ['remove', 'trim'])
 
     def test_a_map_file_is_checked_the_same_way(self):
         items = main_calling('a') + [('label', 'a'), *push(), addiu(T0, T0, 1), ('label', 'second'), addiu(T1, T0, 2), *pop(),
