@@ -2,7 +2,7 @@
 followed to the loads and stores that use it; knowledge ends at a call or branch target. Typed by use: text, or access width."""
 from collections import defaultdict
 
-from .binary import MASK32
+from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
 from .bounds import _simm
 
 WIDTH = {0x20: 1, 0x24: 1, 0x28: 1, 0x21: 2, 0x25: 2, 0x29: 2, 0x23: 4, 0x27: 4, 0x2b: 4, 0x31: 4, 0x39: 4, 0x37: 8, 0x3f: 8,
@@ -24,8 +24,12 @@ def _targets(img, start, end):
 
 
 def scan(img, start, end):
-    """({address: set of access widths}, {address: how it was built}) for the routine in words [start, end)."""
+    """({address: set of access widths}, {address: how it was built}) for the routine in words [start, end). In an
+    image at a 64-bit address a constant is followed through the doubleword ops that build it (lui, daddiu, dsll32,
+    dadd); in one at a 32-bit address it wraps at 32 bits."""
     words = img.words
+    wide = img.base >> 32 != 0
+    mask = M64 if wide else MASK32
     reg = {}
     seen, built = defaultdict(set), {}
     stops = _targets(img, start, end)
@@ -39,20 +43,26 @@ def scan(img, start, end):
         w = words[i]
         op, rs, rt, rd = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
         if op == 0xf:
-            reg[rt] = ((w & 0xffff) << 16) & MASK32
+            reg[rt] = _sx32((w & 0xffff) << 16) & mask
         elif op in (9, 0x19, 8, 0x18) and rs in reg:
-            reg[rt] = (reg[rs] + _simm(w)) & MASK32
+            reg[rt] = (reg[rs] + _simm(w)) & mask
             built[i] = reg[rt]
         elif op == 0xd and rs in reg:
             reg[rt] = reg[rs] | (w & 0xffff)
             built[i] = reg[rt]
         elif op in WIDTH:
             if rs in reg:
-                seen[(reg[rs] + _simm(w)) & MASK32].add(WIDTH[op])
+                seen[(reg[rs] + _simm(w)) & mask].add(WIDTH[op])
             if op in (0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x37, 0x31, 0x35):
                 reg.pop(rt, None)
         elif op in (3,) or op == 0 and w & 63 == 9:
             clear = i + 2
+        elif op == 0 and wide and w & 63 in _SHIFTS and rt in reg:
+            reg[rd] = _SHIFTS[w & 63](reg[rt], (w >> 6) & 31) & mask
+            built[i] = reg[rd]
+        elif op == 0 and wide and w & 63 in _ALU and rs in reg and rt in reg:
+            reg[rd] = _ALU[w & 63](reg[rs], reg[rt]) & mask
+            built[i] = reg[rd]
         elif op == 0 and w & 63 in (0x21, 0x25, 0x2d) and rt == 0 and rs in reg:
             reg[rd] = reg[rs]
         elif op in (0x10, 0x11, 0x12) and rs in (0, 1, 2):

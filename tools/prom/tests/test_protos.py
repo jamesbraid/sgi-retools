@@ -248,6 +248,17 @@ class Data(unittest.TestCase):
         self.assertEqual(got[BASE + 0x200], ('unsigned int', 4))
 
 
+    def test_a_64_bit_address_built_with_dsll32_is_followed(self):
+        base = 0xc00000001fc00000
+        body = [lui(T0, 0xc000), i_type(0x19, T0, T0, 0), T0 << 16 | T0 << 11 | 0x3c, lui(T1, 0x1fc0), i_type(0x19, T1, T1, 0x100),
+                T0 << 21 | T1 << 16 | T0 << 11 | 0x2d, i_type(0x23, T0, V0, 0), *ret()]
+        raw = struct.pack('>%dI' % len(body), *body).ljust(0x100, b'\0') + b'text\0'.ljust(0x100, b'\0')
+        img = binary.Image(binary.Unit('seg', base, raw, None))
+        func = binary.Func(0, 4 * len(body), (), (), frozenset(), {})
+        got = {r['address']: (r['type'], r['size']) for r in regions.find(img, [func], base + 0x40, base + 0x400)}
+        self.assertEqual(got, {base + 0x100: ('char[5]', 5)})
+
+
 class Publish(unittest.TestCase):
     """publish reads a facts file and a types header beside the corrections and writes the facts' outputs."""
     setUp, target, publish = (test_publish.PublishTests.__dict__[n] for n in ('setUp', 'target', 'publish'))
