@@ -277,7 +277,7 @@ machines. Each region has a platform, name, base, the `registers.toml` unit it m
 source, and usually a length; a page that states no extent leaves it out and the extent is unknown. It also gets
 `kind`: `registers`, `ram`, `flash`, `rom`, or `bus` for a slot or bus window (GIO, VME, EISA). `space` is
 `physical` (the default) or `node-local`, an offset added to a node's base as for SHub 2 registers, with an
-optional `base_formula` saying how a platform forms that base. `repo` names the sibling repository that holds
+optional `base_formula`, an expression over `base`, `nasid` and `widget` that gives the address (a rule it cannot express goes in `base_note`). `repo` names the sibling repository that holds
 a region's unit, and `access_widths` the bus widths a window takes. `tools/defs/address-map-check` enforces the format.
 
 `kind` separates firmware's own memory from device registers. Accesses to `ram`, `flash` and `rom` regions are

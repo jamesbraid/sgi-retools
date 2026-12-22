@@ -59,6 +59,27 @@ class AddressMapTest(CurrentRepoTest):
         self.assertEqual(self.errors(ok), [])
         self.assertOne(self.errors(region(base_formula='"nasid << 33"')), "base_formula needs")
 
+    def test_formula_gives_the_address(self):
+        r = {"base": 0x1800000, "base_formula": "0x9200000000000000 | nasid << 33 | 0x8 << 24 | base"}
+        self.assertEqual(address_map.region_address(r, nasid=2), 0x9200000400000000 | 0x8000000 | 0x1800000)
+        r = {"base": 0x10, "base_formula": "(0x9600_0000_0000_0000 + (nasid << 32)) | widget << 24 | base"}
+        self.assertEqual(address_map.region_address(r, nasid=1, widget=9), 0x9600000109000010)
+        self.assertEqual(address_map.region_address({"base": 5}), 5)
+
+    def test_bad_formula_fails(self):
+        for bad in ("__import__('os')", "base * 2", "base - 1", "node << 2", "base.real", "1 if base else 2", "-base",
+                    "1 << 70", "base +", "0xffff_ffff_ffff_ffff + 1"):
+            ok = region(space='"node-local"', base_formula='"%s"' % bad)
+            self.assertOne(self.errors(ok), "base_formula:")
+        self.assertOne(self.errors(region(space='"node-local"', base_formula='"node << 2"')), "variable 'node'")
+        self.assertOne(self.errors(region(base_note='"text"')), "base_note needs")
+        self.assertEqual(self.errors(region(space='"node-local"', base_note='"read from a register"')), [])
+
+    def test_formulas_separate_overlap_groups(self):
+        a = region(space='"node-local"', base_formula='"0x10 | base"')
+        b = region(name='"b"', space='"node-local"', base_formula='"0x20 | base"')
+        self.assertEqual(self.errors(a, b), [])
+
     def test_unknown_key_kind_and_space_fail(self):
         self.assertOne(self.errors(region(size="4")), "unknown key 'size'")
         self.assertOne(self.errors(region(kind='"dram"')), "must be one of registers")

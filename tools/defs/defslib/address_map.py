@@ -5,17 +5,26 @@ One [[region]] per window a platform decodes: where a unit, RAM, flash, ROM or a
     platform  board or platform name       base      integer, in the region's space
     name      unique per platform + space  length    optional; absent means no page states an extent
     unit      a register-map unit or "none"    space  "physical" (default) or "node-local" (offset added to a node's base)
-    kind      registers, ram, flash, rom or bus      base_formula  optional text: how a node's base is formed
-    grade     established, inferred or unknown       note   optional text
+    kind      registers, ram, flash, rom or bus      base_formula  optional expression: the address from `base`
+    grade     established, inferred or unknown       base_note  optional text: what no expression says
+    note      optional text
     from      path[#anchor] of the page that states it, or a list of them
     repo      optional: the sibling repository (a name in tools/config/inventory-siblings.json) whose
               register map holds `unit`; absent means this repository
     access_widths  optional list of bus access widths in bits (8, 16, 32, 64): for a window that takes
               widths other than its registers' own `width`
 
-Regions with a length may nest (INT2 inside its HPC1 window) but not partly overlap. A unit must be a
-register-map unit of its repository with a generated/json/<unit>.json. Every problem is collected.
+`base_formula` is an expression over integer literals (hex may use `_`), the variables `base`, `nasid` and `widget`,
+the operators `|`, `+`, `<<` and parentheses, with Python's precedence; it gives the address including the access
+bits the PROM uses. A fixed widget is written as a constant, `widget` is for one probed at run time. A rule that
+cannot be written that way goes in `base_note`, with no `base_formula` when nothing of it fits. `region_address`
+evaluates it.
+
+Regions with a length may nest (INT2 inside its HPC1 window) but not partly overlap, compared within one platform,
+space and `base_formula`. A unit must be a register-map unit of its repository with a
+generated/json/<unit>.json. Every problem is collected.
 """
+import ast
 import glob
 import json
 import os
@@ -38,10 +47,49 @@ JSON_SCHEMA = "defs-flat/1"
 
 REGION = s.Obj({
     "platform": s.Str(r"^[a-z0-9][a-z0-9-]*$"), "name": s.Str(minlen=1), "base": s.UINT, "length": s.Int(1),
-    "space": s.Choice(*SPACES), "base_formula": s.Str(minlen=1), "unit": s.Str(minlen=1),
+    "space": s.Choice(*SPACES), "base_formula": s.Str(minlen=1), "base_note": s.TEXT, "unit": s.Str(minlen=1),
     "kind": s.Choice(*KINDS), "grade": s.GRADE, "from": s.Any(s.SOURCE, s.Arr(s.SOURCE, 1)), "note": s.TEXT,
     "repo": s.Str(r"^[a-z0-9][a-z0-9_-]*$"), "access_widths": s.Arr(s.Int(0, WIDTHS), 1),
 }, required=("platform", "name", "base", "unit", "kind", "grade", "from"))
+
+
+FORMULA_VARS = ("base", "nasid", "widget")
+_OPS = {ast.BitOr: lambda a, b: a | b, ast.Add: lambda a, b: a + b, ast.LShift: lambda a, b: a << b}
+MAX_SHIFT = 64
+
+
+def _eval(node, env):
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.Name) and node.id in env:
+        return env[node.id]
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        a, b = _eval(node.left, env), _eval(node.right, env)
+        if isinstance(node.op, ast.LShift) and not 0 <= b <= MAX_SHIFT:
+            raise ValueError("shift by %d" % b)
+        return _OPS[type(node.op)](a, b)
+    if isinstance(node, ast.Name):
+        raise ValueError("variable %r is not one of %s" % (node.id, ", ".join(FORMULA_VARS)))
+    raise ValueError("%s is not allowed (integers, %s, | + << and parentheses only)" % (type(node).__name__, ", ".join(FORMULA_VARS)))
+
+
+def eval_formula(text, base, nasid=0, widget=0):
+    """The address a base_formula gives; ValueError when the text is not in the allowed syntax or leaves 0..2**64-1."""
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except SyntaxError as e:
+        raise ValueError("not an expression: %s" % e.msg)
+    v = _eval(tree.body, {"base": base, "nasid": nasid, "widget": widget})
+    if not 0 <= v < 1 << 64:
+        raise ValueError("result 0x%x is outside 64 bits" % v)
+    return v
+
+
+def region_address(region, nasid=0, widget=0):
+    """Address of a region (a [[region]] table) for one node and widget; a region without base_formula gives its base."""
+    if "base_formula" not in region:
+        return region["base"]
+    return eval_formula(region["base_formula"], region["base"], nasid, widget)
 
 
 def map_files(root):
@@ -69,7 +117,7 @@ def _check_from(root, where, ref, errs):
 
 
 def _check_overlaps(where, regions, errs):
-    """Within one platform and space: no equal extents, no partial overlaps."""
+    """Within one platform, space and formula: no equal extents, no partial overlaps."""
     spans = sorted(((r["base"], r["base"] + r["length"], r["name"]) for r in regions if "length" in r),
                    key=lambda t: (t[0], -t[1]))
     for i, (b, e, n) in enumerate(spans):
@@ -183,8 +231,14 @@ def check(root, path, scope):
         seen.add((r["platform"], space, r["name"]))
         if r["base"] + r.get("length", 0) > 1 << 64:
             errs.append("%s: runs past 2**64" % where)
-        if "base_formula" in r and space != "node-local":
-            errs.append("%s: base_formula needs space = \"node-local\"" % where)
+        for key in ("base_formula", "base_note"):
+            if key in r and space != "node-local":
+                errs.append("%s: %s needs space = \"node-local\"" % (where, key))
+        if "base_formula" in r:
+            try:
+                eval_formula(r["base_formula"], r["base"], 0, 0)
+            except ValueError as e:
+                errs.append("%s: base_formula: %s" % (where, e))
         _check_unit(r, where, scope, errs)
         widths = r.get("access_widths", [])
         if len(set(widths)) != len(widths):
@@ -193,9 +247,9 @@ def check(root, path, scope):
             errs.append("%s: access_widths needs a unit" % where)
         for ref in [r["from"]] if isinstance(r["from"], str) else r["from"]:
             _check_from(root, where, ref, errs)
-        groups.setdefault((r["platform"], space), []).append(r)
-    for (platform, space), rs in sorted(groups.items()):
-        _check_overlaps("%s: %s/%s" % (rel, platform, space), rs, errs)
+        groups.setdefault((r["platform"], space, r.get("base_formula", "")), []).append(r)
+    for (platform, space, formula), rs in sorted(groups.items()):
+        _check_overlaps("%s: %s/%s%s" % (rel, platform, space, " " + formula if formula else ""), rs, errs)
     return errs
 
 
