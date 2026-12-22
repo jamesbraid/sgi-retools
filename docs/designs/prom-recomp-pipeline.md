@@ -49,17 +49,22 @@ bounded API call inside a tool, it comes after the code is structured, and nothi
 
 One command takes an image to the facts the later stages read. Nothing in it needs a person or a model:
 
-- unpack the container;
+- unpack the container, and mark each compressed or stored payload as not code;
 - find routines, and apply the boundary checker's own findings until none are left;
 - derive prototypes (argument counts, return or void) from the instructions, and data regions from the
-  references to them;
+  references to them, each marked writable if something stores to it;
 - when given a source tree or an image with symbols, match names and take their prototypes, dropping any the
-  instructions contradict.
+  instructions contradict. The tree may be a sibling platform's (IP35 is named from the IP27 source). A
+  hash-selected tenth of the source prototypes is held out, so the derived ones can be scored;
+- write any types the derived prototypes use. Stage 2 imports only that, and Ghidra keeps its defaults for
+  the rest.
 
 A routine without a name is `fn_<address>`. That costs readability, not the ability to rebuild. A fact the
 tool gets wrong is fixed in the tool, with a test, not in a file for one image. `promkit dossier` and the
 curated `corrections/<image>.toml`, `.facts.toml` and `.types.h` files in chips are retired once the command
-covers the four images above. The command does not exist yet.
+matches or beats them on the four images above, and not before. graphics-arch owns the command, in
+`tools/prom`. It does not exist yet. Data that sits between routines and decodes as instructions is the
+hardest case it has to solve.
 
 The one measurement so far fed stages 2 to 4 boundaries made this way and nothing else. Between 95% and
 100% of routine starts and sizes matched chips' maps (which were largely made by the same checker), and the
@@ -125,7 +130,9 @@ Generated code calls those primitives. A check fails the build on any `asm!` out
 sgi-retools holds all the tooling: unpacking and facts, the Ghidra headless runs, the m2c glue, the rewrite
 engine, the rules generator and the per-routine checker. It is reusable on any MIPS image. shoji holds what
 is specific to our PROMs: the runtime, the generated crates, the image packer and the few settings the rules
-generator takes. chips records facts the tools wrote; it holds no tooling and no hand-curated input.
+generator takes. chips records what the tools wrote and holds no hand-curated input about any one image. Its
+cited hardware facts, the register and address maps under `devices/`, stay hand-maintained: they describe the
+machines, and the rules generator reads them.
 
 ## First fixes, before stage 2 runs at scale
 
