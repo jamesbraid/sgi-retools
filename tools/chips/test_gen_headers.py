@@ -435,6 +435,43 @@ class HubAccessMerge(unittest.TestCase):
         self.assertIn('(w, indexed)', regs['pi_region_present']['from'])
 
 
+class AliasFold(unittest.TestCase):
+    """A config's alias_folds puts a register reached through a second alias on the first alias's offset."""
+
+    def setUp(self):
+        self.old = os.getcwd()
+        self.addCleanup(os.chdir, self.old)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.chdir(tmp.name)
+        os.makedirs('tools/configs')
+        d = 'chips/bedrock/census/'
+        write(d + 'census.tsv', ROW, [['bedrock', '0x20', '0', '', 'r', '8', '0', '1', '1', 'ip35-kernel'],
+                                      ['bedrock', '0x800020', '1', '', 'w', '8', '0', '1', '1', 'ip35-kernel'],
+                                      ['bedrock', '0x800100', '0', '', 'r', '8', '0', '1', '1', 'ip35-kernel']])
+        write(d + 'census-sites.tsv', SITE, [['ip35-kernel', 'get_slice', '0', 'ld', 'r', '8', '0x20', '0', 'bedrock', 'image-hint'],
+                                             ['ip35-kernel', 'put_slice', '0', 'sd', 'w', '8', '0x800020', '1', 'bedrock', 'image-hint'],
+                                             ['ip35-kernel', 'only_alias', '0', 'ld', 'r', '8', '0x800100', '0', 'bedrock', 'image-hint']])
+        write(d + 'fields.tsv', ['variant', 'register', 'kind', 'bits_or_value', 'source', 'sites'],
+              [['bedrock', '0x800020', 'mask', '3:0', 'load', '1']])
+        json.dump({'alias_folds': [{'lo': '0x800000', 'hi': '0x1000000', 'sub': '0x800000'}]}, open('tools/configs/bedrock.json', 'w'))
+        self.unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+
+    def test_both_aliases_are_one_register_at_the_first_offset(self):
+        regs = {r['offset']: (n, r) for n, r in self.unit['registers'].items()}
+        self.assertEqual(sorted(regs), [0x20, 0x100])
+        self.assertEqual(regs[0x20][1]['access'], 'rw')
+        self.assertEqual(regs[0x100][0], 'only_alias')
+
+    def test_fields_of_the_alias_follow_the_register(self):
+        self.assertEqual(self.unit['constants']['GET_SLICE_B_3_0']['value'], 0xf)
+
+    def test_without_the_config_the_aliases_stay_apart(self):
+        os.remove('tools/configs/bedrock.json')
+        unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+        self.assertEqual(sorted(r['offset'] for r in unit['registers'].values()), [0x20, 0x800020, 0x800100])
+
+
 class UnitPrefixNotDoubled(unittest.TestCase):
     def test_symbol_starting_with_the_chip_name_is_not_prefixed_twice(self):
         old = os.getcwd()

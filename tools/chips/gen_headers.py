@@ -55,13 +55,14 @@ CHIPS = {
  'router_origin2000': ('router', 'ip27', 0, 'network router as the Origin 2000 kernel reaches it (register numbers of a vector access)', None),
  'router_origin3000': ('router', 'ip35', 0, 'network router as the Origin 3000 kernel reaches it (register numbers of a vector access)', None),
 }
-BEDROCK_BLOCKS = [  # inferred from routine-name prefixes (see chips/bedrock/README.md)
- (0x1000000, 0x1200000, 'PROCESSOR_INTERFACE_LIKE', 'low window: interrupt send, clocks, error masks, time counter'),
- (0x1600000, 0x1800000, 'NETWORK_INTERFACE_LIKE', 'ports, router tables, a counter'),
- (0x1800000, 0x1c00000, 'PROCESSOR_INTERFACE_ALIAS', 'second alias: dump and error routines'),
- (0x1c00000, 0x1e00000, 'IO_INTERFACE_LIKE', 'widget, crossbar-buffer and error registers'),
- (0x1e00000, 0x1f00000, 'LOCAL_BLOCK_LIKE', 'chip revision, partition, vector, network state'),
- (0x1f00000, 0x2000000, 'MEMORY_DIRECTORY_LIKE', 'memory and directory'),
+BEDROCK_BLOCKS = [  # hub-relative unit bases (platforms/ip35/address-map.md#hub-register-space)
+ (0x000000, 0x200000, 'PROCESSOR_INTERFACE_0', 'interrupts, clocks, error masks, time counter'),
+ (0x200000, 0x400000, 'PROCESSOR_INTERFACE_1', 'the second interface repeats the first'),
+ (0x400000, 0x600000, 'IO_INTERFACE', 'widget, crossbar-buffer and error registers'),
+ (0x600000, 0x680000, 'LOCAL_BLOCK', 'chip revision, partition, vector, scratch'),
+ (0x680000, 0x700000, 'NETWORK_INTERFACE', 'ports, router tables'),
+ (0x700000, 0x780000, 'CROSSBAR', 'internal crossbar'),
+ (0x780000, 0x800000, 'MEMORY_DIRECTORY', 'memory and directory'),
 ]
 
 
@@ -109,19 +110,41 @@ def stem(f):
     return re.sub(r'(_bit_set|_bit_clr|_get|_set|_addr)$', '', f)
 
 
-def load(dirn, variant):
+def folder(cfg):
+    """Function from a census offset to the register-space offset it stands for.
+
+    A config's "alias_folds" is a list of {"lo", "hi", "sub"}: an offset in [lo, hi) reaches the same register as
+    offset - sub, because the code forms it through a second alias of the register file. Boot-space rows keep theirs.
+    """
+    folds = [(int(str(f['lo']), 0), int(str(f['hi']), 0), int(str(f['sub']), 0)) for f in cfg.get('alias_folds', [])]
+
+    def fold(off, space=''):
+        for lo, hi, sub in folds:
+            if not space and lo <= off < hi:
+                return off - sub
+        return off
+    fold.active = bool(folds)
+    return fold
+
+
+def load(dirn, variant, fold=None):
     p = '%s/census.tsv' % layout().census_dir(dirn)
     if not os.path.exists(p):
         return [], {}
+    fold = fold or folder({})
     rows = [r for r in csv.DictReader(open(p), delimiter='\t') if variant is None or r['variant'] == variant]
     for r in rows:
         r['space'] = r.get('space') or ''       # a census written before address spaces were separated has none
+        off = int(r['offset'], 16)
+        if fold(off, r['space']) != off:
+            r['offset'] = hex(fold(off, r['space']))
     fl = collections.defaultdict(list)
     fp = '%s/fields.tsv' % layout().census_dir(dirn)
     if os.path.exists(fp):
         for r in csv.DictReader(open(fp), delimiter='\t'):
             if variant is None or r['variant'] in (variant, '?'):
-                fl[(r.get('space') or '', int(r['register'], 16))].append(r)
+                space = r.get('space') or ''
+                fl[(space, fold(int(r['register'], 16), space))].append(r)
     return rows, fl
 
 
@@ -138,8 +161,9 @@ class SiteNames:
     saw, so a 4-byte register never takes the name of the 4-byte neighbour that shares its 8-byte-aligned slot.
     """
 
-    def __init__(self, dirn, variant, slot_of):
+    def __init__(self, dirn, variant, slot_of, fold=None):
         self.slot_of = slot_of
+        fold = fold or folder({})
         self.exact = collections.defaultdict(lambda: [collections.Counter(), 0])   # key -> [names, pseudo sites]
         self.by_slot = collections.defaultdict(list)
         p = '%s/census-sites.tsv' % layout().census_dir(dirn)
@@ -148,7 +172,8 @@ class SiteNames:
         for r in csv.DictReader(open(p), delimiter='\t'):
             if not (variant is None or variant in r['variant'].split('|')):
                 continue
-            space, off, width = r.get('space') or '', int(r['offset'], 16), int(r['width'])
+            space, width = r.get('space') or '', int(r['width'])
+            off = fold(int(r['offset'], 16), space)
             key = (space, off, width, r['idx'])
             if key not in self.exact:
                 self.by_slot[(space, slot_of(off, space), r['idx'])].append(key)
@@ -210,10 +235,10 @@ def view_notes(rows, rules):
                 ' * address reaches the same register.']
     if rules == 'bedrock':
         out += [' * Bedrock offsets: bits 23:0 of the window address the code forms; the window literals sit 0x1000000',
-                ' * above them, so add 0x1000000 for the offset the kernel uses. Offsets with bit 23 set come through the',
-                ' * node-indexed alias (the code adds the node number << 33); the same register is at offset - 0x800000',
-                ' * in the local alias [I]. Example: 0xe80100, the network-interface error word, is 0x680100 in the local',
-                ' * alias, where the code reads its neighbours (0x680108 to 0x680120) directly.']
+                ' * above them, so add 0x1000000 for the offset the kernel uses. The code reaches some registers through the',
+                ' * node-indexed alias (node number << 33, bit 23 set); those census offsets are folded onto the local alias,',
+                ' * offset - 0x800000, where the same register is [I]. Example: the network-interface error word the code',
+                ' * forms as 0xe80100 is 0x680100, where it reads its neighbours (0x680108 to 0x680120) directly.']
     return out
 
 
@@ -251,11 +276,12 @@ def gen(chip, spec):
     """
     dirn, variant, base, title, rules = spec
     P = chip.upper()
-    rows, fl = load(dirn, variant)
     cfgp = 'tools/configs/%s.json' % dirn
     cfg = json.load(open(cfgp)) if os.path.exists(cfgp) else {}
+    fold = folder(cfg)
+    rows, fl = load(dirn, variant, fold)
     slot_of, _part_of = slots.make(cfg)
-    nm = SiteNames(dirn, variant, slot_of)
+    nm = SiteNames(dirn, variant, slot_of, fold)
     # where a census row's name comes from: the config's "name_source" (for example the specification the rows
     # were joined with; a dict gives one text per variant), else the HEART text
     name_source = cfg.get('name_source') or (
@@ -298,13 +324,13 @@ def gen(chip, spec):
     cur_block = pending = None
     seen = set()
     emitted = set()
-    skip = set(cfg.get('header_skip', []))
+    skip = {o if fold(int(o, 16)) == int(o, 16) else hex(fold(int(o, 16))) for o in cfg.get('header_skip', [])}
     # A name whose meaning changed stays as an alias of the macro that now carries the meaning, so no downstream
     # name disappears: config "deprecated_defines" [{name, space, offset, why, field}]. The old name follows the
     # row's own macro, or with "field" (a suffix such as "_B_0") the row's field macro.
     deprecated = collections.defaultdict(list)
     for d in cfg.get('deprecated_defines', []):
-        deprecated[(d.get('space', ''), int(d['offset'], 0))].append(d)
+        deprecated[(d.get('space', ''), fold(int(d['offset'], 0), d.get('space', '')))].append(d)
     used_aliases = set()
     taken = set()          # macros a row has already used
 
@@ -313,10 +339,12 @@ def gen(chip, spec):
         n = ident(sym)
         return n[len(P) + 1:] if n.startswith(P + '_') and len(n) > len(P) + 1 else n
     last = {}              # (space, offset) -> macro of the last register at that offset
-    # The Hub keeps one register per offset, but its rows differ by index (an idx-0 read row, a node-alias store
-    # row): the register's access is every kind any row at the offset saw, and each row's site counts stay in "from".
+    # The Hub, and a chip whose aliases are folded, keep one register per offset though its rows differ by index (an
+    # idx-0 read row, a node-alias store row): the register's access is every kind any row at the offset saw, and each
+    # row's site counts stay in "from".
     merged = collections.defaultdict(list)
-    if rules == 'hub':
+    one_per_offset = rules == 'hub' or fold.active
+    if one_per_offset:
         for r in rows:
             merged[(r['space'], int(r['offset'], 16))].append(r)
     for r in sorted(rows, key=lambda r: (r['space'] != '', r['space'], int(r['offset'], 16), r['idx'])):
@@ -325,7 +353,7 @@ def gen(chip, spec):
         if r['offset'] in skip and not space:
             continue
         # the Hub is reached through two aliases of one register file: one register per offset
-        key = (space, off) if rules == 'hub' else (space, off, r['idx'])
+        key = (space, off) if one_per_offset else (space, off, r['idx'])
         if key in seen:
             continue
         seen.add(key)
@@ -335,8 +363,8 @@ def gen(chip, spec):
                    'window base [E]' % space)
         elif rules == 'bedrock':
             for lo, hi, n, d in BEDROCK_BLOCKS:
-                if lo <= off + 0 < hi or (off < 0x1000000 and lo <= off + 0x1000000 < hi):
-                    blk = '%s: %s [I, routine-name prefixes]' % (n, d)
+                if lo <= off < hi:
+                    blk = '%s: %s [E, unit base]' % (n, d)
         elif rules == 'heart':
             blk = [n for lo, n in HEART_BLOCKS if off >= lo][-1]
         elif rules == 'hub':
@@ -384,7 +412,7 @@ def gen(chip, spec):
                 pending = None
             width = 8 * max(int(x) for x in wd.group(1).split('/'))
             access, origin = acc.group(1), 'census: %s sites, %s routines' % (r['sites'], r['functions'])
-            if rules == 'hub':
+            if one_per_offset:
                 group = sorted(merged[(space, off)], key=lambda x: x['idx'])
                 kinds = ''.join(sorted({c for x in group for c in x['access_seen'] if c in 'rw'}))
                 access = {'r': 'r', 'w': 'w', 'rw': 'rw'}.get(kinds, access)
