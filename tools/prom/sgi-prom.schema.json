@@ -108,6 +108,16 @@
         "in_code": {"type": "boolean"}, "why": {"type": "string"}
       }
     },
+    "link_block": {
+      "description": "A stretch of a segment that the image copies to RAM and runs there, so its code is linked at another address than the one it sits at. address and length say where the bytes are in the image; link_address is where the code runs, and its routines' calls carry that address. link_exact is true when the image builds the link address, the source and the end of the copy as constants in one place (grade established); otherwise the block is known only from its calls, whose 28 bits are all a jal holds, so link_address is that low part (plus the unit's own high bits when they are 32), start and end are the routines around the first and last call that fits, and the grade is inferred. end says what bounds the block: copy-bound (the end constant of the copy) or last-call (the routine after the last call or call target that fits). calls is how many distinct call targets of unresolved_calls (those that land in no unit of the image) land on a routine start under this one offset.",
+      "type": "object", "additionalProperties": false,
+      "required": ["address", "length", "link_address", "link_exact", "end", "calls", "unresolved_calls", "grade"],
+      "properties": {
+        "address": {"$ref": "#/$defs/address"}, "length": {"$ref": "#/$defs/hex"}, "link_address": {"$ref": "#/$defs/hex"},
+        "link_exact": {"type": "boolean"}, "end": {"enum": ["copy-bound", "last-call"]},
+        "calls": {"type": "integer"}, "unresolved_calls": {"type": "integer"}, "grade": {"$ref": "#/$defs/grade"}
+      }
+    },
     "symbol": {
       "description": "A routine or data object at an address; kind tail is code several routines share, not a routine of its own. name, method and confidence appear together once something names it (method address is a name made from the routine's address, fn_<address>, which says nothing about what it does); confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
       "type": "object", "additionalProperties": false, "required": ["address", "grade"],
@@ -117,7 +127,8 @@
         "method": {"enum": ["image-symtab", "symtab-match", "string-anchor", "data-table", "call-graph", "constant", "facts", "address"]},
         "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out."},
         "confidence": {"type": "integer"}, "departures": {"type": "object"},
-        "name_kind": {"$ref": "#/$defs/name_kind"}
+        "name_kind": {"$ref": "#/$defs/name_kind"},
+        "link_address": {"$ref": "#/$defs/hex", "description": "Where the routine runs when its address lies in a block of the code file's linked list: the block's link_address plus the routine's offset in the block. A call to it carries this address, address stays where the bytes are."}
       }
     },
     "code_file": {
@@ -133,6 +144,7 @@
         },
         "functions": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
+        "linked": {"type": "array", "items": {"$ref": "#/$defs/link_block"}, "description": "The blocks of the image that run at another address than they sit at; absent when there are none."},
         "data": {
           "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one). writable is true when a store instruction resolves into the object, false when none does and no pointer to it escapes the scan or is held in the image's data, and absent when a write through such a pointer would be invisible.",
           "type": "array",

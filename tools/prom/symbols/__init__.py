@@ -124,6 +124,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     views = {}
     ready = [(unit, symtab, prepare(unit, load, alone)) for unit, symtab in units(an, alone)]
     settle([img for _, _, img in ready if img])
+    blocks = []
     for unit, symtab, img in ready:
         if img is None:
             continue
@@ -135,6 +136,10 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         seg = unit.segment
         renamed = corrections.names(img, fixes, seg)
         mine, data = [], []
+        for b in img.links:
+            blocks.append({'address': {'segment': seg, 'address': hexs(img.base + b.rom)}, 'length': hexs(b.length),
+                           'link_address': hexs(b.link), 'link_exact': b.exact, 'end': 'copy-bound' if b.bound else 'last-call',
+                           'calls': b.hits, 'unresolved_calls': b.targets, 'grade': 'established' if b.exact else 'inferred'})
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
                 'boards': sorted(keys) if keys else None, 'corrections': len(found)}
         for f in funcs:
@@ -156,6 +161,9 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
             if 'name' in e:
                 stat['named'] += 1
                 stat['methods'][e['method']] = stat['methods'].get(e['method'], 0) + 1
+            for b in img.links:
+                if b.rom <= f.start < b.rom + b.length:
+                    e['link_address'] = hexs(b.link + f.start - b.rom)
             mine.append((img.base + f.start, e))
         for off, d in m.data.items():
             data.append((img.base + off, {'kind': 'data', 'address': {'segment': seg, 'address': hexs(img.base + off)},
@@ -180,6 +188,8 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     doc = {'schema': 'sgi-prom', 'version': 1, 'kind': 'code', 'tool': {'name': 'promkit', 'revision': revision},
            'image': {'sha256': an.sha256, 'file': file},
            'functions': functions, 'calls': [], 'device_accesses': [], 'matches': [], 'modules': [], 'objects': objects}
+    if blocks:
+        doc['linked'] = blocks
     return doc, stats
 
 

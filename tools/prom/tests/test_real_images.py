@@ -410,6 +410,17 @@ class RealLinked(unittest.TestCase):
         self.assertEqual([(b.exact, b.bound, b.hits) for b in img.links], [(False, False, 1395)])
         self.assertEqual(settled(IO6_6156, 'io6prom').links, [])
 
+    def test_the_o2_code_file_lists_the_block_and_gives_its_routines_their_link_addresses(self):
+        from prom import build
+        out, _ = build.build(load(O2_418), 'image', None, [], None)
+        code = json.loads(out['image.code.json'])
+        self.assertEqual([(b['address']['address'], b['length'], b['link_address'], b['grade']) for b in code['linked']],
+                         [('0xbfc06fd0', '0x2150', '0xa0004000', 'established')])
+        rows = {f['address']['address']: f.get('link_address') for f in code['functions'] if f['address']['segment'] == 'post1'}
+        self.assertEqual([rows[a] for a in ('0xbfc06fd0', '0xbfc07354', '0xbfc077a0', '0xbfc077f0')],
+                         ['0xa0004000', '0xa0004384', '0xa00047d0', '0xa0004820'])
+        self.assertIsNone(rows['0xbfc04448'])
+
 
 class RealFacts(unittest.TestCase):
     def tables(self, sha):

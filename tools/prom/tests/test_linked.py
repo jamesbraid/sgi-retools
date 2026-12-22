@@ -11,7 +11,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from prom.symbols import binary, linked, settle  # noqa: E402
+from prom import analyze  # noqa: E402
+from prom.schema import validate  # noqa: E402
+from prom.symbols import binary, code_document, linked, pointers, settle, source  # noqa: E402
 from test_bounds import BASE, NOP, T0, T1, addiu, lui, pop, push  # noqa: E402
 
 LINK = 0xa0004000
@@ -83,6 +85,37 @@ class Detect(unittest.TestCase):
     def test_too_few_calls_are_not_a_block(self):
         img, _, _ = image(calls=linked.MIN_HITS - 2)
         self.assertEqual(img.links, [])
+
+
+class Document(unittest.TestCase):
+    def run_doc(self, **kw):
+        data, block, end = build(**kw)
+        an = analyze(data)
+        doc, stats = code_document(an, 'blob.bin', source.Index().finish(), 'test', BASE, alone=True)
+        return an, doc, stats, block, end
+
+    def test_the_code_file_lists_the_block_and_gives_each_routine_in_it_its_link_address(self):
+        _, doc, stats, block, end = self.run_doc()
+        validate(doc)
+        self.assertEqual(doc['linked'], [{'address': {'segment': doc['functions'][0]['address']['segment'], 'address': hex(BASE + block)},
+                                          'length': hex(end - block), 'link_address': hex(LINK), 'link_exact': True, 'end': 'copy-bound',
+                                          'calls': COUNT - 1, 'unresolved_calls': COUNT - 1, 'grade': 'established'}])
+        rows = {int(f['address']['address'], 16): f for f in doc['functions']}
+        self.assertEqual({a - BASE: f['link_address'] for a, f in rows.items() if 'link_address' in f},
+                         {block + OFFS[k]: hex(LINK + OFFS[k]) for k in range(COUNT)})
+        self.assertEqual(rows[BASE + block + OFFS[2]]['address']['address'], hex(BASE + block + OFFS[2]))
+
+    def test_a_block_found_from_calls_alone_is_inferred(self):
+        _, doc, _, _, _ = self.run_doc(constants=False)
+        validate(doc)
+        self.assertEqual([(b['link_exact'], b['end'], b['grade']) for b in doc['linked']], [(False, 'last-call', 'inferred')])
+
+    def test_an_image_with_no_block_has_no_linked_list_and_no_link_addresses(self):
+        data = struct.pack('>%dI' % 24, *[*push(), NOP, *pop()] * 3, *[NOP] * 6)
+        doc, _ = code_document(analyze(data), 'blob.bin', source.Index().finish(), 'test', BASE, alone=True)
+        validate(doc)
+        self.assertNotIn('linked', doc)
+        self.assertFalse([f for f in doc['functions'] if 'link_address' in f])
 
 
 if __name__ == '__main__':

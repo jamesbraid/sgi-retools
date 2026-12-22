@@ -352,6 +352,16 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   missing. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
   values that land inside a routine rather than on its start (switch tables), pointers into another segment, and
   strings no data row covers. `publish` writes the same file for each image.
+  Code the image copies to RAM and runs there is linked at the RAM address, so its calls land in no unit. The
+  code file lists each such block under `linked` (`address` and `length` in the image, `link_address` where it
+  runs) and gives each routine in it a `link_address` beside its `address`, which stays where the bytes are. Nothing
+  is declared per image: the call targets that land in no unit and in none of the image's other units are voted
+  for one offset that puts the most of them on routine starts, and the offset is accepted when it has at least sixteen
+  such targets and three times the votes of any offset more than 0x100 bytes from it. A routine starts at each such target, and a call or
+  jump inside the block resolves through the offset. The block's source, end and link address are the three constants
+  of the copy call when the image builds them near each other (`link_exact`, `end` `copy-bound`); without them the
+  block runs from the routine of its first call to the routine after its last, and `link_address` has only the 28 bits
+  a jal holds, with the unit's own high bits when it is a 32-bit unit.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
