@@ -268,6 +268,18 @@ class Data(unittest.TestCase):
         got = {r['address']: (r['type'], r['size']) for r in regions.find(img, [func], base + 0x40, base + 0x400)}
         self.assertEqual(got, {base + 0x100: ('char[5]', 5)})
 
+    def test_a_pointer_loaded_from_the_global_table_is_followed(self):
+        base, GP = 0xc00000001fc00000, 28
+        build = [lui(GP, 0xc000), i_type(0x19, GP, GP, 0), GP << 16 | GP << 11 | 16 << 6 | 0x38, i_type(0x19, GP, GP, 0x1fc0),
+                 GP << 16 | GP << 11 | 16 << 6 | 0x38, i_type(0x19, GP, GP, 0x200)]        # gp = base + 0x200, built with dsll
+        body = [i_type(0x37, GP, T0, -8), i_type(0x24, T0, V0, 0), *ret()]
+        raw = struct.pack('>%dI' % (len(build) + len(body)), *build, *body).ljust(0x1f8, b'\0')
+        raw += struct.pack('>Q', base + 0x300).ljust(0x108, b'\0') + b'text\0'.ljust(0x100, b'\0')
+        img = binary.Image(binary.Unit('seg', base, raw, None))
+        func = binary.Func(4 * len(build), 4 * len(body), (), (), frozenset(), {})
+        got = {r['address']: (r['type'], r['size']) for r in regions.find(img, [func], base + 0x40, base + 0x400)}
+        self.assertEqual(got, {base + 0x300: ('char[5]', 5)})
+
 
 class Publish(unittest.TestCase):
     """publish reads a facts file and a types header beside the corrections and writes the facts' outputs."""

@@ -141,7 +141,7 @@ class Flow:
         return self._tables[i, lo]
 
     def _targets(self, i, lo):
-        env, loads, bound = self._run(lo, i, self._gp())
+        env, loads, bound = self._run(lo, i, self.gp())
         v = env.get((self.words[i] >> 21) & 31) or (0, ((('r', 0), 1),))
         if not v[1]:
             t = self.img.offset(v[0] & M64)
@@ -154,7 +154,7 @@ class Flow:
         lo, hi = bound[addr[1][0][0]]
         return self._read_table((addr[0] + width * lo) & M64, hi - lo, width)
 
-    def _gp(self):
+    def gp(self):
         """The value the image builds into $gp from constants, the commonest if it builds several, or None."""
         if self._gp_value is False:
             seen = Counter()

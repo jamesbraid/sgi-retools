@@ -50,6 +50,13 @@ def scan(img, start, end):
         elif op == 0xd and rs in reg:
             reg[rt] = reg[rs] | (w & 0xffff)
             built[i] = reg[rt]
+        elif op in (0x23, 0x27, 0x37) and rs == 28 and img.gp is not None:      # a pointer loaded from the global table
+            v = img.got((img.gp + _simm(w)) & M64, 8 if op == 0x37 else 4)
+            if v is None:
+                reg.pop(rt, None)
+            else:
+                reg[rt] = _sx32(v) & mask if op == 0x23 else v & mask
+                built[i] = reg[rt]
         elif op in WIDTH:
             if rs in reg:
                 seen[(reg[rs] + _simm(w)) & mask].add(WIDTH[op])

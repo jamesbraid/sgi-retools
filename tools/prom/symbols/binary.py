@@ -27,6 +27,23 @@ class Image:
         self.words = struct.unpack('>%dI' % (len(unit.data) // 4), unit.data[:len(unit.data) // 4 * 4])
         self.size = len(self.words) * 4
         self._cache = {}
+        self._gp = False
+
+    @property
+    def gp(self):
+        """The value the image builds into $gp from constants, or None."""
+        if self._gp is False:
+            from .bounds import Flow
+            self._gp = Flow(self).gp()
+        return self._gp
+
+    def got(self, slot, size):
+        """The unsigned size-byte word the image holds at address slot ($gp plus an offset), or None outside it."""
+        at = self.offset(slot)
+        if at is None or at % size or at + size > self.size:
+            return None
+        w = self.words[at // 4]
+        return w if size == 4 else w << 32 | self.words[at // 4 + 1]
 
     def offset(self, value):
         """Byte offset in the unit of an address value, or None when it is outside."""
