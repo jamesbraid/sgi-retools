@@ -17,17 +17,15 @@ silently dropping a GE11 fact. tests/check.py compares the copy with a
 sibling kona checkout when one is present.
 
 GE11-only facts (the KONA documents leave each one open for KONA):
-  - integer add 0x40 saturates at the signed limit: the 6.5.7 diagnostic's
-    iadd test expects 0x7fffffff + 0x7fffffff = 0x7fffffff
-    (stand/arcs/ide/isddevices/graphics/MGRAS/mgras_ge11_main.c);
-  - the address unit adds 18-bit values and wraps: the aalu3 test expects
-    (0x3fffe + 2) = 0 and (0x3ffff + 0x3ffff) = 0x3fffe in the low 18 bits
-    (same file). The spec keeps addresses sign-extended from bit 17, which
-    keeps 0xfffe0000 (special registers) and 0xffff0000 (output window) as
-    the program writes them;
-  - special register 6 (CHIP_REV) is read at 0xfffe0018 by the revision
-    program the kernel loads (stand/arcs/lib/libsk/graphics/MGRAS/
-    mgras_init.c); the importer labels it.
+  - integer add 0x40 saturates at the signed limit, 0x7fffffff + 0x7fffffff =
+    0x7fffffff (gr4 devices/ge11/program-format.md#integer-and-address-arithmetic);
+  - the address unit adds 18-bit values and wraps: (0x3fffe + 2) = 0 and
+    (0x3ffff + 0x3ffff) = 0x3fffe in the low 18 bits (same page). The spec keeps
+    addresses sign-extended from bit 17, which keeps 0xfffe0000 (special registers)
+    and 0xffff0000 (output window) as the program writes them;
+  - special register 6 (CHIP_REV) is read at 0xfffe0018 by the revision program
+    the kernel loads (gr4 software/kernel/microcode-download.md, the revision-probe
+    program); the importer labels it.
 """
 import os
 import sys

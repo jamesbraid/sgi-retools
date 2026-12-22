@@ -52,10 +52,10 @@ define space outw type=ram_space size=2 wordsize=4;
 define space register type=register_space size=4;
 
 define register offset=0x0 size=2 [ PC NEXT SP ];
-# Sequencer registers 0x20 to 0x35 (ESTABLISHED numbering, 6.5.7
-# stand/arcs/lib/libsk/graphics/ODYSSEY/odsy_init.c and the 6.5.30m start-up
-# words). SEQ31 is the parameter-memory light base, SEQ32 the colour-unit
-# light base; SEQ29, SEQ2A and SEQ2C the program's start, loop and exit.
+# Sequencer registers 0x20 to 0x35 (ESTABLISHED numbering, odsy
+# software/ucode/buzz_isa.md#sequencer-registers). SEQ31 is the parameter-memory
+# light base, SEQ32 the colour-unit light base; SEQ29, SEQ2A and SEQ2C the
+# program's start, loop and exit.
 define register offset=0x10 size=4 [ SEQ20 SEQ21 SEQ22 SEQ23 SEQ24 SEQ25 SEQ26 SEQ27
     SEQ28 SEQ29 SEQ2A SEQ2B SEQ2C SEQ2D SEQ2E SEQ2F SEQ30 SEQ31 SEQ32 SEQ33 SEQ34 SEQ35 ];
 # A: the issue latch. B: the operand latch; NB: what a load puts in B from the
