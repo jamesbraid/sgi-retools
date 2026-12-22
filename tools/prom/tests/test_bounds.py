@@ -217,6 +217,12 @@ class Findings(unittest.TestCase):
         img, ents, at = unit(items, ['main', 'a', 'dead'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('remove', at['dead'], None)])
 
+    def test_a_stray_entry_inside_a_routine_is_merged_into_it(self):
+        items = main_calling('a') + [('label', 'a'), *push(), ('bnez', A0, 'mid'), NOP, *pop(),
+                                     ('label', 'stray'), addiu(T0, T0, 1), ('label', 'mid'), addiu(T1, T1, 1), *pop()]
+        img, ents, at = unit(items, ['main', 'a', 'stray'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('merge', at['stray'], at['a'])])
+
     def test_no_split_is_proposed_inside_an_entry_that_is_removed(self):
         items = main_calling('a', 'b') + [('label', 'a'), *push(), *pop(),
                                           ('label', 'dead'), addiu(T0, T0, 1), ('label', 'mid'), addiu(T1, T1, 1), *pop(),

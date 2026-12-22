@@ -433,6 +433,14 @@ def check(img, entries, tails=()):
         while a in owner:
             a = owner[a]
         return a
+    def drop(x, xe, why):
+        """A remove finding for an entry nothing reaches, or a merge when the entry before it branches into it: the
+        entry is the rest of that routine, split off by a stray start."""
+        prev = next((e for e in end if end[e] == x and e not in owner), None)
+        if prev is not None and any(x < dst < xe and prev in {own(a) for a in srcs} for dst, srcs in middle.items()):
+            owner[x], end[prev] = prev, xe
+            return Finding('merge', x, prev, 'the entry before it, %s, branches into it and nothing else reaches it' % _hex(flow, [prev]))
+        return Finding('remove', x, None, why)
     for x, xe in ent:
         if x in known:
             continue
@@ -457,14 +465,14 @@ def check(img, entries, tails=()):
             continue
         run = reached[x] if not k else flow.reach(x + k, starts)[0] if x + k < xe else set()
         if not any(flow.op(i)[0] in ('ret', 'stop', 'jump', 'jr', 'goto') for i in run if i < flow.n):
-            out.append(Finding('remove', x, None, 'nothing reaches it and no path through it returns, jumps or stops'))
+            out.append(drop(x, xe, 'nothing reaches it and no path through it returns, jumps or stops'))
             continue
         saved, loaded = saves_and_restores(flow, run)
         unsaved = (loaded & CALLEE_SAVED) - saved
         if k:
             out.append(Finding('trim', x, x + k, 'nothing reaches it and its first %d word(s) are stack given back or text, not code' % k))
         elif unsaved:
-            out.append(Finding('remove', x, None, 'nothing reaches it and it restores %s without saving them' % _regs(unsaved)))
+            out.append(drop(x, xe, 'nothing reaches it and it restores %s without saving them' % _regs(unsaved)))
     removed = {f.address for f in out if f.kind == 'remove'}
     for dst, srcs in sorted(middle.items()):
         k = bisect.bisect_right(first, dst) - 1
