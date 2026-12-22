@@ -98,6 +98,16 @@
       }
     },
     "name_kind": {"enum": ["working-label", "placeholder", "own"], "description": "What the name is. working-label: taken from the IRIX source or a shipped symbol table, an internal label keyed by address that must not reach shipped code. placeholder: made from the address, or no name at all. own: a name the facts file gives, ours."},
+    "pointer": {
+      "description": "One row of <image>.pointers.json, a sorted list written beside the code file: a word the image stores that holds the address of a routine or a data row of the code file, which a link step that moves code must rewrite. address is the word, width its size in bytes (4, or 8 in a 64-bit unit), target the value it holds as stored, target_kind and target_row the routine (its start) or data row (its start) the value lands on. sure is true only with evidence beyond the value matching: the word is an entry of a table of three or more candidates of one kind a constant stride apart, or code loads it from its address and calls or jumps through the result or reads or writes through it; why says which. Otherwise sure is false and why says what is missing. in_code is true for a word among a routine's instructions (a literal pool): listed only when code loads it. A value that lands inside a routine rather than on its start is not listed. Pointers to routines or data in another segment, and strings no data row covers, are not listed.",
+      "type": "object", "additionalProperties": false,
+      "required": ["segment", "address", "width", "target", "target_kind", "target_row", "sure", "in_code", "why"],
+      "properties": {
+        "segment": {"type": "string"}, "address": {"$ref": "#/$defs/hex"}, "width": {"enum": [4, 8]}, "target": {"$ref": "#/$defs/hex"},
+        "target_kind": {"enum": ["routine", "data"]}, "target_row": {"$ref": "#/$defs/hex"}, "sure": {"type": "boolean"},
+        "in_code": {"type": "boolean"}, "why": {"type": "string"}
+      }
+    },
     "symbol": {
       "description": "A routine or data object at an address; kind tail is code several routines share, not a routine of its own. name, method and confidence appear together once something names it (method address is a name made from the routine's address, fn_<address>, which says nothing about what it does); confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
       "type": "object", "additionalProperties": false, "required": ["address", "grade"],

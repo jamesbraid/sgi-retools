@@ -31,7 +31,7 @@ def built(case, source=True):
 class BuildTests(unittest.TestCase):
     def test_writes_the_files_publish_writes_and_they_validate(self):
         out, _ = built(self)
-        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.prototype-findings.json')])
+        self.assertEqual(sorted(out), [NAME + s for s in ('.code.json', '.heldout.json', '.pointers.json', '.prom.json', '.prototype-findings.json')])
         for n in ('.code.json', '.prom.json'):
             validate(json.loads(out[NAME + n]))
         json.loads(out[NAME + '.heldout.json'])
@@ -119,7 +119,7 @@ class BuildTests(unittest.TestCase):
         out = os.path.join(tmp.name, 'out')
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['build', image, '--source', src.root, '--board', 'ip32', '--catalog', index, '--out', out]), 0)
-        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.prototype-findings.json')])
+        self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.pointers.json', '.prom.json', '.prototype-findings.json')])
 
 
 class MeasureTests(unittest.TestCase):

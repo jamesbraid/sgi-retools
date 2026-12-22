@@ -1,0 +1,197 @@
+"""Pointers an image stores in its own data: words that hold the address of a routine or of a data row, which a link
+step that moves code has to rewrite. A word is a candidate when it is not an instruction, is spelled as an address
+of the image's kind (kseg0 or kseg1 in a 32-bit unit; the unit's own, xkphys or sign-extended spelling in a 64-bit
+one) and lands on a routine start or inside a data row. It is sure only with evidence beyond the value: it sits in a
+table (three or more candidates a constant stride apart, aiming at the same kind of thing), or code loads it from its
+address and calls, jumps or loads and stores through the result. Everything else is listed as doubtful, with what is
+missing. A word inside a routine's range that no instruction reaches (a literal pool) is a candidate only when code
+loads it."""
+from collections import defaultdict
+
+from . import prepare, units
+from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
+from .bounds import _simm
+from .regions import _decode
+
+MAX_STRIDE = 64         # bytes between the entries of a table of structures
+MIN_TABLE = 3
+XKPHYS = (0x98000000, 0xa8000000)      # the high word of the cached and uncached xkphys spellings
+LOADS = {0x23: 4, 0x27: 4, 0x37: 8}     # lw lwu ld: the loads that can fetch a stored pointer
+MEMORY = set(range(0x20, 0x40))         # loads and stores: a pointer in rs is the base of the access
+
+
+def _hex(a):
+    return '0x%x' % a
+
+
+def _spelled(img, v, wide):
+    """True when v is spelled the way this unit's addresses are."""
+    if wide:
+        return v >> 32 in (img.base >> 32, *XKPHYS) or v >> 32 == 0xffffffff and v >> 29 & 7 in (4, 5)
+    return v >> 29 in (4, 5)
+
+
+def _uses(img, low, high, executed, loads, wide):
+    """{word address: [(kind, instruction address)]}: where the routine f loads the word at a constant address
+    (lw, lwu or ld at the width the unit holds a pointer in) and uses the result as a call or jump target
+    ('call', 'jump') or as the base of a load or store ('base'); loads maps a word address to the instruction
+    addresses that load it."""
+    words, mask = img.words, M64 if wide else MASK32
+    reg, ptr = ({28: img.gp & mask} if img.gp is not None else {}), {}
+    out = defaultdict(list)
+    stops = set()
+    for i in range(low, high):
+        w = words[i]
+        op = w >> 26
+        if i in executed and (op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or op == 1 and (w >> 16) & 31 in (0, 1, 2, 3)):
+            stops.add(i + 1 + _simm(w))
+    clear, prev = -1, -2
+    for i in sorted(x for x in executed if low <= x < high):
+        if i != prev + 1 or i in stops:
+            for r in [r for r in reg if r != 28]:
+                del reg[r]
+            ptr.clear()
+        prev = i
+        if i == clear:
+            for r in [r for r in list(reg) + list(ptr) if r not in (16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30, 31)]:
+                reg.pop(r, None)
+                ptr.pop(r, None)
+        w = words[i]
+        op, rs, rt, rd = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+        at = _hex(img.base + 4 * i)
+        _, dest, kind = _decode(w)
+        if op == 0 and w & 63 in (8, 9) and rs in ptr and rs != 31:
+            out[ptr[rs]].append(('call' if w & 63 == 9 else 'jump', at))
+        elif op in MEMORY and rs in ptr:
+            out[ptr[rs]].append(('base', at))
+        new, newptr = None, None
+        if op == 0xf:
+            new = _sx32((w & 0xffff) << 16) & mask
+        elif op in (9, 0x19, 8, 0x18) and rs in reg:
+            new = (reg[rs] + _simm(w)) & mask
+        elif op == 0xd and rs in reg:
+            new = reg[rs] | (w & 0xffff)
+        elif op == 0 and wide and w & 63 in _SHIFTS and rt in reg:
+            new, dest = _SHIFTS[w & 63](reg[rt], (w >> 6) & 31) & mask, rd
+        elif op == 0 and wide and w & 63 in _ALU and rs in reg and rt in reg:
+            new, dest = _ALU[w & 63](reg[rs], reg[rt]) & mask, rd
+        elif op == 0 and w & 63 in (0x21, 0x25, 0x2d) and rt == 0 and (rs in reg or rs in ptr):
+            new, newptr, dest = reg.get(rs), ptr.get(rs), rd
+        elif op in LOADS and rs in reg:
+            off = img.offset((reg[rs] + _simm(w)) & mask)
+            if LOADS[op] == (8 if wide else 4) and off is not None:
+                newptr = img.base + off
+                loads[newptr].append(at)
+        if dest:
+            reg.pop(dest, None)
+            ptr.pop(dest, None)
+            if new is not None:
+                reg[dest] = new
+            if newptr is not None:
+                ptr[dest] = newptr
+        if kind == 'call':
+            clear = i + 2
+    return out
+
+
+def _value(img, i, wide):
+    return img.words[i] << 32 | img.words[i + 1] if wide else img.words[i]
+
+
+def _target(img, v, wide, starts, rdata):
+    """(kind, row address, target address) of the routine start or data row the stored value v aims at, else None."""
+    if v <= 0x10000 or not _spelled(img, v, wide):
+        return None
+    off = img.offset(v)
+    if off is None:
+        return None
+    if off in starts:
+        return 'routine', img.base + off, img.base + off
+    k = next((a for a, n in rdata if a <= img.base + off < a + n), None)
+    return None if k is None else ('data', k, img.base + off)
+
+
+def _tables(order, cands, width):
+    """{word offset: (position, length, stride, first offset)} for the runs of MIN_TABLE or more candidates of one kind a
+    constant stride (at most MAX_STRIDE) apart."""
+    out, j = {}, 0
+    while j < len(order):
+        k = j + 1
+        d = order[k] - order[j] if k < len(order) else 0
+        kind = cands[order[j]][1]
+        if width <= d <= MAX_STRIDE and cands[order[k]][1] == kind:
+            while k + 1 < len(order) and order[k + 1] - order[k] == d and cands[order[k + 1]][1] == kind:
+                k += 1
+            if k - j + 1 >= MIN_TABLE:
+                out.update((a, (n + 1, k - j + 1, d, order[j])) for n, a in enumerate(order[j:k + 1]))
+                j = k + 1
+                continue
+        j += 1
+    return out
+
+
+def find(an, doc, alone=False):
+    """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
+    out because they aim inside a routine rather than at its start ({'inside a routine': n})."""
+    rows, left = [], defaultdict(int)
+    for unit, _ in units(an, alone):
+        img = prepare(unit, None, alone)
+        if img is None:
+            continue
+        seg, wide = unit.segment, img.base >> 32 != 0
+        width, step = (8, 2) if wide else (4, 1)
+        funcs = sorted((int(f['address']['address'], 16) - img.base, int(f['size'], 16)) for f in doc['functions']
+                       if f['address']['segment'] == seg and f.get('size'))
+        starts = {s for s, _ in funcs}
+        rdata = sorted((int(r['address']['address'], 16), int(r['size'], 16)) for r in doc.get('data', []) if r['address']['segment'] == seg)
+        executed, spans, entry = set(), [], {s // 4 for s in starts}
+        for s, z in funcs:
+            seen = {i for i in img.flow.reach(s // 4, entry)[0] if s // 4 <= i < (s + z) // 4}
+            executed |= seen
+            if seen:
+                spans.append((min(seen), max(seen)))
+        pool = bytearray(len(img.words))        # words between a routine's first and last instruction that none runs
+        for lo, hi in spans:
+            pool[lo:hi + 1] = b'\1' * (hi + 1 - lo)
+        loads, used = defaultdict(list), defaultdict(list)
+        for s, z in funcs:
+            for a, evs in _uses(img, s // 4, (s + z) // 4, executed, loads, wide).items():
+                used[a] += evs
+        cands = {}
+        for i in range(0, len(img.words) - step + 1, step):
+            if i in executed or any(j in executed for j in range(i, i + step)):
+                continue
+            hit = _target(img, _value(img, i, wide), wide, starts, rdata)
+            if hit is None:
+                v = _value(img, i, wide)
+                off = img.offset(v) if v > 0x10000 and _spelled(img, v, wide) else None
+                left['inside a routine'] += off is not None and any(s < off < s + z for s, z in funcs)
+            elif not pool[i] or img.base + 4 * i in loads:      # a word among the instructions counts only when code loads it
+                cands[4 * i] = (_value(img, i, wide), *hit)
+        order = sorted(cands)
+        table = _tables(order, cands, width)
+        for off in order:
+            v, tk, row, _ = cands[off]
+            addr = img.base + off
+            facts = []
+            if off in table:
+                n, total, d, first = table[off]
+                facts.append('entry %d of %d %s pointers %d bytes apart from %s' % (n, total, 'routine' if tk == 'routine' else 'data', d, _hex(img.base + first)))
+            ev = sorted(used.get(addr, []), key=lambda e: (e[0] != 'call', e[0] != 'jump', e[1]))
+            if ev:
+                facts.append('code at %s loads it and %s' % (ev[0][1], {'call': 'calls through it', 'jump': 'jumps through it',
+                                                                            'base': 'reads or writes through it'}[ev[0][0]]))
+            near = (off - width in cands) + (off + width in cands)
+            what = 'a routine start' if tk == 'routine' else 'inside a data row'
+            if facts:
+                why = '; '.join(facts)
+            elif pool[off // 4]:
+                why = 'among the instructions, loaded by code at %s, which does not call, jump or read through the result' % loads[addr][0]
+            elif near:
+                why = 'value is %s; the next word is a pointer too, but that is a run of two and no code loads it' % what
+            else:
+                why = 'value is %s; no table around it and no code loads it' % what
+            rows.append({'segment': seg, 'address': _hex(addr), 'width': width, 'target': _hex(v), 'target_kind': tk, 'target_row': _hex(row),
+                         'sure': bool(facts), 'in_code': bool(pool[off // 4]), 'why': why})
+    rows.sort(key=lambda r: (r['segment'], int(r['address'], 16)))
+    return rows, dict(left)

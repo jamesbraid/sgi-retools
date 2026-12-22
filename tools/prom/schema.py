@@ -75,3 +75,12 @@ def validate(doc):
                    for i, s in enumerate(doc['segments']) if s['parent'] is not None and s['parent'] not in names]
     if errors:
         raise SchemaError('\n'.join(errors))
+
+
+def validate_pointers(rows):
+    """Raise SchemaError listing every problem in the rows of a <image>.pointers.json."""
+    errors = []
+    for i, row in enumerate(rows):
+        _walk({'$ref': '#/$defs/pointer'}, row, '$[%d]' % i, errors)
+    if errors:
+        raise SchemaError('\n'.join(errors))

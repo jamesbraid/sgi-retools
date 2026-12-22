@@ -347,6 +347,40 @@ def facts_of(data):
     return {'tables': rows, 'strings': strings}
 
 
+POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
+    '11230c353cb14fcc': {('routine', True): 193, ('routine', False): 11, ('data', False): 1},
+    '0dbd5d5f7027e380': {('routine', True): 201, ('routine', False): 35, ('data', True): 11, ('data', False): 36},
+    '024d2f28b526933e': {('routine', True): 419, ('routine', False): 76, ('data', True): 21, ('data', False): 108},
+    'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 12, ('data', False): 31},
+}
+
+
+class RealPointers(unittest.TestCase):
+    def test_the_pointers_of_four_images_are_sure_only_with_a_table_or_a_use_and_name_a_row(self):
+        from prom import build
+        from prom.schema import validate_pointers
+        for prefix, want in POINTER_COUNTS.items():
+            find('')                # fills _found
+            full = next((sha for sha in _found if sha.startswith(prefix)), None)
+            if full is None:
+                raise unittest.SkipTest('image %s... not found under RETOOLS_PROM_IMAGES' % prefix)
+            data = load(full)
+            out, _ = build.build(data, 'image', None, [], None)
+            rows = json.loads(out['image.pointers.json'])
+            validate_pointers(rows)
+            code = json.loads(out['image.code.json'])
+            starts = {f['address']['address'] for f in code['functions']}
+            drows = {r['address']['address'] for r in code['data']}
+            counts = {}
+            for r in rows:
+                counts[(r['target_kind'], r['sure'])] = counts.get((r['target_kind'], r['sure']), 0) + 1
+                self.assertIn(r['target_row'], starts if r['target_kind'] == 'routine' else drows, prefix)
+                self.assertTrue(r['why'])
+                if r['sure']:
+                    self.assertRegex(r['why'], r'^entry \d+ of \d+ |code at ')
+            self.assertEqual(counts, want, prefix)
+
+
 class RealFacts(unittest.TestCase):
     def tables(self, sha):
         return {t['name']: t for t in facts_of(load(sha))['tables']}

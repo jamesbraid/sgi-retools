@@ -10,7 +10,7 @@ from .symbols import binary
 from .assets import AssetError, extract
 from .model import ContainerError, document, tool_revision
 from .publish import PublishError
-from .schema import SchemaError, validate
+from .schema import SchemaError, validate, validate_pointers
 
 
 def _read(path):
@@ -296,6 +296,7 @@ def build(args, index):
     print('%d boundary corrections; %d routines, %d with a derived prototype, %d without; %d source prototypes disagree%s' % (
         report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'], n['none'], len(report['prototype_findings']),
         '; %d named from ELF symbols' % report['shipped'] if args.symbols else ''), file=sys.stderr)
+    print('%d pointers in the data, %d sure' % (len(report['pointers']), sum(p['sure'] for p in report['pointers'])), file=sys.stderr)
     return 0
 
 
@@ -323,7 +324,8 @@ def check_files(args, index):
     for path in args.files:
         try:
             with open(path, encoding='utf-8') as f:
-                validate(json.load(f))
+                doc = json.load(f)
+            (validate_pointers if path.endswith('.pointers.json') else validate)(doc)
             print('%s: ok' % path)
         except SchemaError as e:
             print('%s: %s' % (path, e), file=sys.stderr)

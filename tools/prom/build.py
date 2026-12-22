@@ -11,8 +11,8 @@ import re
 from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
-from .schema import validate
-from .symbols import code_document, protos, protosrc, shipped, source
+from .schema import validate, validate_pointers
+from .symbols import code_document, pointers, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -69,17 +69,20 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
     findings, skipped = prototype_findings(protosrc.Tree(*trees), header, code, stats) if trees else ([], {})
+    ptrs, ptr_left = pointers.find(an, code, alone=True)
+    validate_pointers(ptrs)
     types = used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
            name + '.heldout.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16))),
-           name + '.prototype-findings.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in findings)}
+           name + '.prototype-findings.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in findings),
+           name + '.pointers.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in ptrs)}
     if types:   # a header with no declarations breaks Ghidra's C parser
         out[name + '.types.h'] = BANNER + types
     paths, names = {os.path.abspath(t) for t in trees} | {os.path.expanduser('~'), os.path.abspath('.cache')}, set()
     for t in trees:
         names |= forbidden_names(t)
     for fname, body in out.items():
-        scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.prototype-findings.json', '.types.h')) else (), fname)
-    report.update(sha256=hashlib.sha256(data).hexdigest(), source=skipped, prototype_findings=findings, stats=stats, shipped=named,
+        scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.prototype-findings.json', '.pointers.json', '.types.h')) else (), fname)
+    report.update(sha256=hashlib.sha256(data).hexdigest(), source=skipped, prototype_findings=findings, stats=stats, shipped=named, pointers=ptrs, pointers_left=ptr_left,
                   corrections=sum(s['corrections'] for s in stats))
     return out, report

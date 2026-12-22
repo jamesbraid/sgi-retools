@@ -332,7 +332,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out D
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```
 
-- `build` takes an image to the files `publish` writes (`.prom.json`, `.code.json`, `.heldout.json`, `.types.h`) with
+- `build` takes an image to the files `publish` writes (`.prom.json`, `.code.json`, `.heldout.json`, `.pointers.json`, `.types.h`) with
   no per-image input: routines found and their boundaries corrected with the checker's own findings until it has
   none, prototypes and data regions derived from the instructions, and a routine nobody names called `fn_<address>`.
   With `--source` (repeatable, a sibling platform's tree allowed) it also matches names. Prototypes always come from the
@@ -343,6 +343,15 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   Every function, object and data row of a code file carries `name_kind`: `working-label` for a name taken from
   the IRIX source or a shipped symbol table (an internal label keyed by address, not for shipped code), `placeholder`
   for `fn_<address>`, `str_<address>`, `var_<address>` or no name, `own` for a name a facts file gives.
+  `<image>.pointers.json` lists the pointers the image stores in its data, for a link step that moves code: a sorted
+  list of `{segment, address, width, target, target_kind, target_row, sure, in_code, why}` (the `pointer` definition
+  of the schema). A word is listed when it is not an instruction, is spelled as an address of its unit's kind and lands
+  on a routine start (`routine`) or inside a data row of the code file (`data`). `sure` is true only for an entry of
+  a table (three or more listed words of one kind a constant stride apart, at most 64 bytes) or a word that code loads
+  from its constant address and then calls or jumps through or reads or writes through; `why` says which, or what is
+  missing. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
+  values that land inside a routine rather than on its start (switch tables), pointers into another segment, and
+  strings no data row covers.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
