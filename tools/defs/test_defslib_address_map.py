@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Tests for the device map loader: the keys, kinds, spaces, overlaps and the pointers into the repo."""
+import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from defslib import address_map  # noqa: E402
-from testkit import HERE, CurrentRepoTest  # noqa: E402
+from testkit import CURRENT_FIXTURE, HERE, CurrentRepoTest  # noqa: E402
 
 CHECK = os.path.join(HERE, "address-map-check")
 MAP = "devices/address-map.toml"
+FLAT = json.dumps({"schema": "defs-flat/1", "rows": []})
 
 
 def region(**kw):
@@ -24,6 +27,18 @@ class AddressMapTest(CurrentRepoTest):
     def setUp(self):
         super().setUp()
         self.write("platforms/p1.md", "# P1\n\n## The map\n\ntext\n")
+        self.write("generated/json/uart.json", FLAT)
+
+    def sibling(self, name="other", pin=True):
+        """A second repository (same units as the fixture) away from the default sibling places."""
+        path = os.path.join(self.tmp, "away", name)
+        shutil.copytree(CURRENT_FIXTURE, path)
+        os.makedirs(os.path.join(path, "generated", "json"))
+        with open(os.path.join(path, "generated", "json", "uart.json"), "w") as f:
+            f.write(FLAT)
+        if pin:
+            self.write("tools/config/inventory-siblings.json", json.dumps({name: "0" * 40}))
+        return path
 
     def errors(self, *regions):
         self.write(MAP, "".join(regions))
@@ -66,10 +81,55 @@ class AddressMapTest(CurrentRepoTest):
     def test_unit_must_exist(self):
         self.assertOne(self.errors(region(unit='"nosuch"')), "not a register-map unit")
 
+    def test_unit_needs_its_json(self):
+        os.remove(self.path("generated/json/uart.json"))
+        self.assertOne(self.errors(region()), "no generated/json/uart.json")
+        self.write("generated/json/uart.json", json.dumps({"schema": "other/2"}))
+        self.assertOne(self.errors(region()), "is not schema defs-flat/1")
+        self.write("generated/json/uart.json", "{")
+        self.assertOne(self.errors(region()), "generated/json/uart.json")
+
+    def test_unit_may_be_in_a_sibling(self):
+        path = self.sibling()
+        self.write(MAP, region(repo='"other"'))
+        self.assertEqual(address_map.check_repo(self.root, {"other": path}), [])
+        os.remove(os.path.join(path, "generated/json/uart.json"))
+        self.assertOne(address_map.check_repo(self.root, {"other": path}), "no generated/json/uart.json")
+
+    def test_sibling_unit_must_exist_there(self):
+        path = self.sibling()
+        self.write(MAP, region(repo='"other"', unit='"nosuch"'))
+        self.assertOne(address_map.check_repo(self.root, {"other": path}), "not a register-map unit of other")
+
+    def test_sibling_must_be_pinned_and_present(self):
+        path = self.sibling(pin=False)
+        self.write(MAP, region(repo='"other"'))
+        self.assertOne(address_map.check_repo(self.root), "not in tools/config/inventory-siblings.json")
+        self.write("tools/config/inventory-siblings.json", json.dumps({"other": "0" * 40}))
+        self.assertOne(address_map.check_repo(self.root), "sibling other is not present")
+        self.assertEqual(address_map.check_repo(self.root, skip_siblings=True), [])
+        self.assertEqual(address_map.check_repo(self.root, {"other": path}), [])
+
+    def test_repo_needs_a_unit_and_not_this_repository(self):
+        self.sibling()
+        self.assertOne(self.errors(region(repo='"other"', unit='"none"', kind='"ram"')), "repo needs a unit")
+        self.assertOne(self.errors(region(repo='"repo"')), "is this repository")
+
     def test_from_must_point_at_a_file_and_heading(self):
         self.assertOne(self.errors(region(**{"from": '"platforms/none.md"'})), "no file platforms/none.md")
         self.assertOne(self.errors(region(**{"from": '"platforms/p1.md#nowhere"'})), "no heading")
         self.assertEqual(self.errors(region(**{"from": '["platforms/p1.md", "platforms/p1.md#the-map"]'})), [])
+
+    def test_command_line_siblings(self):
+        path = self.sibling()
+        self.write(MAP, region(repo='"other"'))
+        cmd = [sys.executable, CHECK, "--root", self.root]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("sibling other is not present", r.stdout)
+        for extra in (["--sibling", "other=" + path], ["--skip-siblings"]):
+            r = subprocess.run(cmd + extra, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_command_line(self):
         self.write(MAP, region(unit='"nosuch"'))

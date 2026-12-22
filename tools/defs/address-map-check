@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Check a repo's device map (devices/address-map*.toml).
 
-    address-map-check [--root DIR]
+    address-map-check [--root DIR] [--sibling NAME=PATH] [--skip-siblings]
+
+A region's `repo` names a sibling repository (see tools/config/inventory-siblings.json) that holds its unit;
+the sibling is looked for where the register-ownership check looks, and --skip-siblings leaves those regions
+unchecked.
 
 Exit 0 clean or no map, 1 a problem (each printed), 2 a setup problem. Needs Python 3.11 or newer.
 """
@@ -16,8 +20,11 @@ from defslib import address_map  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=".", help="repo root (default: current directory)")
+    ap.add_argument("--sibling", action="append", default=[], metavar="NAME=PATH", help="where a sibling is checked out")
+    ap.add_argument("--skip-siblings", action="store_true", help="do not check regions whose unit is in a sibling")
     args = ap.parse_args(argv)
-    errs = address_map.check_repo(args.root)
+    given = dict(x.split("=", 1) for x in args.sibling if "=" in x)
+    errs = address_map.check_repo(args.root, given, args.skip_siblings)
     for e in errs:
         print("FAIL %s" % e)
     n = len(address_map.map_files(args.root))
