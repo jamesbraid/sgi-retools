@@ -174,9 +174,10 @@ def find_functions(img, extra_starts=()):
     for e in extra_starts:
         if in_code(e):
             starts.add(e)
-    if img.alone and 0 not in starts and words and words[0] >> 26 == 4 and (words[0] >> 21) & 31 == (words[0] >> 16) & 31:
-        if in_code(4 * (1 + _simm(words[0]))):          # a unit that begins with a branch to its entry has a header between
-            starts.add(4 * (1 + _simm(words[0])))
+    if img.alone and words and (words[0] >> 26 == 2 or 0 not in starts and words[0] >> 26 == 4 and (words[0] >> 21) & 31 == (words[0] >> 16) & 31):
+        head = img.offset28((words[0] & 0x3ffffff) << 2) if words[0] >> 26 == 2 else 4 * (1 + _simm(words[0]))
+        if head and in_code(head):         # a unit that begins with a jump or branch to its entry has a header or vectors between
+            starts.add(head)
     if img.alone:
         starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
     # flow sweep: the word after a function's end starts the next one, up to the last function something calls

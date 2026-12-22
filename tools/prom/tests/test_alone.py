@@ -71,6 +71,13 @@ class Starts(unittest.TestCase):
         self.assertNotIn(at['entry'], binary.find_functions(binary.Image(binary.Unit('seg', BASE + 0x400, data, None)), []))
 
 
+    def test_a_unit_that_begins_with_a_jump_starts_a_routine_where_it_goes(self):
+        items = [('j', 'reset'), NOP, ('j', 'other'), NOP, *[NOP] * 4, ('label', 'reset'), *push(), addiu(T0, T0, 1), *pop(),
+                 ('label', 'other'), *push(), *pop()]
+        got, at = self.starts(items)
+        self.assertIn(at['reset'], got)
+
+
 class Extents(unittest.TestCase):
     def test_a_gzip_stream_and_text_are_found_with_their_extents(self):
         body = gzip.compress(bytes(range(256)) * 8, mtime=0)
