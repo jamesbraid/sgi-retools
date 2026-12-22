@@ -119,7 +119,12 @@ PROMs: the rewrite rules, the runtime, the generated crates and the image packer
 ## First fixes, before stage 2 runs at scale
 
 - The retools matcher calls `vprintf` where the routine is `printf`.
-- shoji's IP27 manifest gives the vector read and write routines three arguments, not four. Find why its
-  harness missed that.
-- The O2 map holds a fragment at `0x34e70` that is not a routine of its own.
-- Some chips map entries end partway through a routine. These cause most of m2c's remaining errors.
+- shoji's translator gives IP27's vector read and write routines (`0x5a7a0`, `0x5a854`) three arguments, not
+  four. Its harness built its test inputs from the same guess, so it could not notice. The new checker takes
+  argument counts from the stage 1 prototypes, never from the code under test.
+- The IP27 6.156 map lists `0x34e70`, the middle of the routine at `0x33600`, as a routine of its own. The
+  IP27 map has many such boundary errors (`promkit bounds` reports them). They need 64-bit jump-table
+  decoding first.
+- On the O2 4.18 map (corrected at chips `68eca807`), m2c's 41 reads of unset registers are not boundary
+  errors. 35 are m2c reading a prologue's store of a temporary as a read, which is fixed in the m2c fork.
+  One is setjmp, which really stores `$t9`. Five are not yet explained.
