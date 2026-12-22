@@ -29,7 +29,7 @@ def name_unnamed(doc):
     """Give each routine the matcher left unnamed the name fn_<address>; it says nothing but where the routine is."""
     for f in doc['functions']:
         if 'name' not in f:
-            f.update(name='fn_%x' % int(f['address']['address'], 16), method='address', confidence=100, grade='unknown')
+            f.update(name='fn_%x' % int(f['address']['address'], 16), method='address', confidence=0, grade='unknown')
 
 
 def source_prototypes(tree, header, doc, stats):

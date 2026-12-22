@@ -47,7 +47,7 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(funcs)
         for f in funcs:
             self.assertEqual(f['name'], 'fn_%x' % int(f['address']['address'], 16))
-            self.assertEqual((f['method'], f['grade']), ('address', 'unknown'))
+            self.assertEqual((f['method'], f['grade'], f['confidence']), ('address', 'unknown', 0))
         protos = [f['prototype'] for f in funcs if 'prototype' in f]
         self.assertTrue(protos)
         for f in funcs:
