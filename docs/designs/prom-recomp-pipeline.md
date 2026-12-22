@@ -27,8 +27,8 @@ bounded API call inside a tool, it comes after the code is structured, and nothi
   promkit (`tools/prom`) is an existing Python package and `promkit build` is a command of it. Existing Ghidra
   scripts stay in the language they are in.
 - Forks live on the forge with a GitHub mirror managed in `infra/tofu`: `jamesb/m2c`, `jamesb/unicorn` and
-  `jamesb/c2rust`, each carrying patches. A bug in a forked tool is fixed in the fork, with a test, and not
-  worked around in our code. All patches stay on the forks until the pipeline produces a finished image, and
+  `jamesb/c2rust`. Each has one work branch, `sgi-origami`, holding all our patches. A bug
+  in a forked tool is fixed in the fork, with a test, and not worked around in our code. All patches stay on the forks until the pipeline produces a finished image, and
   nothing goes upstream before the owner has seen it.
 - The O2 PROM and the IP27 CPU PROM with its IO6 base-I/O PROM go through at the same time, then IP35's CPU
   and I/O PROMs, then Indy and Octane.
@@ -55,18 +55,20 @@ or a model:
 
 - unpack the container, and mark each compressed or stored payload as not code;
 - find routines, and apply the boundary checker's own findings until none are left;
-- derive prototypes (argument counts, return or void) from the instructions, and data regions from the
-  references to them, each marked writable if something stores to it;
-- when given a source tree or an image with symbols, match names and take their prototypes, dropping any the
-  instructions contradict. The tree may be a sibling platform's (IP35 is named from the IP27 source). A
-  hash-selected tenth of the source prototypes is held out, so the derived ones can be scored;
+- take signatures from the binary. Ghidra's parameter analysis comes first for argument counts, types and
+  returns, checks on the instructions flag what it gets wrong, and the stage 6 checker settles it. Data regions
+  come from the references to them, each marked writable if something stores to it;
+- when given a source tree or an image with symbols, match names as working labels and cross-check the
+  signatures. A disagreement is a finding for the checker to settle, never an override. A source signature may
+  fill a gap only as a hint that the checker then confirms on the binary. The tree may be a sibling platform's
+  (IP35 is named from the IP27 source);
 - write a header declaring any types the prototypes use. Stage 2 imports only that, and Ghidra keeps its
   defaults for the rest.
 
-What it carries from a source tree is names and signatures only: routine and data names, and argument and
-return types restated in plain C, with parameters renamed `a0`, `a1` and structures reduced to `void *`. It
-carries no file name, path, structure layout or comment, and it refuses to write output that holds a source
-path or file name.
+Nothing taken from a source tree ships. SGI's source is not public documentation, so it gives no interface we
+are free to copy. SGI names, from source or symbol tables, are internal labels tracked by address. The command
+carries no file name, path, structure layout or comment, and it refuses to write output that holds a source path
+or file name. Today `promkit build` still takes a source prototype where the instructions agree; that changes.
 
 A routine without a name is `fn_<address>`. That costs readability, not the ability to rebuild. A fact the
 tool gets wrong is fixed in the tool, with a test, not in a file for one image. Data that sits between
@@ -90,12 +92,12 @@ type-check as Rust. Their behaviour has not yet been measured.
 The 2026-12 spikes compared Ghidra 12.1.3, the IRIX m2c fork, RetDec, rev.ng, r2dec, Binary Ninja and
 others on the O2 and IP27 images. Ghidra gave the best C on both 32- and 64-bit code. Its failures were
 almost all wrong prototypes: argument counts, void against a returned value, merged volatile accesses,
-dropped arguments, IP27 switch tables and strings reached through the global pointer. Stage 1's prototypes
-and types target exactly those failures. Ghidra runs headless per image, with stage 1's routine boundaries,
-names, prototypes and types header, the IRIX jump-table script, the device-register script and the image's
+dropped arguments, IP27 switch tables and strings reached through the global pointer. Stage 1's signature
+checks and types target those failures. Ghidra runs headless per image, with stage 1's routine boundaries,
+labels, signatures and types header, the IRIX jump-table script, the device-register script and the image's
 own calling convention.
 
-m2c is the second opinion. After nine fixes on the fork's `irix-prom-robust` branch, it decompiles 92% of
+m2c is the second opinion. After nine fixes on the fork's `sgi-origami` branch, it decompiles 92% of
 the IP27 and IP35 routines cleanly. Where Ghidra and m2c disagree on a prototype, the routine goes back to
 stage 1. A count of loads, stores and calls in the disassembly flags C that has dropped one. That count is a
 screen, not a pass/fail check.
@@ -117,6 +119,10 @@ The rewrite engine turns that into Rust a maintainer would write. It is built on
 file maps memory accesses to shoji's register accessors and device windows, and names its runtime types.
 `cargo clippy --fix` and rust-analyzer's assists do the mechanical clean-up around it.
 
+The engine also gives routines, variables and data our own names. SGI names stay internal and never reach the
+shipped crates. Our names come from a naming tool that calls a model through its API, one bounded call at a
+time, and lints judge what it proposes. A routine it has not named stays `fn_<address>`.
+
 ### Stage 6: per-routine check
 
 Each rewritten routine runs against the original routine in Unicorn, from the same inputs, in both byte
@@ -125,7 +131,7 @@ sources: argument and memory values recorded at routine entry during real IRIX a
 random inputs shaped by the stage 1 prototype. shoji's `scengen` and `autocheck` retire with the translator.
 
 Upstream Unicorn lacks what IP27 and IP35 need: 59-bit physical addresses and the R10000 family's
-coprocessor 0 registers. The Unicorn fork (branch `sgi-mips64`) adds both.
+coprocessor 0 registers. The Unicorn fork adds both.
 
 ### Stages 7 and 8: build and boot
 
@@ -139,6 +145,7 @@ Generated code calls those primitives. A check fails the build on any `asm!` out
   machine-level routines.
 - The image boots IRIX big-endian and NT little-endian on QEMU or iris.
 - Readability is checked by rules: no raw call addresses, no register names, no state machines, clean clippy.
+- No SGI name appears in the shipped crates.
 
 ## Where the code lives
 
@@ -159,5 +166,6 @@ hand-curated input about any one image. Its cited hardware facts, the register a
   baseline being retired, lists its middle (`0x34e70`) as a routine of its own, and `promkit bounds` reports
   many such boundary errors there. They need 64-bit jump-table decoding first.
 - Against chips' hand-corrected O2 4.18 map (`68eca807`), also part of that baseline, m2c's 41 reads of
-  unset registers are not boundary errors. 35 are m2c reading a prologue's store of a temporary as a read, which is fixed in the m2c fork.
+  unset registers are not boundary errors. 35 are m2c reading a prologue's store of a temporary as a read, which is
+  fixed in the m2c fork.
   One is setjmp, which really stores `$t9`. Five are not yet explained.
