@@ -78,6 +78,22 @@ class Starts(unittest.TestCase):
         self.assertIn(at['reset'], got)
 
 
+    def test_the_jumps_in_the_vector_table_at_the_head_of_a_unit_start_routines_and_the_table_is_one_entry(self):
+        items = [('j', 'reset'), NOP, ('j', 'one'), NOP, NOP, NOP, ('j', 'two'), NOP, *[NOP] * 3, ('label', 'reset'), *push(), *pop(),
+                 ('label', 'one'), addiu(T0, T0, 1), JR_RA, NOP, ('label', 'two'), addiu(T1, T1, 1), JR_RA, NOP]
+        img, at = image(items)
+        got = binary.find_functions(img, [0])
+        self.assertEqual(got[:4], [0, at['reset'], at['one'], at['two']])
+        self.assertEqual([(f.start, f.size) for f in binary.analyse(img, got)][0], (0, at['reset']))
+
+    def test_one_jump_at_the_head_is_not_a_vector_table(self):
+        items = [('j', 'reset'), NOP, ('label', 'gap'), NOP, NOP, ('label', 'reset'), *push(), *pop()]
+        img, at = image(items)
+        self.assertIsNone(img.vectors or None)
+        binary.find_functions(img, [0])
+        self.assertIsNone(img.vectors)
+
+
 class Extents(unittest.TestCase):
     def test_a_gzip_stream_and_text_are_found_with_their_extents(self):
         body = gzip.compress(bytes(range(256)) * 8, mtime=0)

@@ -475,6 +475,10 @@ def check(img, entries, tails=()):
             continue
         run = reached[x] if not k else flow.reach(x + k, starts)[0] if x + k < xe else set()
         if not any(flow.op(i)[0] in ('ret', 'stop', 'jump', 'jr', 'goto') for i in run if i < flow.n):
+            onto = {dst for _, dst, how in flow.reach(x + k, starts)[1] if how == 'fall' and dst in starts and dst != x and ref[dst].get('jump')} if x + k < xe else set()
+            if onto and not k:         # runs on into an entry some jump names (a vector): the first part of that handler
+                out.append(Finding('tail', x, None, 'nothing names it and its code runs on into the entry at %s' % _hex(flow, onto)))
+                continue
             out.append(drop(x, xe, 'nothing reaches it and no path through it returns, jumps or stops'))
             continue
         saved, loaded = saves_and_restores(flow, run)

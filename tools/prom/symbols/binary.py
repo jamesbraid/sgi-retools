@@ -31,6 +31,7 @@ class Image:
         self._cache = {}
         self._gp = False
         self._flow = None
+        self.vectors = None     # byte offset where the vector table at the head of the unit ends, once found
 
     @property
     def flow(self):
@@ -105,6 +106,8 @@ def _end_of(img, start, limit, starts):
     reach = start
     i = start
     n = min(len(words), limit)
+    if start == 0 and img.vectors:
+        return img.vectors // 4
     while i < n:
         w = words[i]
         op = w >> 26
@@ -178,6 +181,11 @@ def find_functions(img, extra_starts=()):
         head = img.offset28((words[0] & 0x3ffffff) << 2) if words[0] >> 26 == 2 else 4 * (1 + _simm(words[0]))
         if head and in_code(head):         # a unit that begins with a jump or branch to its entry has a header or vectors between
             starts.add(head)
+            slots = [(i, img.offset28((words[i] & 0x3ffffff) << 2)) for i in range(0, head // 4 - 1, 2)
+                     if words[i] >> 26 == 2 and words[i + 1] == 0]
+            if len(slots) > 1:         # a table of jumps in 8-byte slots, entered by the CPU: one entry, its targets routines
+                img.vectors = head
+                starts |= {t for _, t in slots if t is not None and in_code(t)} | {0}
     if img.alone:
         starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
     # flow sweep: the word after a function's end starts the next one, up to the last function something calls

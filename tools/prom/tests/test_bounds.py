@@ -174,6 +174,12 @@ class Findings(unittest.TestCase):
         img, ents, at = unit(items, ['main', 'a', 'b', 'shared'])
         self.assertEqual(kinds(bounds.check(img, ents)), [('tail', at['shared'], None)])
 
+    def test_code_that_runs_on_into_a_handler_a_vector_names_is_a_tail_not_removed(self):
+        items = main_calling('a') + [('label', 'a'), *push(), *pop(), ('j', 'handler'), NOP,
+                                     ('label', 'pre'), addiu(T0, T0, 1), ('label', 'handler'), addiu(T1, T0, 2), *pop()]
+        img, ents, at = unit(items, ['main', 'a', 'pre', 'handler'])
+        self.assertEqual(kinds(bounds.check(img, ents)), [('tail', at['pre'], None), ('tail', at['handler'], None)])
+
     def test_a_branch_into_the_middle_of_another_entry_splits_it(self):
         items = main_calling('a', 'b') + [
             ('label', 'a'), *push(), ('bnez', A0, 'mid'), NOP, *pop(),
