@@ -4,8 +4,8 @@
 #   ghidra/processors/ge11/tests/run-ghidra.sh [OUTDIR]   (default .cache/ge11)
 #
 # Run from the repository root with Ghidra's support directory (sleigh,
-# analyzeHeadless) on PATH and root/ populated (IRIX_FILES.md, including the
-# optional 6.5.7 diagnostic files). It writes, under OUTDIR:
+# analyzeHeadless) on PATH and root/ populated (IRIX_FILES.md). The 6.5.7
+# diagnostic program is imported only when GE11_DIAG_DIR names its directory. It writes, under OUTDIR:
 #   prod.functions, prod.listing, decomp/*.c   ucode/mgras_ge.u (records)
 #   hex.listing                                the same program from
 #                                              mgras_ge.hex alone (table)
@@ -17,7 +17,7 @@ set -eu
 sw() { python3 "$(dirname "$(readlink -f "$0")")/../../../../tools/_layout.py" sw "$1" 2>/dev/null || echo "$1"; }
 MOD=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-.cache/ge11}
-DIAG=root/irix-6.5.7-src/stand/arcs/ide/isddevices/graphics/MGRAS
+DIAG=${GE11_DIAG_DIR:-}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 # A failed import leaves no file behind, rather than last run's.
@@ -62,7 +62,9 @@ headless -import $(sw ucode/ge11.bin) -loader BinaryLoader -processor GE11:BE:32
     -preScript GE11Import.java -postScript DumpListing.java "$OUT/bin.listing"
 
 # The 6.5.7 diagnostic program, with its label table.
-headless -import "$DIAG/mgras_ge.hex" -loader BinaryLoader -processor GE11:BE:32:default \
-    -preScript GE11Import.java "$DIAG/ge11symtab.h" \
-    -postScript DumpFunctions.java "$OUT/diag.functions" \
-    -postScript DumpListing.java "$OUT/diag.listing"
+if [ -n "$DIAG" ]; then
+    headless -import "$DIAG/mgras_ge.hex" -loader BinaryLoader -processor GE11:BE:32:default \
+        -preScript GE11Import.java "$DIAG/ge11symtab.h" \
+        -postScript DumpFunctions.java "$OUT/diag.functions" \
+        -postScript DumpListing.java "$OUT/diag.listing"
+fi

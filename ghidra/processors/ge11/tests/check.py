@@ -23,6 +23,10 @@ Usage: check.py [OUTDIR]   (default .cache/ge11; run-ghidra.sh writes it)
   (f) tools/kona_gen_slaspec.py is the KONA generator, when a kona checkout
       sits beside this repository.
 
+(c) and the diagnostic half of (d) read the 6.5.7 diagnostic's mgras_ge.hex,
+ge11symtab.h and ge_inst.h from the directory GE11_DIAG_DIR names; without it
+they are skipped.
+
 Prints one line per test and the failures; exits non-zero if any fails.
 """
 import os
@@ -30,7 +34,7 @@ import re
 import sys
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else '.cache/ge11'
-DIAG = 'root/irix-6.5.7-src/stand/arcs/ide/isddevices/graphics/MGRAS'
+DIAG = os.environ.get('GE11_DIAG_DIR')
 HERE = os.path.dirname(os.path.abspath(__file__))
 KV = re.compile(r'\b([A-Za-z][A-Za-z0-9]*)=(0x[0-9a-f]+)')
 XFER = re.compile(r'^(call|callc|jmp|bc|loop)\b.*->\s+0x([0-9a-f]+)')
@@ -123,6 +127,9 @@ def expected_count():
 
 
 def test_c():
+    if not DIAG:
+        print('(c) SKIP: GE11_DIAG_DIR is not set')
+        return True
     gh = listing('diag.listing')
     syms = diag_symbols()
     b_lo = syms['vol_aalu3_cond_B']
@@ -194,7 +201,7 @@ def test_d():
     for m in mods:
         if m + '_s' not in names:
             bad.append('GE11.h pixel module %s is not a source-file function' % m)
-    dg, dfn = listing('diag.listing'), functions('diag.functions')
+    dg, dfn = (listing('diag.listing'), functions('diag.functions')) if DIAG else ({}, {})
     dt = {int(XFER.match(t).group(2), 16) for _, (w, t) in dg.items() if t.startswith('call') and XFER.match(t)}
     for a in sorted(dt):
         if a not in dfn:
