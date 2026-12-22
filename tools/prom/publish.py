@@ -184,6 +184,7 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
     paths = {src, target, os.path.expanduser('~'), os.path.abspath('.cache')}
     names = forbidden_names(src)
     wanted = {b.lower() for b in args.board} if args.board else None
+    only = set(args.image or ())
     old = {}
     try:
         with open(os.path.join(fw, INDEX), encoding='utf-8') as f:
@@ -193,6 +194,8 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
     entries, status = dict(old), 0
     for row in sorted(rows, key=lambda r: (r['board'], r['name'])):
         if wanted and row['board'] not in wanted:
+            continue
+        if only and not only & {os.path.basename(row['name']), row['sha256']}:
             continue
         name = os.path.basename(row['name'])
         key = (name, row['sha256'])

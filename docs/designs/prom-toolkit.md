@@ -325,7 +325,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit bounds IMAGE [--map CODE
 retools/tools/re-run python3 retools/tools/prom/promkit abi IMAGE [--map CODE.json] [--segment S] [--corrections FILE] [--abi o32|n32]
 retools/tools/re-run python3 retools/tools/prom/promkit dossier IMAGE [--map CODE.json] [--facts FILE] [--disasm LISTING] [--like IMAGE --like-map CODE.json] [--only FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit protos IMAGE --map CODE.json [--facts FILE --types FILE] [--source TREE --draft FILE]
-retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B]
+retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B] [--image NAME]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```

@@ -365,6 +365,7 @@ def main(argv=None):
     s.add_argument('--images', action='append', help='directory of local image copies, matched by sha256 (repeatable)')
     s.add_argument('--held', action='append', help='directory holding unpublished images, matched by sha256 (repeatable)')
     s.add_argument('--board', action='append', help='only this catalogue board (repeatable); other images keep their index entries')
+    s.add_argument('--image', action='append', help='only this image, by file name or sha256 (repeatable); other images keep their files and index entries')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
     sub.add_parser('validate', help='check sgi-prom files against the schema').add_argument('files', nargs='+')

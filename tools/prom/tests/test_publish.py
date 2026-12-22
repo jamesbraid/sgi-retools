@@ -162,6 +162,16 @@ class PublishTests(unittest.TestCase):
             self.assertEqual(entry['steps'], [])
             self.assertIn('skipped', entry)
 
+    def test_image_limits_a_publish_to_the_named_image(self):
+        t = self.target('only')
+        rows = catalogue(self.data)
+        rows['proms'].append(dict(rows['proms'][0], name='prom/other.img', sha256='0' * 64, url=None))
+        with open(self.index, 'w') as f:
+            json.dump(rows, f)
+        self.assertEqual(self.publish(t, ['--image', 'blob.img']).returncode, 0)
+        with open(os.path.join(t, 'software', 'firmware', 'generated-index.json')) as f:
+            self.assertEqual([e['image'] for e in json.load(f)['images']], ['blob.img'])
+
 
 if __name__ == '__main__':
     unittest.main()
