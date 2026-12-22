@@ -164,6 +164,15 @@ class Declarations(unittest.TestCase):
         self.assertEqual(sev('void f(int a, int b)'), ['error'])     # returns a value but is void
         self.assertEqual(sev('int f(int a, int b, int c)'), ['note'])  # an argument nothing reads is allowed
 
+    def test_an_unnamed_routine_can_be_held_out(self):
+        ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
+        at = next(a for a in range(0, 0x4000, 4) if protos.held_out('s', '0x%x' % a))
+        fn = [{'address': {'segment': 's', 'address': '0x%x' % at}}]
+        stats = [{'segment': 's', 'abi': used, 'evidence': {at: ev}}]
+        facts = ({('s', at): {'prototype': 'int f(int a, int b)', 'basis': 'source'}}, [])
+        held, _ = protos.annotate(fn, stats, facts, self.header)
+        self.assertEqual(held, [{'address': '0x%x' % at, 'name': 'f', 'prototype': 'int f(int a, int b)'}])
+
     def test_a_prototype_from_the_instructions_alone(self):
         ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
         self.assertEqual(protos.derive('f', ev, used), ('int f(int a0, int a1)', None))

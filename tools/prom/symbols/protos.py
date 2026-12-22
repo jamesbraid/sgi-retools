@@ -340,7 +340,7 @@ def annotate(functions, stats, facts, header):
                 continue
         count[basis] += 1
         if basis == 'source' and held_out(seg, addr):
-            held.append({'address': addr, 'name': f['name'], 'prototype': text})
+            held.append({'address': addr, 'name': f.get('name') or proto.name, 'prototype': text})
             count['held'] += 1
         else:
             f['prototype'] = text
