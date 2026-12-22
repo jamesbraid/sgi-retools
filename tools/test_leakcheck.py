@@ -95,6 +95,13 @@ class BuiltinTest(LeakTest):
                 self.commit(text)
                 self.assertEqual(self.leak().returncode, 1)
 
+    def test_irix_source_paths_fail_in_any_file_type(self):
+        for name, text in (("t.py", "DIAG = 'root/irix-6.5.7-src/x'"), ("r.sh", "D=src/stand/arcs/ide")):
+            with self.subTest(name=name):
+                self.write(name, text + "\n")
+                self.commit(text)
+                self.assertEqual(self.leak().returncode, 1)
+
     def test_public_web_paths_that_end_in_storage_are_not_paths(self):
         self.write("n.html", '<a href="/web/2001/http://www.sgi.com/products/storage/">x</a>\n')
         self.commit()

@@ -10,8 +10,9 @@ file:line or commit with the matched text), 2 tool error.
 
 The patterns that need no secret are built in and name no host: a link into a
 forge repository (https://HOST/jamesb/REPO/src/..., /raw/, /commit/, /issues/
-and so on, whatever HOST is), a /scratch/ or /storage/ path, and the home
-directory of the account that works on these repositories. A workspace links
+and so on, whatever HOST is), a /scratch/ or /storage/ path, the home
+directory of the account that works on these repositories, and a path into
+the IRIX source tree (irix-<release>-src, stand/arcs/). A workspace links
 to its sibling repositories in plain words, never with a forge URL.
 
 Patterns that would name the internal host itself are not stored in this
@@ -54,6 +55,7 @@ BUILTIN = [
     ('internal storage path', r'(?<![\w.~-])/(?:scratch|storage)/'),
     ('home directory of the working account', r'(?<![\w.~-])/home/jamesb\b'),
     ('agent scratch path', r'(?<![\w.~-])/tmp/claude'),
+    ('IRIX source tree path', r'\birix-\d[\d.]*-src\b|(?<![\w.-])stand/arcs/'),
 ]
 # The checker and its tests spell out the patterns they look for.
 NEVER_CHECKED = ('.re-leak-terms', 'tools/config/leak-allow.txt',
