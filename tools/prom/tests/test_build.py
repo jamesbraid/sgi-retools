@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze, build, cli, measure  # noqa: E402
 from prom.schema import validate  # noqa: E402
-from prom.symbols import corrections  # noqa: E402
+from prom.symbols import corrections, protos  # noqa: E402
 from test_bounds import BASE as UBASE, JR_RA, NOP, addiu, assemble, main_calling, pop, push, unit  # noqa: E402
 from test_symbols import C_SOURCE, Tree, link, sample_blob  # noqa: E402
 
@@ -76,6 +76,25 @@ class BuildTests(unittest.TestCase):
         out, _ = built(self, source=False)
         self.assertEqual(json.loads(out[NAME + '.prototype-findings.json']), [])
 
+    def test_every_row_says_whether_its_name_is_a_working_label_or_a_placeholder(self):
+        out, _ = built(self)
+        doc = json.loads(out[NAME + '.code.json'])
+        self.assertEqual({f['name']: f['name_kind'] for f in doc['functions']}, {n: 'working-label' for n in ('alpha', 'beta', 'gamma_leaf', 'helper')})
+        self.assertTrue(doc['data'])
+        for row in doc['data']:
+            self.assertEqual(row['name_kind'], 'placeholder')       # str_<address>, var_<address>
+        bare, _ = built(self, source=False)
+        for f in json.loads(bare[NAME + '.code.json'])['functions']:
+            self.assertEqual(f['name_kind'], 'placeholder')
+
+    def test_name_kind_follows_the_method_and_a_nameless_row_is_a_placeholder(self):
+        doc = {'functions': [{'name': 'a', 'method': m} for m in ('image-symtab', 'symtab-match', 'string-anchor', 'data-table', 'call-graph', 'constant',
+                                                                 'facts', 'address')] + [{}],
+               'objects': [{'name': 'o', 'method': 'image-symtab'}]}
+        protos.mark_names(doc)
+        self.assertEqual([f['name_kind'] for f in doc['functions']], ['working-label'] * 6 + ['own', 'placeholder', 'placeholder'])
+        self.assertEqual(doc['objects'][0]['name_kind'], 'working-label')
+
     def test_no_source_path_or_file_name_is_written(self):
         out, t = built(self)
         text = ''.join(out.values())
@@ -118,9 +137,18 @@ class MeasureTests(unittest.TestCase):
         got = measure.compare(built, other, [], [{'address': '0x30'}])
         self.assertEqual(got['routines'], {'other': 3, 'built': 3, 'starts matched': 2, 'sizes matched': 1, 'only in built': 1, 'only in other': 1})
         self.assertEqual((got['prototypes']['other'], got['prototypes']['built']), (2, 1))
-        self.assertEqual(got['names'], {'other': 3, 'built': 2, 'equal': 1})
+        self.assertEqual(got['names'], {'other': 3, 'built': 2, 'equal': 1, 'working labels in other': 3, 'working labels in built': 2,
+                                        'working labels equal': 1})
         self.assertEqual((got['data']['matched'], got['data']['built false, other true'], got['data']['built true, other false']), (2, 1, 0))
         self.assertEqual(got['data']['writable true / false / unknown in built'], [1, 1, 1])
+
+    def test_a_name_the_facts_gave_or_an_address_name_is_not_a_working_label(self):
+        built = self.doc([(0x10, 8, {'name': 'a', 'method': 'call-graph'}), (0x20, 8, {'name': 'fn_20', 'method': 'address'}),
+                          (0x30, 8, {'name': 'c', 'method': 'facts', 'name_kind': 'own'})])
+        other = self.doc([(0x10, 8, {'name': 'a', 'method': 'facts'}), (0x20, 8, {'name': 'b', 'method': 'string-anchor'}),
+                          (0x30, 8, {'name': 'c', 'method': 'facts'})])
+        got = measure.compare(built, other)['names']
+        self.assertEqual((got['working labels in other'], got['working labels in built'], got['working labels equal']), (1, 1, 0))
 
     def test_command_builds_the_image_and_compares_it(self):
         out, _ = built(self, source=False)

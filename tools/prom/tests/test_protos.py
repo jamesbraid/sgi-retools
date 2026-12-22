@@ -404,6 +404,8 @@ class Publish(unittest.TestCase):
             held = json.load(f)
         shown = {x['name']: x.get('prototype') for x in code['functions'] if 'name' in x}
         self.assertEqual(shown['make_constant'], 'int make_constant(void)')
+        self.assertEqual({x['name']: x['name_kind'] for x in code['functions'] if x.get('name') in ('make_constant', 'beta')},
+                         {'make_constant': 'own', 'beta': 'working-label'})
         beta = at['beta']['address']
         if protos.held_out(at['beta']['segment'], beta):
             self.assertEqual((shown['beta'], [h['name'] for h in held]), (None, ['beta']))

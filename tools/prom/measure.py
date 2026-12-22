@@ -4,9 +4,17 @@ Routine starts and sizes, prototypes, data regions and their writable flags, and
 other file's entries at the same address. A region counts as matched when both files have one at its address."""
 import json
 
+from .symbols.protos import NAME_KIND
+
 
 def _key(e):
     return (e['address']['segment'], int(e['address']['address'], 16))
+
+
+def _label(f):
+    """True for a name that is a working label (taken from the source or a shipped symbol table): not a placeholder, not ours."""
+    kind = f.get('name_kind') or ('placeholder' if f.get('name', 'fn_').startswith('fn_') else NAME_KIND.get(f.get('method'), 'working-label'))
+    return kind == 'working-label'
 
 
 def _flag(r):
@@ -28,7 +36,9 @@ def compare(built, other, built_held=(), other_held=()):
                        'built': sum('prototype' in f for f in a.values()) + len(built_held),
                        'held out of other': len(other_held), 'held out of built': len(built_held)},
         'names': {'other': sum(named(f) for f in b.values()), 'built': sum(named(f) for f in a.values()),
-                  'equal': sum(1 for k in both if named(a[k]) and a[k]['name'] == b[k].get('name'))},
+                  'equal': sum(1 for k in both if named(a[k]) and a[k]['name'] == b[k].get('name')),
+                  'working labels in other': sum(_label(f) for f in b.values()), 'working labels in built': sum(_label(f) for f in a.values()),
+                  'working labels equal': sum(1 for k in both if _label(a[k]) and _label(b[k]) and a[k]['name'] == b[k]['name'])},
     }
     da, db = {_key(r): r for r in built.get('data', [])}, {_key(r): r for r in other.get('data', [])}
     flags = {}

@@ -362,21 +362,33 @@ def data_list(stats, facts, header):
     for s in stats:
         for r in s['regions']:
             if not any(seg == s['segment'] and lo < r['address'] + r['size'] and r['address'] < hi for seg, lo, hi in taken):
-                out.append((s['segment'], r['address'], r['size'], r['type'], r['name']))
-    out += [(seg, a, n, r['type'], r['name']) for (seg, a), (n, r) in hand.items()]
+                out.append((s['segment'], r['address'], r['size'], r['type'], r['name'], 'working-label' if r.get('label') else 'placeholder'))
+    out += [(seg, a, n, r['type'], r['name'], 'own') for (seg, a), (n, r) in hand.items()]
     refs = {}
     for s in stats:
         refs.setdefault(s['segment'], regions.Refs()).pool(s['refs'])
     rows = []
-    for seg, a, n, t, name in sorted(out):
-        row = {'address': {'segment': seg, 'address': '0x%x' % a}, 'size': '0x%x' % n, 'type': t, 'name': name}
+    for seg, a, n, t, name, kind in sorted(out):
+        row = {'address': {'segment': seg, 'address': '0x%x' % a}, 'size': '0x%x' % n, 'type': t, 'name': name, 'name_kind': kind}
         flag = refs[seg].writable(a, n, t.startswith('char[')) if seg in refs else None
         rows.append(row if flag is None else dict(row, writable=flag))
     return rows
+
+
+# What a routine name is, by how it was made. Only a name from the facts is ours; the others are working labels
+# (from the source or a shipped symbol table, keyed by address, never to be shipped) or placeholders.
+NAME_KIND = {'facts': 'own', 'address': 'placeholder'}
+
+
+def mark_names(doc):
+    """Set name_kind on every function and object row of a code document that names a routine or object."""
+    for f in doc['functions'] + doc.get('objects', []):
+        f['name_kind'] = NAME_KIND.get(f.get('method'), 'working-label') if f.get('name') else 'placeholder'
 
 
 def finish(doc, stats, facts, header, guess=False):
     """Apply the facts to a code document in place: names, prototypes, data. Returns (heldout list, report)."""
     held, report = annotate(doc['functions'], stats, facts, header, guess)
     doc['data'] = data_list(stats, facts, header)
+    mark_names(doc)
     return held, report

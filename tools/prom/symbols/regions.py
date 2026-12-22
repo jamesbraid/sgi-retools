@@ -248,7 +248,7 @@ def find(img, funcs, code_end, bss_end, named=(), refs=None):
     """[{address, size, type, name}] sorted by address, for the data the funcs (binary.Func) reference. Addresses in
     [code_end, bss_end) count, whether the image holds bytes there or it is zero-filled. named is [(address, size,
     name)] of tables the matcher already named; they win over what is found here. refs is gather(img, funcs) when the
-    caller has it."""
+    caller has it. An entry from named carries label: True."""
     refs = refs or gather(img, funcs)
     taken, access = refs.taken, refs.access
     out = {}
@@ -256,7 +256,7 @@ def find(img, funcs, code_end, bss_end, named=(), refs=None):
     def inside(addr):
         return code_end <= addr < bss_end
     for addr, size, name in named:
-        out[addr] = {'size': size, 'type': 'unsigned char[%d]' % size, 'name': name}
+        out[addr] = {'size': size, 'type': 'unsigned char[%d]' % size, 'name': name, 'label': True}
     for addr in sorted(taken):
         off = img.offset(addr)
         if not inside(addr) or off is None:

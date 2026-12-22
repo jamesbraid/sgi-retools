@@ -340,6 +340,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   or variadic-ness, build writes `<image>.prototype-findings.json`, a list of `{segment, address, name, derived,
   source}` for the checker to settle, and keeps the derived prototype. `--symbols FILE` (repeatable) names the routines
   whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
+  Every function, object and data row of a code file carries `name_kind`: `working-label` for a name taken from
+  the IRIX source or a shipped symbol table (an internal label keyed by address, not for shipped code), `placeholder`
+  for `fn_<address>`, `str_<address>`, `var_<address>` or no name, `own` for a name a facts file gives.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and

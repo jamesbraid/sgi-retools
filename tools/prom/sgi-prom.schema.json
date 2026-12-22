@@ -97,6 +97,7 @@
         "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}
       }
     },
+    "name_kind": {"enum": ["working-label", "placeholder", "own"], "description": "What the name is. working-label: taken from the IRIX source or a shipped symbol table, an internal label keyed by address that must not reach shipped code. placeholder: made from the address, or no name at all. own: a name the facts file gives, ours."},
     "symbol": {
       "description": "A routine or data object at an address; kind tail is code several routines share, not a routine of its own. name, method and confidence appear together once something names it (method address is a name made from the routine's address, fn_<address>, which says nothing about what it does); confidence is a whole percent. aliases are the other source routines one binary function stands for. departures counts what the binary does not share with the routine it was matched to.",
       "type": "object", "additionalProperties": false, "required": ["address", "grade"],
@@ -105,7 +106,8 @@
         "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
         "method": {"enum": ["image-symtab", "symtab-match", "string-anchor", "data-table", "call-graph", "constant", "facts", "address"]},
         "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out."},
-        "confidence": {"type": "integer"}, "departures": {"type": "object"}
+        "confidence": {"type": "integer"}, "departures": {"type": "object"},
+        "name_kind": {"$ref": "#/$defs/name_kind"}
       }
     },
     "code_file": {
@@ -126,7 +128,8 @@
           "type": "array",
           "items": {"type": "object", "additionalProperties": false, "required": ["address", "size", "type", "name"],
                     "properties": {"address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex"},
-                                   "type": {"type": "string"}, "name": {"type": "string"}, "writable": {"type": "boolean"}}}
+                                   "type": {"type": "string"}, "name": {"type": "string"}, "name_kind": {"$ref": "#/$defs/name_kind"},
+                                   "writable": {"type": "boolean"}}}
         },
         "calls": {"type": "array", "items": {"type": "object", "required": ["from", "to", "grade"],
                   "properties": {"from": {"$ref": "#/$defs/address"}, "to": {"$ref": "#/$defs/address"},
