@@ -280,6 +280,16 @@ class Corrections(unittest.TestCase):
         out = self.apply(self.fix('cut', address='a', to='inner'))
         self.assertEqual(out[self.at['a']].size, self.at['inner'] - self.at['a'])
 
+    def test_rename_keeps_the_bounds_and_names_the_entry(self):
+        found = self.fix('rename', address='second')
+        found[0][1]['name'] = 'second_half'
+        self.assertEqual(self.apply(found), {f.start: f for f in self.funcs})
+        self.assertEqual(corrections.names(self.img, found, 'seg'), {self.at['second']: 'second_half'})
+        with self.assertRaises(corrections.CorrectionError):
+            self.apply([('rename', dict(found[0][1], address=hex(BASE + self.at['inner'])))])
+        with self.assertRaises(corrections.CorrectionError):
+            corrections.load('sha256 = "x"\n[[rename]]\nsegment = "s"\naddress = "0x1"\n', 'x')
+
     def test_tail_marks_without_changing_bounds(self):
         out = self.apply(self.fix('tail', address='second'))
         self.assertTrue(out[self.at['second']].tail)

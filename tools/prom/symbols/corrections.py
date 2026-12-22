@@ -11,6 +11,7 @@ short `why`. The kinds, applied in this order:
   [[remove]]  address         the entry is not a routine
   [[split]]   address         cut the entry that holds this address in two
   [[tail]]    address         the entry is code several routines share, not a routine of its own
+  [[rename]]  address, name   the entry is called name; names() reads these, so the matcher's guess is replaced
 
 A correction that does not fit the map it meets (no entry there, a different size) is an error, so a change in
 the generator shows up as a refusal rather than a silent miss."""
@@ -18,9 +19,10 @@ import tomllib
 
 from . import binary
 
-KINDS = ('add', 'merge', 'trim', 'cut', 'remove', 'split', 'tail')
+KINDS = ('add', 'merge', 'trim', 'cut', 'remove', 'split', 'tail', 'rename')
 FIELDS = {'add': {'segment', 'address', 'size', 'why'}, 'merge': {'segment', 'address', 'into', 'why'}, 'trim': {'segment', 'address', 'to', 'why'}, 'cut': {'segment', 'address', 'to', 'why'},
-          'remove': {'segment', 'address', 'why'}, 'split': {'segment', 'address', 'why'}, 'tail': {'segment', 'address', 'why'}}
+          'remove': {'segment', 'address', 'why'}, 'split': {'segment', 'address', 'why'}, 'tail': {'segment', 'address', 'why'},
+          'rename': {'segment', 'address', 'name', 'why'}}
 
 
 class CorrectionError(ValueError):
@@ -40,7 +42,7 @@ def load(text, sha256=None):
             raise CorrectionError('unknown correction %r' % kind)
         for r in rows:
             bad = set(r) - FIELDS[kind]
-            if bad or not {'segment', 'address'} <= set(r) or kind == 'merge' and 'into' not in r or kind in ('trim', 'cut') and 'to' not in r:
+            if bad or not {'segment', 'address'} <= set(r) or kind == 'merge' and 'into' not in r or kind in ('trim', 'cut') and 'to' not in r or kind == 'rename' and 'name' not in r:
                 raise CorrectionError('[[%s]] %s: fields %s' % (kind, r, 'unknown ' + ', '.join(sorted(bad)) if bad else 'missing'))
             out.append((kind, r))
     return out
@@ -72,6 +74,11 @@ def records(findings, img, segment):
     return out
 
 
+def names(img, found, segment):
+    """{offset: name} of the segment's rename corrections."""
+    return {img.offset(int(r['address'], 16)): r['name'] for k, r in found if k == 'rename' and r['segment'] == segment}
+
+
 def apply(img, funcs, found, segment):
     """funcs (binary.Func, sorted) with the corrections for segment applied. Names are matched afterwards, so
     they follow the corrected bounds."""
@@ -99,6 +106,9 @@ def apply(img, funcs, found, segment):
                 if end > after:
                     raise CorrectionError('%s %s: runs into the entry at 0x%x' % (segment, r['address'], img.base + after))
                 rescan(off, end)
+                continue
+            if kind == 'rename':
+                entry(r)
                 continue
             if kind == 'split':
                 off = img.offset(int(r['address'], 16))

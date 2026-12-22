@@ -106,6 +106,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         funcs, m, sym = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
         starts = {f.start for f in funcs}
         seg = unit.segment
+        renamed = corrections.names(img, fixes, seg)
         mine, data = [], []
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
                 'boards': sorted(keys) if keys else None}
@@ -115,6 +116,8 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
             if f.start in sym:
                 name, _, _ = sym[f.start]
                 e.update(name=name, method='image-symtab', confidence=100, grade='established')
+            elif f.start in renamed:
+                e.update(name=renamed[f.start], method='facts', confidence=100, grade='inferred')
             elif f.start in m.names:
                 nm = m.names[f.start]
                 e.update(name=nm.name, method=nm.method, confidence=round(nm.confidence * 100), grade=SCHEMA_GRADE[nm.method])

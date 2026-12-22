@@ -221,6 +221,17 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(by[fn['gamma_leaf']]['method'], 'call-graph')
         self.assertEqual(by[fn['helper']]['name'], 'helper')
 
+    def test_a_rename_correction_replaces_the_matchers_name(self):
+        t = Tree({'one.c': C_SOURCE}, self)
+        data, fn, at = link(sample_blob)
+        an = analyze(data)
+        fix = [('rename', {'segment': an.segments[0].name, 'address': hex(BASE + fn['alpha']), 'name': 'my_alpha', 'why': 'w'})]
+        doc, _ = code_document(an, 'blob.bin', source.build(t.root), 'test', BASE, None, fix)
+        validate(doc)
+        by = {int(f['address']['address'], 16) - BASE: f for f in doc['functions']}
+        self.assertEqual((by[fn['alpha']]['name'], by[fn['alpha']]['method']), ('my_alpha', 'facts'))
+        self.assertEqual(by[fn['beta']]['name'], 'beta')
+
     def test_output_validates_orders_by_address_and_names_no_file(self):
         doc, by, fn, stats = self.run_pipeline()
         validate(doc)
