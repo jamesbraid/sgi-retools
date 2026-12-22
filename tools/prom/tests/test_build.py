@@ -13,7 +13,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from prom import analyze, build, cli  # noqa: E402
+from prom import analyze, build, cli, measure  # noqa: E402
 from prom.schema import validate  # noqa: E402
 from prom.symbols import corrections  # noqa: E402
 from test_bounds import BASE as UBASE, JR_RA, NOP, addiu, assemble, main_calling, pop, push, unit  # noqa: E402
@@ -89,6 +89,45 @@ class BuildTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(['build', image, '--source', src.root, '--board', 'ip32', '--catalog', index, '--out', out]), 0)
         self.assertEqual(sorted(os.listdir(out)), [NAME + s for s in ('.code.json', '.heldout.json', '.prom.json', '.types.h')])
+
+
+class MeasureTests(unittest.TestCase):
+    def doc(self, funcs, data=()):
+        def addr(a):
+            return {'segment': 's', 'address': '0x%x' % a}
+        return {'functions': [dict(address=addr(a), size='0x%x' % z, **extra) for a, z, extra in funcs],
+                'data': [dict(address=addr(a), size='0x4', type='unsigned int', name='v', **w) for a, w in data]}
+
+    def test_counts_starts_sizes_prototypes_names_and_writable_flags(self):
+        built = self.doc([(0x10, 8, {'name': 'fn_10', 'prototype': 'void fn_10(void)'}), (0x20, 8, {'name': 'a'}), (0x40, 4, {'name': 'x'})],
+                         [(0x100, {'writable': False}), (0x104, {'writable': True}), (0x108, {})])
+        other = self.doc([(0x10, 8, {'name': 'f', 'prototype': 'void f(void)'}), (0x20, 12, {'name': 'a'}), (0x30, 4, {'name': 'b'})],
+                         [(0x100, {'writable': True}), (0x104, {'writable': True}), (0x10c, {'writable': False})])
+        got = measure.compare(built, other, [], [{'address': '0x30'}])
+        self.assertEqual(got['routines'], {'other': 3, 'built': 3, 'starts matched': 2, 'sizes matched': 1, 'only in built': 1, 'only in other': 1})
+        self.assertEqual((got['prototypes']['other'], got['prototypes']['built']), (2, 1))
+        self.assertEqual(got['names'], {'other': 3, 'built': 2, 'equal': 1})
+        self.assertEqual((got['data']['matched'], got['data']['built false, other true'], got['data']['built true, other false']), (2, 1, 0))
+        self.assertEqual(got['data']['writable true / false / unknown in built'], [1, 1, 1])
+
+    def test_command_builds_the_image_and_compares_it(self):
+        out, _ = built(self, source=False)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        image, code = os.path.join(tmp.name, NAME), os.path.join(tmp.name, NAME + '.code.json')
+        with open(image, 'wb') as f:
+            f.write(link(sample_blob)[0])
+        with open(code, 'w') as f:
+            f.write(out[NAME + '.code.json'])
+        index = os.path.join(tmp.name, 'index.json')
+        with open(index, 'w') as f:
+            json.dump({'proms': []}, f)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(cli.main(['measure', image, code, '--json', '--catalog', index]), 0)
+        res = json.loads(buf.getvalue())
+        self.assertEqual(res['routines']['starts matched'], res['routines']['other'])
+        self.assertEqual(res['routines']['sizes matched'], res['routines']['other'])
 
 
 class ConvergeTests(unittest.TestCase):

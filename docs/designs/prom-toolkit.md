@@ -327,6 +327,7 @@ retools/tools/re-run python3 retools/tools/prom/promkit dossier IMAGE [--map COD
 retools/tools/re-run python3 retools/tools/prom/promkit protos IMAGE --map CODE.json [--facts FILE --types FILE] [--source TREE --draft FILE]
 retools/tools/re-run python3 retools/tools/prom/promkit publish --target REPO --source TREE [--images DIR] [--held DIR] [--board B] [--image NAME]
 retools/tools/re-run python3 retools/tools/prom/promkit build IMAGE [--source TREE ...] [--board B] [--out DIR]
+retools/tools/re-run python3 retools/tools/prom/promkit measure IMAGE CODE.json [--source TREE ...] [--board B] [--json]
 retools/tools/re-run python3 retools/tools/prom/promkit assets MANIFEST [--out DIR] [--only KIND,...]
 retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] [--facts FILE] [OPTIONS]
 ```
@@ -336,6 +337,10 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   none, prototypes and data regions derived from the instructions, and a routine nobody names called `fn_<address>`.
   With `--source` (repeatable, a sibling platform's tree allowed) it also matches names and takes the source
   prototypes the instructions do not contradict, holding a hash-selected tenth out for scoring.
+- `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
+  such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
+  counted), names, and data regions with their writable flags, including the regions where one says read-only and
+  the other writable.
 - `identify` prints one line per image (or one JSON object with `--json`): sha256, catalogue row or
   `uncatalogued`, byte order and any transform, container, banners with where each was found. It reads
   only the image and the catalogue and writes nothing.

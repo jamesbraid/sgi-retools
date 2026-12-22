@@ -1,4 +1,4 @@
-"""promkit identify IMAGE..., unpack IMAGE, build IMAGE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, abi IMAGE, protos IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
+"""promkit identify IMAGE..., unpack IMAGE, build IMAGE, measure IMAGE CODE_FILE, facts IMAGE, assets IMAGE, audio IMAGE, render IMAGE, symbols IMAGE --source TREE, bounds IMAGE, abi IMAGE, protos IMAGE, publish --target REPO --source TREE, layouts and validate FILE.... Exit 0 clean, 1 a check failed, 2 a usage or setup problem."""
 import argparse
 import hashlib
 import json
@@ -294,6 +294,24 @@ def build(args, index):
     return 0
 
 
+def measure(args, index):
+    """Build the image as promkit build does, and count how its code file matches another of the same image."""
+    from . import build as pipeline, measure as m
+    data = _read(args.image)
+    an = analyze(data)
+    row = _row(index, an)
+    other = m.load(args.other)
+    if other.get('image', {}).get('sha256') != an.sha256:
+        raise ValueError('%s is a code file of another image' % args.other)
+    out, _ = pipeline.build(data, os.path.basename(args.image), row, [os.path.abspath(t) for t in args.source or ()], args.board or (row['board'] if row else None))
+    name = os.path.basename(args.image)
+    held = lambda text: json.loads(text) if text.strip() else []        # noqa: E731
+    other_held = os.path.join(os.path.dirname(args.other), name + '.heldout.json')
+    res = m.compare(json.loads(out[name + '.code.json']), other, held(out[name + '.heldout.json']), m.load(other_held) if os.path.isfile(other_held) else [])
+    print(json.dumps(res, indent=1, sort_keys=True) if args.json else m.table({name: res}))
+    return 0
+
+
 def check_files(args, index):
     status = 0
     for path in args.files:
@@ -398,6 +416,14 @@ def main(argv=None):
     s.add_argument('--out', help='output directory (default .cache/prom/<sha256 prefix>)')
     s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
     s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
+    s = sub.add_parser('measure', help='build the image as build does and count how its code file matches another one of the image: routines, prototypes, names, data')
+    s.add_argument('image')
+    s.add_argument('other', help='the code file to compare with (a heldout file beside it is counted too)')
+    s.add_argument('--source', action='append', help='as for build')
+    s.add_argument('--board', help='as for build')
+    s.add_argument('--json', action='store_true')
+    s.add_argument('--catalog', help='a local copy of the PROM index (default: cached .cache/prom/index.json)')
+    s.add_argument('--refresh', action='store_true', help='fetch the PROM index again')
     sub.add_parser('validate', help='check sgi-prom files against the schema').add_argument('files', nargs='+')
     lay = sub.add_parser('layouts', help='write generated/prom/<unit>.{h,rs,json} from tools/prom/layouts/')
     lay.add_argument('--out', help='output directory (default generated/prom)')
@@ -410,7 +436,7 @@ def main(argv=None):
         index = None if args.cmd in ('validate', 'layouts', 'bounds', 'abi', 'protos', 'dossier') else catalog.load(
             args.catalog, args.refresh, lambda m: print('promkit: ' + m, file=sys.stderr), fetch=args.cmd == 'identify')
         return {'identify': identify, 'unpack': unpack, 'facts': fact_tables, 'assets': assets, 'audio': audio, 'render': render_screens,
-                'symbols': symbols, 'build': build, 'bounds': bounds, 'abi': abi, 'protos': protos, 'dossier': dossier, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
+                'symbols': symbols, 'build': build, 'measure': measure, 'bounds': bounds, 'abi': abi, 'protos': protos, 'dossier': dossier, 'validate': check_files, 'layouts': layout_files}[args.cmd](args, index)
     except (OSError, ValueError, ContainerError, SchemaError, AssetError, PublishError) as e:
         print('promkit: %s' % e, file=sys.stderr)
         return 2
