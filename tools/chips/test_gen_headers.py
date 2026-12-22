@@ -244,6 +244,7 @@ class NameAuditRows(unittest.TestCase):
                ['ip35-kernel', 'reads_boot', '0', 'ld', 'r', '8', '0x78', '0', 'bedrock', 'boot-space', 'image-hint']])
         write(d + 'fields.tsv', ['variant', 'register', 'kind', 'bits_or_value', 'source', 'sites'], [])
         json.dump({'address_spaces': {'window-18': {'space': 'boot-space', 'slot_bytes': 4}},
+                   'unit_note': 'Rows the sibling units name are left out.',
                    'name_audit': {'registers': {'0x78': {'name': 'reg_a', 'source': 'ours'},
                                                 'boot-space/0x78': {'name': 'off_000078'}}}},
                   open('tools/configs/bedrock.json', 'w'))
@@ -254,6 +255,10 @@ class NameAuditRows(unittest.TestCase):
         self.assertEqual(unit['registers']['reg_a']['name_source'], 'ours')
         self.assertNotIn('name_cite', unit['registers']['reg_a'])
         self.assertNotIn('name_source', unit)
+
+    def test_unit_note_is_part_of_the_unit_doc(self):
+        unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]
+        self.assertIn('Rows the sibling units name are left out.', unit['doc'])
 
     def test_audited_names_do_not_claim_routine_names(self):
         unit = gen_headers.gen('bedrock', gen_headers.CHIPS['bedrock'])[0]

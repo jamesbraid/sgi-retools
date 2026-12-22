@@ -294,6 +294,8 @@ def gen(chip, spec):
     if cfg.get('register_resets'):
         doc[0] = doc[0].replace('Reset values are unknown throughout.',
                                 'Reset values are unknown unless a register entry cites the source that states one.')
+    if cfg.get('unit_note'):        # a sentence for the unit's own doc, such as why header_skip leaves rows out
+        doc.append(cfg['unit_note'])
     if rules == 'heart':
         doc.append("Names come from the config register_names (the shipped diagnostic prints them, or the public Linux driver "
                    "where it prints none); offsets 0x100000 and up are the widget block, see the chip page.")
