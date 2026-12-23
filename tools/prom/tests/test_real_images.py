@@ -349,9 +349,9 @@ def facts_of(data):
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
     '11230c353cb14fcc': {('routine', True): 203, ('routine', False): 3, ('data', True): 627, ('data', False): 153, ('label', True): 1355},
-    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236, ('label', True): 1190},
+    '0dbd5d5f7027e380': {('routine', True): 657, ('routine', False): 44, ('data', True): 2410, ('data', False): 481, ('label', True): 2451},
     '024d2f28b526933e': {('routine', True): 456, ('routine', False): 42, ('data', True): 1167, ('data', False): 258, ('label', True): 1273},
-    'd74b4b7ef9c11c66': {('routine', True): 378, ('routine', False): 9, ('data', True): 1822, ('data', False): 281, ('label', True): 1225},
+    'd74b4b7ef9c11c66': {('routine', True): 1468, ('routine', False): 63, ('data', True): 3666, ('data', False): 593, ('label', True): 3037},
 }
 
 
@@ -469,6 +469,20 @@ class RealLinked(unittest.TestCase):
         self.assertEqual([rows[a] for a in ('0xbfc06fd0', '0xbfc07354', '0xbfc077a0', '0xbfc077f0')],
                          ['0xa0004000', '0xa0004384', '0xa00047d0', '0xa0004820'])
         self.assertIsNone(rows['0xbfc04448'])
+
+
+class RealCompressedElf(unittest.TestCase):
+    def test_a_gzipped_elf_file_is_a_segment_whose_entry_and_calls_are_found_inside_it(self):
+        from prom import analyze, build
+        for sha, parent, at, floor in ((IP35_6142, 'ip35prom', 0xc000000013000000, 2000), (IP27_6156, 'ip27prom', 0xc000000011c00000, 1500)):
+            data = load(sha)
+            seg = [s for s in analyze(data).segments if s.parent == parent]
+            self.assertEqual([(s.name, s.format, s.compression, s.load) for s in seg], [(parent + '-elf', 'elf', 'gzip', at)])
+            code = json.loads(build.build(data, 'image', None, [], None)[0]['image.code.json'])
+            funcs = {int(f['address']['address'], 16) for f in code['functions'] if f['address']['segment'] == parent + '-elf'}
+            self.assertGreater(len(funcs), floor)
+            self.assertIn(seg[0].entry, funcs)
+            self.assertFalse([f for f in funcs if not at <= f < at + len(seg[0].data)])
 
 
 class RealLinkedManifest(unittest.TestCase):

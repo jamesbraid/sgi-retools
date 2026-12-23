@@ -2,7 +2,90 @@
  "image": "daed215f0e3b4ccd1a654e16a1e810fdf608a13509f51e3706906272ee4e727a",
  "tables": [
   {
+   "name": "arcs.device_names",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000131207d0",
+    "offset": "0x1207d0"
+   },
+   "grade": "established",
+   "method": "record array of layout arcs.device_name_entry64, anchored on pointers to known names",
+   "layout": "arcs.device_name_entry64",
+   "stride": 16,
+   "count": 33,
+   "terminated": true,
+   "entries_sha256": "6f48cfc45b604fa9bb230962fdf89f406c8f72c00b3f2012df4abbd152a2ed73"
+  },
+  {
+   "name": "arcs.firmware_vector",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc000000013122f40",
+    "offset": "0x122f40"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 8,
+   "count": 35,
+   "entries_sha256": "e3cad4ae4e52ec6711d151b0addf49f8a49139f143a23dd03ae16bb9577ff7fb"
+  },
+  {
+   "name": "arcs.private_vector",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc000000013123058",
+    "offset": "0x123058"
+   },
+   "grade": "established",
+   "method": "copy call",
+   "stride": 8,
+   "count": 18,
+   "entries_sha256": "b204cc252965d98580c2d3031ff6dadb5716a5d4af5ba21a751a94067744ee7d"
+  },
+  {
+   "name": "arcs.system_parameter_block",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000130d2d98",
+    "offset": "0xd2d98"
+   },
+   "grade": "established",
+   "method": "signature constant 0x53435241, stores into the block",
+   "layout": "arcs.system_parameter_block64",
+   "entries_sha256": "783a8e6dddd3c066b24db1f88e0f310f215bb31d691c15bb2633ded0caca7cca"
+  },
+  {
+   "name": "environment.nvram",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc00000001311fc40",
+    "offset": "0x11fc40"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.nvram_inline_name64, anchored on pointers to known names",
+   "layout": "monitor.nvram_inline_name64",
+   "stride": 48,
+   "count": 48,
+   "terminated": true,
+   "entries_sha256": "0ac87ae4ed49f3bbfa8475a5b0c07deca0f320794095d0c46dfffb76db8a6229"
+  },
+  {
    "name": "monitor.commands",
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc00000001311a998",
+    "offset": "0x11a998"
+   },
+   "grade": "established",
+   "method": "record array of layout monitor.command_name_handler_usage64, anchored on pointers to known names",
+   "layout": "monitor.command_name_handler_usage64",
+   "stride": 24,
+   "count": 51,
+   "terminated": true,
+   "entries_sha256": "3c10b4b3306d564d7009999eb86f0925d301e699f5044ab6bf84df3459b8572e"
+  },
+  {
+   "name": "monitor.commands.2",
    "address": {
     "segment": "ip35prom",
     "address": "0xc00000001fd40080",
@@ -25,6 +108,46 @@
     "offset": "0x7d688"
    },
    "text": "SGI Version 6.211  built 04:16:18 PM Jan 25, 2008",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000130ecfa7",
+    "offset": "0xecfa7"
+   },
+   "text": "PROM Monitor %s (%s%s)",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000130ee5b1",
+    "offset": "0xee5b1"
+   },
+   "text": "PROM Monitor to update the inventory",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000130f1868",
+    "offset": "0xf1868"
+   },
+   "text": "SGI Version 6.211  built 04:15:20 PM Jan 25, 2008",
+   "grade": "established",
+   "kind": "banner"
+  },
+  {
+   "address": {
+    "segment": "ip35prom-elf",
+    "address": "0xc0000000130f2868",
+    "offset": "0xf2868"
+   },
+   "text": "SGI Version 6.5 Rev  IP35,   Jan 25, 2008",
    "grade": "established",
    "kind": "banner"
   }

@@ -283,6 +283,16 @@ def promgen64(segments):
     return bytes(head) + blob
 
 
+def elf64(code, vaddr, entry_at=0x100):
+    """A big-endian 64-bit ELF file whose one executable PT_LOAD maps the whole file, headers first, at vaddr; code
+    follows 0x100 bytes of header and padding."""
+    body = bytearray(0x100) + code
+    body[:16] = b'\x7fELF\x02\x02\x01' + bytes(9)
+    struct.pack_into('>HHIQQQIHHHHHH', body, 16, 2, 8, 1, vaddr + entry_at, 64, 0, 0, 64, 56, 1, 64, 0, 0)
+    struct.pack_into('>IIQQQQQQ', body, 64, 1, 5, 0, vaddr, vaddr, len(body), len(body), 0x1000)
+    return bytes(body)
+
+
 def mips_text(n=64, swapped=False):
     """n `jr ra` / nop pairs, big-endian, optionally with each 16-bit pair of bytes swapped."""
     data = bytearray(struct.pack('>II', 0x03e00008, 0) * n)

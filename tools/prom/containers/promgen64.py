@@ -1,6 +1,7 @@
 """The 64-bit promgen container (IP27, IO6, IP35, IP30): magic `JFKSWCSM` at 0x40, 0x80-byte segment records from 0x80."""
 import gzip
 import struct
+import zlib
 
 from ..model import Check, ContainerError, Segment
 
@@ -32,4 +33,21 @@ def unpack(data):
                     checks=[Check('promgen64-byte-sum', ok, '' if ok else 'length %#x, header %#x' % (len(body), length))])
         s.extra['flags'] = '0x%x' % flags
         out.append(s)
+        out += compressed_elf(s)
     return out, None
+
+
+def compressed_elf(seg):
+    """The ELF file a gzip stream inside the segment inflates to, as a segment of its own at its load address: a payload
+    from 6.142 on keeps the file compressed, where earlier images hold it as is. Empty when the segment holds none."""
+    from ..payloads import extents
+    from ..symbols import elf
+    out = []
+    for at, length in extents.gzip_streams(seg.data):
+        body = zlib.decompressobj(31).decompress(seg.data[at:at + length])
+        head = elf.headers(body[:0x1000]) if body[:7] == b'\x7fELF\x02\x02\x01' else None
+        loads = [p for p in head[1] if p[0] == elf.PT_LOAD] if head else []
+        if len(loads) == 1 and loads[0][2] == 0 and loads[0][4] == len(body):
+            child = Segment('%s-elf' % seg.name, body, seg.offset + (at if seg.compression == 'none' else 0), length, 'gzip', 'elf', parent=seg.name, load=loads[0][3], entry=head[0])
+            out.append(child)
+    return out

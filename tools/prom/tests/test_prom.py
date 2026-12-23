@@ -274,6 +274,21 @@ class Promgen64(unittest.TestCase):
                          [('a', a, 'none', 0xc00000001fc00000), ('b', b, 'gzip', 0x80000000)])
         self.assertTrue(an.ok)
 
+    def test_an_elf_file_a_segment_keeps_gzipped_is_a_segment_of_its_own_at_its_load_address(self):
+        import gzip
+        elf = fx.elf64(fx.mips_text(40), 0xc000000013000000)
+        flat = fx.mips_text(30) + gzip.compress(elf, mtime=0) + fx.mips_text(4)
+        an = analyze(fx.promgen64([('a', flat, 0xc00000001fc00000, False)]))
+        a, e = an.segments
+        self.assertEqual((e.name, e.parent, e.format, e.compression, e.load, e.entry, e.data), ('a-elf', 'a', 'elf', 'gzip', 0xc000000013000000, 0xc000000013000100, elf))
+        self.assertEqual((e.offset, e.stored_length), (0x1000 + 30 * 8, len(gzip.compress(elf, mtime=0))))
+        self.assertEqual(a.data, flat)
+
+    def test_a_gzip_stream_that_is_not_an_elf_file_stays_inside_its_segment(self):
+        import gzip
+        flat = fx.mips_text(30) + gzip.compress(b'text ' * 200, mtime=0)
+        self.assertEqual(len(analyze(fx.promgen64([('a', flat, 0xc00000001fc00000, False)])).segments), 1)
+
     def test_a_byte_sum_mismatch_is_reported(self):
         image = bytearray(fx.promgen64([('a', fx.mips_text(50), 0, False)]))
         image[0x1000 + 1] ^= 1

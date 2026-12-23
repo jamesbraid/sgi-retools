@@ -31,6 +31,22 @@
    ],
    "flags": "0x10",
    "file": "segments/ip27prom.bin"
+  },
+  {
+   "name": "ip27prom-elf",
+   "id": null,
+   "parent": "ip27prom",
+   "offset": "0x76e00",
+   "stored_length": "0x54217",
+   "compression": "gzip",
+   "length": "0xb506e",
+   "sha256": "e50aae8ae9429e804b6212e156e8832d623588b085b36186347f3ff7ef84628b",
+   "format": "elf",
+   "load": "0xc000000011c00000",
+   "entry": "0xc000000011c00140",
+   "regions": [],
+   "checks": [],
+   "file": "segments/ip27prom-elf.bin"
   }
  ],
  "tables": [],
