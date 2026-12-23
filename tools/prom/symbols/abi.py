@@ -277,35 +277,86 @@ class Routine:
         """The word indexes a node runs, in order: the instruction and, when it has one, its delay slot."""
         return [j for j in ((i, i + 1) if i in self.delay else (i,)) if j < flow.n and j not in self.spill]
 
-    def arg_uses(self, flow, k, regs, arity):
-        """The kinds of use the value an argument register holds on entry gets: 'w32' a consumer of the low 32 bits, 'wide'
-        one that takes all 64, 'neutral' one that does not say (compares, logic), 'pass' a call that may take it."""
-        kinds, seen, todo = set(), set(), [self.start]
-        reg = regs[k]
+    def flow_kinds(self, flow, seeds, arity, regs, bits):
+        """[set of use kinds] for each of bits values that start in registers. seeds is {node: {register: bit mask over the values}}: the
+        values that sit in registers when the node starts. A value is followed through the registers that copy it whole
+        (or, and, xor, nor, ori, xori, a conditional move) and through the ones a call keeps; a result of a word
+        instruction, a load or a constant is a new value. Kinds: 'w32' a consumer of the low 32 bits, 'wide' one that
+        takes all 64, 'neutral' one that does not say (compares, logic), 'pass' a call that may take it or a return
+        that hands it on in v0 or v1. A copy's kinds count only when they are 'wide' or 'pass'."""
+        kinds, full = [set() for _ in range(bits)], (1 << bits) - 1
+
+        def note(m, kind):      # bit n is value n itself, bit n + bits a copy of it: a copy can only rule out an int
+            for n in range(2 * bits):
+                if m >> n & 1 and (n < bits or kind in ('wide', 'pass')):
+                    kinds[n % bits].add(kind)
+
+        def copy(m):
+            return ((m | m >> bits) & full) << bits
+        state, todo = {i: dict(r) for i, r in seeds.items()}, list(seeds)
         while todo:
             i = todo.pop()
-            if i in seen or i not in self.nodes:
+            if i not in self.nodes:
                 continue
-            seen.add(i)
-            alive = True
+            cur = dict(state[i])
             for j in self._words(flow, i):
                 w = flow.words[j]
                 u, d = effect(w)
-                if u & bit(reg):
-                    kinds.add(use_kind(w, reg))
-                if d & bit(reg) and not (j == i + 1 and i in self.annulled):
-                    alive = False
-                    break
-            if not alive:
-                continue
+                op, rs, rt, rd = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+                for r in [r for r in cur if u >> r & 1]:
+                    note(cur[r], use_kind(w, r))
+                if not d or j == i + 1 and i in self.annulled:
+                    continue
+                if op == 0 and w & 63 in (0x24, 0x25, 0x26, 0x27):
+                    new = copy(cur.get(rs, 0) | cur.get(rt, 0))
+                elif op == 0 and w & 63 in (0xa, 0xb):
+                    new = copy(cur.get(rs, 0) | cur.get(rd, 0))
+                elif op in (0xd, 0xe):
+                    new = copy(cur.get(rs, 0))
+                else:
+                    new = 0
+                for r in range(32):
+                    if d >> r & 1:
+                        if new and r:
+                            cur[r] = new
+                        else:
+                            cur.pop(r, None)
             call = self.nodes[i][2]
             if call:
-                if call[1] is None or arity.get(call[1], 0) > k:
-                    kinds.add('pass')
+                n = len(regs) if call[1] is None else min(arity.get(call[1], 0), len(regs))
+                for r in regs[:n]:
+                    note(cur.get(r, 0), 'pass')
                 if call[0] == 'call':
-                    continue            # the call clobbers the argument registers
-            todo += [t for t, _ in self.nodes[i][1]]
+                    cur = {r: m for r, m in cur.items() if not CLOBBER_MASK >> r & 1}
+            if i in self.exits:
+                for r in (V0, V1):
+                    note(cur.get(r, 0), 'pass')
+            for t, _ in self.nodes[i][1]:
+                old = state.get(t)
+                if old is None:
+                    state[t] = dict(cur)
+                    todo.append(t)
+                    continue
+                grew = False
+                for r, m in cur.items():
+                    if m | old.get(r, 0) != old.get(r, 0):
+                        old[r] = old.get(r, 0) | m
+                        grew = True
+                if grew:
+                    todo.append(t)
         return kinds
+
+    def arg_kinds(self, flow, regs, arity):
+        """[set of use kinds] of each argument register's value on entry (see flow_kinds), for the arity[start] arguments."""
+        n = min(arity[self.start], len(regs))
+        return self.flow_kinds(flow, {self.start: {regs[k]: 1 << k for k in range(n)}}, arity, regs, n)
+
+    def result_kinds(self, flow, node, arity, regs):
+        """The use kinds of the value a call at node leaves in v0, followed to where v0 is rewritten."""
+        out = set()
+        for t, _ in self.nodes[node][1]:
+            out |= self.flow_kinds(flow, {t: {V0: 1}}, arity, regs, 1)[0]
+        return out
 
     def v0_defs(self, flow):
         """The ways v0 can hold its value at a return: a set of word indexes of the instructions that write it, ('call', target
@@ -463,13 +514,15 @@ def analyse(img, entries, abi=None, tails=()):
             if name == 'v0' and level == 1:
                 calls[s] = set().union(*(x[1] for x in exits if x[0] == 1))
         if abi == 'n32':
-            evidence['arg_int'] = [_int_arg(g.arg_uses(flow, k, regs, arity)) for k in range(min(arity[s], len(regs)))]
+            evidence['arg_int'] = [_int_arg(k) for k in g.arg_kinds(flow, regs, arity)]
             defs = g.v0_defs(flow)
             evidence['ret_int'] = bool(defs) and all(d is not None and (produces_int(flow.words[d]) if isinstance(d, int) else d[1] is not None)
                                                      for d in defs)
             callees[s] = {d[1] for d in defs if isinstance(d, tuple) and d[1] is not None}
         out[s] = evidence
     resolve(out, calls)
+    if abi == 'n32':
+        _wide_results(flow, graphs, out, callees, arity, regs)
     for _ in range(MAX_ROUNDS):         # a result that is a callee's is an int when every callee's is; an unknown callee's is not
         moved = False
         for s, targets in callees.items():
@@ -478,6 +531,24 @@ def analyse(img, entries, abi=None, tails=()):
         if not moved:
             break
     return out, abi
+
+
+def _wide_results(flow, graphs, out, callees, arity, regs):
+    """Make long the result of a routine whose caller takes v0 as a 64-bit value, and of the routines whose result it
+    returns on: a caller's doubleword use of an int result leaves the decompiler a half it has no value for."""
+    wide = set()
+    for s, g in graphs.items():
+        for i, tgt in g.calls:
+            if tgt in out and out[tgt].get('ret_int') and tgt not in wide and 'wide' in g.result_kinds(flow, i, arity, regs):
+                wide.add(tgt)
+    todo = list(wide)
+    while todo:
+        for t in callees.get(todo.pop(), ()):
+            if t in out and t not in wide:
+                wide.add(t)
+                todo.append(t)
+    for s in wide:
+        out[s]['ret_int'] = False
 
 
 def _int_arg(kinds):

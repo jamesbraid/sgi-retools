@@ -610,8 +610,101 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['int'], got['long']), (334, 3566))
+        self.assertEqual((got['int'], got['long']), (306, 3594))
         self.assertNotIn('long', self.counts(O2_418))
+
+
+def _simm(w):
+    return (w & 0xffff) - 0x10000 if w & 0x8000 else w & 0xffff
+
+
+def wide_uses(img, lo, hi, start, taint):
+    """[address] of the instructions in words [lo, hi) of img that use a tainted register as a doubleword, on any path from
+    word start with the registers of taint holding the value; or, and, xor, nor, ori, xori and conditional moves copy it,
+    a call keeps the saved registers only. Written apart from abi.py: a path walk over words with the delay slot after
+    its branch."""
+    from prom.symbols.abi import CLOBBERED, effect, use_kind
+    found, seen, todo = [], set(), [(start, frozenset(taint))]
+    while todo:
+        i, t = todo.pop()
+        if (i, t) in seen or not lo <= i < hi or not t:
+            continue
+        seen.add((i, t))
+        w = img.words[i]
+        op, rs, rt, rd, f = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31, w & 63
+        branch = op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17, 1) or op == 0x11 and rs == 8
+        jump, call = op in (2, 3), op == 3 or op == 0 and f == 9
+        reg_jump = op == 0 and f in (8, 9)
+        delay = branch or jump or reg_jump
+        for j in (i, i + 1) if delay else (i,):
+            wj = img.words[j]
+            u, d = effect(wj)
+            if any(u >> r & 1 and use_kind(wj, r) == 'wide' for r in t):
+                found.append(img.base + 4 * j)
+            if j == i and delay:
+                continue
+            o, a, b, c, g = wj >> 26, (wj >> 21) & 31, (wj >> 16) & 31, (wj >> 11) & 31, wj & 63
+            new = {a, b} if o == 0 and g in (0x24, 0x25, 0x26, 0x27) else {a, c} if o == 0 and g in (0xa, 0xb) else {a} if o in (0xd, 0xe) else set()
+            hold = bool(new & t)
+            t = frozenset(r for r in t if not d >> r & 1) | (frozenset(x for x in range(32) if d >> x & 1 and x) if hold else frozenset())
+        nxt = []
+        if branch:
+            nxt = [i + 1 + _simm(w)] if op == 4 and rs == rt else [i + 2, i + 1 + _simm(w)]      # beq r, r always branches
+        elif jump:
+            nxt = [(((img.base + 4 * i) & 0xf0000000 | (w & 0x3ffffff) << 2) - img.base) // 4] if op == 2 else [i + 2]
+        elif reg_jump:
+            nxt = [i + 2] if f == 9 else []
+        else:
+            nxt = [i + 1]
+        if call:
+            t = frozenset(r for r in t if r not in CLOBBERED)
+        todo += [(n, t) for n in nxt]
+    return found
+
+
+class RealWidthUses(unittest.TestCase):
+    def test_no_int_argument_or_result_of_a_64_bit_prom_is_used_as_a_doubleword_on_any_path(self):
+        import re
+        from prom import build
+        from prom.symbols import prepare, settle, units
+        from prom.symbols.abi import ABIS
+        find('')
+        regs = ABIS['n32']['regs']
+        for sha in (IP27_6156, IO6_6156, next((x for x in _found if x.startswith('d74b4b7ef9c11c66')), None)):
+            if sha is None:
+                raise unittest.SkipTest('IP35 6.210 not found under RETOOLS_PROM_IMAGES')
+            data = load(sha)
+            out, _ = build.build(data, 'image', None, [], None)
+            ready = [(u, prepare(u, None, True)) for u, _ in units(analyze(data), True)]
+            settle([i for _, i in ready if i])
+            img = {u.segment: i for u, i in ready if i}
+            funcs = [f for f in json.loads(out['image.code.json'])['functions'] if f.get('prototype') and f['address']['segment'] in img]
+            bounds = {}
+            for f in funcs:
+                m = img[f['address']['segment']]
+                s = (int(f['address']['address'], 16) - m.base) // 4
+                bounds[f['address']['segment'], s] = (s, s + int(f['size'], 16) // 4)
+            bad, ints, results = [], 0, 0
+            for f in funcs:
+                m = img[f['address']['segment']]
+                lo, hi = bounds[f['address']['segment'], (int(f['address']['address'], 16) - m.base) // 4]
+                head, params = f['prototype'].split('(', 1)
+                for k, p in enumerate(x.strip() for x in params.rstrip(')').split(',')):
+                    if p.startswith('int a') and k < len(regs):
+                        ints += 1
+                        bad += ['%s a%d at %x' % (f['name'], k, a) for a in wide_uses(m, lo, hi, lo, {regs[k]})]
+                if head.startswith('int '):
+                    results += 1
+                    target = (int(f['address']['address'], 16) - m.base) // 4
+                    for (seg, s), (clo, chi) in bounds.items():
+                        if seg == f['address']['segment']:
+                            for i in range(clo, chi - 1):
+                                w = m.words[i]
+                                if w >> 26 == 3 and ((m.base + 4 * i) & 0xf0000000 | (w & 0x3ffffff) << 2) == m.base + 4 * target:
+                                    bad += ['result of %s used at %x' % (f['name'], a) for a in wide_uses(m, clo, chi, i + 2, {2})]
+            self.assertGreater(ints, 40, sha)
+            self.assertGreater(results, 40, sha)
+            self.assertEqual(bad[:10], [], sha)
 
 
 class RealDataRows(unittest.TestCase):

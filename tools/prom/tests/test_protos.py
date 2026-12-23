@@ -55,7 +55,7 @@ class Registers(unittest.TestCase):
         self.assertEqual((ev['f']['v0'], ev['f']['returns']), ('read', 'void'))
 
     def test_a_caller_that_reads_v0_makes_the_routine_return_a_value(self):
-        items = [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, V0, SP, 8), *pop(),
+        items = [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, SP, V0, 8), *pop(),
                  ('label', 'f'), i_type(0x23, A0, V0, 0), i_type(0x2b, V0, A1, 4), *ret()]
         ev, _ = evidence(items, ['main', 'f'])
         self.assertEqual((ev['f']['callers_read_v0'], ev['f']['returns']), (1, 'value'))
@@ -157,10 +157,27 @@ class Widths(unittest.TestCase):
 
     def test_a_result_that_is_a_callees_is_int_when_the_callee_returns_an_int(self):
         def items(inner):
-            return [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, V0, SP, 8), *pop(),
+            return [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, SP, V0, 8), *pop(),
                     ('label', 'f'), *push(), ('jal', 'inner'), NOP, *pop(), ('label', 'inner'), inner, *ret()]
         self.assertEqual(self.derived(items(i_type(0x23, A0, V0, 0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'int')
         self.assertEqual(self.derived(items(move(V0, A0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'long')
+
+    def test_a_copy_of_an_argument_used_as_a_doubleword_makes_it_a_long_and_one_used_as_a_word_does_not(self):
+        for store, want in ((i_type(0x3f, T5, T4, 0), 'long'), (i_type(0x2b, T5, T4, 0), 'int')):
+            body = [('label', 'f'), rtype(0x21, T5, A0, A0), move(T4, A0), store, addiu(V0, 0, 1), *ret()]
+            self.assertEqual(self.derived(body, ['f'], 'f').split('(')[1].split(',')[0], want + ' a0)')
+
+    def test_a_doubleword_use_in_a_delay_slot_makes_an_argument_a_long(self):
+        body = [('label', 'f'), rtype(0x21, T5, A0, A0), addiu(V0, 0, 1), JR_RA, rtype(0x2d, T4, A0, 0)]
+        self.assertEqual(self.derived(body, ['f'], 'f').split('(')[1].split(',')[0], 'long a0)')
+
+    def test_a_result_a_caller_uses_as_a_doubleword_is_long_and_so_is_one_that_result_is_returned_from(self):
+        def items(use):
+            return [('label', 'main'), *push(), ('jal', 'g'), NOP, use, *pop(),
+                    ('label', 'g'), *push(), ('jal', 'f'), NOP, *pop(), ('label', 'f'), addiu(V0, A0, 1), *ret()]
+        entries = ['main', 'g', 'f']
+        for use, want in ((rtype(0x2d, T4, V0, V0), 'long'), (i_type(0x2b, SP, V0, 8), 'int')):
+            self.assertEqual((self.derived(items(use), entries, 'g').split(' ')[0], self.derived(items(use), entries, 'f').split(' ')[0]), (want, want))
 
     def test_an_argument_passed_on_to_a_call_is_a_long_and_a_32_bit_unit_is_unchanged(self):
         body = [('label', 'f'), *push(), ('jal', 'g'), NOP, rtype(0x21, T4, A0, A0), *pop(), ('label', 'g'), i_type(0x23, A0, V0, 0), *ret()]
