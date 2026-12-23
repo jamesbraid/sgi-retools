@@ -33,6 +33,33 @@ def parse(data):
     return loads, _symbols(data, wide, shoff, shentsize, shnum)
 
 
+def headers(data):
+    """(entry, [(type, flags, file offset, vaddr, file size)] of the program headers) of a big-endian ELF file at the
+    start of data, or None. A 32-bit address is sign-extended as parse does."""
+    if data[:4] != b'\x7fELF' or len(data) < 64 or data[5] != 2 or data[4] not in (1, 2):
+        return None
+    wide = data[4] == 2
+    if wide:
+        entry, phoff = struct.unpack('>QQ', data[24:40])
+        phentsize, phnum = struct.unpack('>HH', data[54:58])
+    else:
+        entry, phoff = struct.unpack('>II', data[24:32])
+        phentsize, phnum = struct.unpack('>HH', data[42:46])
+        entry = entry if entry < 0x80000000 else entry | 0xffffffff00000000
+    out = []
+    for i in range(phnum):
+        o = phoff + i * phentsize
+        if o + phentsize > len(data):
+            break
+        if wide:
+            t, fl, off, va, _, fsz, _, _ = struct.unpack('>IIQQQQQQ', data[o:o + 56])
+        else:
+            t, off, va, _, fsz, _, fl, _ = struct.unpack('>IIIIIIII', data[o:o + 32])
+            va = va if va < 0x80000000 else va | 0xffffffff00000000
+        out.append((t, fl, off, va, fsz))
+    return entry, out
+
+
 def _symbols(data, wide, shoff, shentsize, shnum):
     if not shoff or shoff + shentsize * shnum > len(data):
         return []

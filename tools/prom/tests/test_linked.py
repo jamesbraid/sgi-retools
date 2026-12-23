@@ -54,8 +54,8 @@ class Detect(unittest.TestCase):
     def test_a_block_whose_copy_the_unit_builds_constants_for_is_found_with_its_link_address_and_bound(self):
         for alone in (True, False):
             img, block, end = image(alone=alone)
-            self.assertEqual([(b.rom, b.length, b.link, b.exact, b.bound, b.hits) for b in img.links],
-                             [(block, end - block, LINK, True, True, COUNT - 1)])
+            self.assertEqual([(b.rom, b.length, b.link, b.exact, b.how, b.hits) for b in img.links],
+                             [(block, end - block, LINK, True, 'copy', COUNT - 1)])
 
     def test_each_call_target_starts_a_routine_and_a_call_inside_the_block_resolves_through_the_link_address(self):
         img, block, end = image()
@@ -80,9 +80,40 @@ class Detect(unittest.TestCase):
         words[12] = bad             # a word near the call that no instruction reads as: a table
         self.assertFalse(binary._call_ok(words, 10, 40))
 
+    def test_a_file_inside_the_unit_gives_its_loadable_segment_as_the_block_and_its_headers_are_not_code(self):
+        data, block, end = build()
+        data = bytearray(data)
+        elf = bytearray(64 + 56)
+        elf[:7] = b'\x7fELF\x02\x02\x01'
+        struct.pack_into('>QQ', elf, 24, 0xc000000013000040, 64)         # entry, program header offset
+        struct.pack_into('>HH', elf, 54, 56, 1)
+        struct.pack_into('>IIQQQQ', elf, 64, 1, 5, 0, 0xc000000013000000, 0xc000000013000000, len(data) - 0x400)
+        struct.pack_into('>Q', elf, 96, len(data) - 0x400)
+        data[0x400 - len(elf):0x400] = elf                    # the file starts below its load: file offset 0 is at 0x400 - len(elf)
+        start = 0x400 - len(elf)
+        img = binary.Image(binary.Unit('seg', BASE, bytes(data) + bytes(0x400), None), True)
+        settle([img])
+        got = [(b.rom, b.length, b.link, b.exact, b.how, b.entry) for b in img.links if b.how == 'elf']
+        self.assertEqual(got, [(start, len(data) - 0x400, 0xc000000013000000, True, 'elf', start + 0x40)])
+        starts = binary.find_functions(img, [0])
+        self.assertIn(start + 0x40, starts)
+        self.assertEqual([s for s in starts if start <= s < start + 0x40], [])
+
+    def test_an_elf_file_that_sits_where_it_loads_is_not_a_block(self):
+        data = bytearray(build()[0])
+        elf = bytearray(120)
+        elf[:7] = b'\x7fELF\x02\x02\x01'
+        struct.pack_into('>QQ', elf, 24, BASE, 64)
+        struct.pack_into('>HH', elf, 54, 56, 1)
+        struct.pack_into('>IIQQQQ', elf, 64, 1, 5, 0, BASE, BASE, len(data))
+        data[:120] = elf
+        img = binary.Image(binary.Unit('seg', BASE, bytes(data), None), True)
+        settle([img])
+        self.assertEqual([b for b in img.links if b.how == 'elf'], [])
+
     def test_a_block_with_no_constants_is_found_from_its_calls_alone_with_only_the_bits_a_call_holds(self):
         img, block, end = image(constants=False)
-        self.assertEqual([(b.rom, b.exact, b.bound, b.link, b.hits) for b in img.links], [(block, False, False, BASE & 0xf0000000 | LINK & 0x0fffffff, COUNT - 1)])
+        self.assertEqual([(b.rom, b.exact, b.how, b.link, b.hits) for b in img.links], [(block, False, 'calls', BASE & 0xf0000000 | LINK & 0x0fffffff, COUNT - 1)])
         self.assertEqual(img.links[0].link28, LINK & 0x0fffffff)
         self.assertGreaterEqual(img.links[0].rom + img.links[0].length, end - SIZES[-1])
 

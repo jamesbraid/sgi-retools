@@ -11,6 +11,7 @@ from . import binary, corrections, elf, linked, match, regions, source
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
 MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
+END = {'elf': 'program-header', 'copy': 'copy-bound', 'calls': 'last-call'}
 SYM_TYPES = {1: 'data', 2: 'function'}
 SOURCE_BOARD = {'ip24': 'ip22', 'ip35': 'ip27'}       # catalogue boards that are built from another board's source
 PLATFORM = {'ip19': 'everest', 'ip21': 'everest', 'ip25': 'everest', 'io4': 'everest',
@@ -157,7 +158,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         mine, data = [], []
         for b in img.links:
             blocks.append({'address': {'segment': seg, 'address': hexs(img.base + b.rom)}, 'length': hexs(b.length),
-                           'link_address': hexs(b.link), 'link_exact': b.exact, 'end': 'copy-bound' if b.bound else 'last-call',
+                           'link_address': hexs(b.link), 'link_exact': b.exact, 'end': END[b.how],
                            'calls': b.hits, 'unresolved_calls': b.targets, 'grade': 'established' if b.exact else 'inferred'})
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
                 'boards': sorted(keys) if keys else None, 'corrections': len(found)}

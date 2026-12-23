@@ -1,7 +1,10 @@
 """Find code a unit holds that runs at another address: a block the unit copies to RAM and jumps into, linked there
-rather than where it sits in the ROM. Its calls carry the link address, so they land in no unit; they all land on
-routine starts of one block when the link address is subtracted. Nothing is declared per image."""
+rather than where it sits in the ROM. An ELF file inside the unit gives the block exactly (its loadable segment). Without
+one, calls carry the link address, so they land in no unit; they all land on routine starts of one block when the link
+address is subtracted. Nothing is declared per image."""
 from collections import Counter, namedtuple
+
+from . import elf
 
 
 M28 = 0x0fffffff
@@ -13,8 +16,11 @@ VOTERS = 300            # call targets that vote for an offset: the rest only ch
 NEAR_OFFSET = 0x100     # offsets this close to the best are the same block seen with its routines misaligned by a few words
 NEAR = 64               # words either side of a source constant where the matching link constant must be
 # rom, length: byte offset and size in the unit; link: the address it runs at, link28 its low 28 bits (all a jal holds);
-# exact: link was built by the unit as a constant; hits, targets: call targets that fit, and the targets no unit holds
-Link = namedtuple('Link', 'rom length link link28 exact bound hits targets')
+# exact: link is the block's real address; how: elf (an embedded file's program header), copy (constants of the copy call)
+# or calls (the call targets alone); hits, targets: call targets that land in it, and those that land in no unit;
+# entry: byte offset of the file's entry point, skip: (lo, hi) the file's headers in front of it, which are not code
+Link = namedtuple('Link', 'rom length link link28 exact how hits targets entry skip', defaults=(None, None))
+PF_X = 1
 
 
 def constants(words):
@@ -33,11 +39,39 @@ def constants(words):
     return out
 
 
+def _in_place(img, rom, va):
+    """True when the unit already sits at va there: an ELF payload's own load, which is not linked elsewhere."""
+    def wide(x):         # a 32-bit address as the 64-bit one the CPU uses
+        return x if x >> 32 or not x >> 31 else x | 0xffffffff00000000
+    return (wide(img.base) + rom - wide(va)) & 0xffffffffffffffff == 0
+
+
+def embedded(img):
+    """The Link of each executable loadable segment of each big-endian ELF file inside the unit, from its program headers."""
+    out, at = [], 0
+    while True:
+        at = img.data.find(b'\x7fELF\x02\x02\x01', at)
+        if at < 0:
+            return out
+        start, head = at, elf.headers(img.data[at:at + 0x1000])
+        at += 4
+        if head is None:
+            continue
+        entry, loads = head
+        for t, flags, off, va, size in loads:
+            rom = start + off
+            if t == elf.PT_LOAD and flags & PF_X and size and rom + size <= img.size and not _in_place(img, rom, va):
+                hdr = (start, rom + entry - va) if off == 0 and 0 < entry - va < size else None
+                out.append(Link(rom, size, va, va & M28, True, 'elf', 0, 0, rom + entry - va if hdr else None, hdr))
+
+
 def detect(img):
     """The blocks of the unit linked at another address, [Link], none when no offset explains enough of the calls
     that land in no unit. The unit's siblings are img.siblings, [(base, size)]."""
     from .binary import is_prologue       # binary imports this module
     base28, words = img.base & M28, img.words
+    blocks = embedded(img)
+    img.links, img.noncode = blocks, [b.skip for b in blocks if b.skip]
     sites = {}
     for i, w in enumerate(words):
         if w >> 26 in (2, 3):
@@ -53,7 +87,10 @@ def detect(img):
                 j += 1
             starts.add(4 * j)
     consts = constants(words)
-    blocks = []
+    for k, b in enumerate(blocks):        # an embedded file's block: the calls from inside it that land in it, and those that land nowhere
+        inside = {(w & 0x3ffffff) << 2 for i, w in enumerate(words) if w >> 26 in (2, 3) and b.rom <= 4 * i < b.rom + b.length
+                  and ((w & 0x3ffffff) << 2) - b.link28 & M28 < b.length}
+        blocks[k] = b._replace(hits=len(inside), targets=len(inside) + len(sites))
     while len(sites) >= MIN_HITS and len(blocks) < MAX_BLOCKS:
         targets = sorted(sites)
         voters = targets[::max(1, len(targets) // VOTERS)]
@@ -66,6 +103,7 @@ def detect(img):
         if len(fit) < MIN_HITS or votes[delta] < MIN_RATIO * other:
             break
         blocks.append(_extent(img, delta, fit, sites, starts, consts, len(targets)))
+        img.links = blocks
         sites = {t: v for t, v in sites.items() if t not in set(fit)}
     return blocks
 
@@ -82,7 +120,7 @@ def _extent(img, delta, fit, sites, starts, consts, total):
     lo = max((s for s in starts if s <= first), default=min(roms))
     hi = next((e for e in ends if e > last), size)
     high = img.base & 0xf0000000 if img.base >> 32 == 0 else 0      # a 64-bit address has bits a jal does not give
-    link, exact, bound = high | (lo + base28 + delta) & M28, False, False
+    link, exact, how = high | (lo + base28 + delta) & M28, False, 'calls'
     by = {}
     for i, v in consts:
         by.setdefault(v & M28, []).append((i, v))
@@ -93,10 +131,10 @@ def _extent(img, delta, fit, sites, starts, consts, total):
         for j, d in by.get((v + delta) & M28, ()):
             if abs(j - i) <= NEAR and d != v and d & 3 == 0:
                 cut = sorted(b for k, b in consts if abs(k - i) <= NEAR and (b - img.base) & M28 >= max(roms) + 4 and (b - img.base) & M28 <= size)
-                lo, link, exact = rom, d, True
+                lo, link, exact, how = rom, d, True, 'copy'
                 if cut:
-                    hi, bound = (cut[0] - img.base) & M28, True
+                    hi = (cut[0] - img.base) & M28
                 else:
                     hi = max(hi, max(roms) + 4)
-                return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, bound, len(fit), total)
-    return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, bound, len(fit), total)
+                return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total)
+    return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total)

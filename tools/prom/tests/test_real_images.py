@@ -383,6 +383,9 @@ class RealPointers(unittest.TestCase):
 
 O2_418 = '11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c'
 IP35_6104 = '044a1205d655d6859f8876e6140ce932c37fd2399ac199ee58d09afd395faaaf'
+IP35_637 = '306f5e0a5a61ec4925f28fc68cfc2df5d264b3a0eb1743eeab390d5af5f41c1c'
+IP35_6131 = '1b57acbc5923db9a02c80a1ebc1e622c633eec3e752b4820e09ead3ce3081821'
+IP35_6142 = 'e636e56b309bedb35d6df64ac7101b37f01b5787cccc01fd222a16b084b7d81d'
 IO6_6156 = '024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9'
 
 
@@ -397,17 +400,23 @@ class RealLinked(unittest.TestCase):
     def test_the_o2_second_stage_copies_0x2150_bytes_to_0xa0004000_and_every_call_into_it_lands_on_a_routine(self):
         from prom.symbols import binary
         img = settled(O2_418, 'post1')
-        self.assertEqual([(img.base + b.rom, b.length, b.link, b.exact, b.bound) for b in img.links],
-                         [(0xbfc06fd0, 0x2150, 0xa0004000, True, True)])
+        self.assertEqual([(img.base + b.rom, b.length, b.link, b.exact, b.how) for b in img.links],
+                         [(0xbfc06fd0, 0x2150, 0xa0004000, True, 'copy')])
         starts = {img.base + s for s in binary.find_functions(img, [0])}
         for rom in (0xbfc07354, 0xbfc077a0, 0xbfc077f0):
             self.assertIn(rom, starts)
         calls = {img.offset28((w & 0x3ffffff) << 2, 4 * i) for i, w in enumerate(img.words) if w >> 26 in (2, 3)} - {None}
         self.assertFalse({img.base + o for o in calls if img.links[0].rom <= o < img.links[0].rom + img.links[0].length} - starts)
 
-    def test_an_old_ip35_image_has_a_block_known_only_from_its_calls_and_an_io6_image_has_none(self):
-        img = settled(IP35_6104, 'ip35prom')
-        self.assertEqual([(b.exact, b.bound, b.hits) for b in img.links], [(False, False, 1395)])
+    def test_an_old_ip35_image_has_the_embedded_elf_files_load_as_its_block_and_an_io6_image_has_none(self):
+        from prom.symbols import binary
+        for sha, rom, size in ((IP35_637, 0x563a0, 0xb4cd6), (IP35_6104, 0x7dd00, 0x11b226), (IP35_6131, 0x86f00, 0x136f76)):
+            img = settled(sha, 'ip35prom')
+            self.assertEqual([(b.rom, b.length, b.link, b.exact, b.how) for b in img.links], [(rom, size, 0xc000000013000000, True, 'elf')])
+            starts = binary.find_functions(img, [0])
+            self.assertIn(rom + 0x140, starts, sha)         # the file's entry point
+            self.assertEqual([s for s in starts if rom <= s < rom + 0x140], [], sha)      # its headers hold no routine
+        self.assertEqual(settled(IP35_6142, 'ip35prom').links, [])          # a compressed payload is not a unit
         self.assertEqual(settled(IO6_6156, 'io6prom').links, [])
 
     def test_the_o2_code_file_lists_the_block_and_gives_its_routines_their_link_addresses(self):

@@ -111,12 +111,12 @@
       }
     },
     "link_block": {
-      "description": "A stretch of a segment that the image copies to RAM and runs there, so its code is linked at another address than the one it sits at. address and length say where the bytes are in the image; link_address is where the code runs, and its routines' calls carry that address. link_exact is true when the image builds the link address, the source and the end of the copy as constants in one place (grade established); otherwise the block is known only from its calls, whose 28 bits are all a jal holds, so link_address is that low part (plus the unit's own high bits when they are 32), start and end are the routines around the first and last call that fits, and the grade is inferred. end says what bounds the block: copy-bound (the end constant of the copy) or last-call (the routine after the last call or call target that fits). calls is how many distinct call targets of unresolved_calls (those that land in no unit of the image) land on a routine start under this one offset.",
+      "description": "A stretch of a segment that the image copies to RAM and runs there, so its code is linked at another address than the one it sits at. address and length say where the bytes are in the image; link_address is where the code runs, and its routines' calls carry that address. link_exact is true when the link address is the block's real one: an embedded ELF file gives it, or the image builds the link address, the source and the end of the copy as constants in one place (grade established); otherwise the block is known only from its calls, whose 28 bits are all a jal holds, so link_address is that low part (plus the unit's own high bits when they are 32), start and end are the routines around the first and last call that fits, and the grade is inferred. end says what bounds the block: program-header (an ELF file inside the segment: its executable loadable segment gives address, length and link address exactly), copy-bound (the end constant of the copy) or last-call (the routine after the last call or call target that fits). calls is how many distinct call targets of unresolved_calls (those that land in no unit of the image) land on a routine start under this one offset.",
       "type": "object", "additionalProperties": false,
       "required": ["address", "length", "link_address", "link_exact", "end", "calls", "unresolved_calls", "grade"],
       "properties": {
         "address": {"$ref": "#/$defs/address"}, "length": {"$ref": "#/$defs/hex"}, "link_address": {"$ref": "#/$defs/hex"},
-        "link_exact": {"type": "boolean"}, "end": {"enum": ["copy-bound", "last-call"]},
+        "link_exact": {"type": "boolean"}, "end": {"enum": ["copy-bound", "last-call", "program-header"]},
         "calls": {"type": "integer"}, "unresolved_calls": {"type": "integer"}, "grade": {"$ref": "#/$defs/grade"}
       }
     },

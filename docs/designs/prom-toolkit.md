@@ -368,6 +368,11 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   of the copy call when the image builds them near each other (`link_exact`, `end` `copy-bound`); without them the
   block runs from the routine of its first call to the routine after its last, and `link_address` has only the 28 bits
   a jal holds, with the unit's own high bits when it is a 32-bit unit. The offset also takes a pointer to a routine in the block when `link_exact`.
+  A big-endian ELF file inside a flat segment gives the block exactly instead: each executable loadable segment is a
+  block (`link_exact`, `end` `program-header`) with the file's own address, offset and size, the file's entry point
+  is a routine, and the file's headers before it hold no code. A call resolves through a block only when the call
+  is inside it, and a call that lands in a branch's delay slot or among words that are not instructions starts no
+  routine. A file that is already at its load address is the unit, not a block.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
