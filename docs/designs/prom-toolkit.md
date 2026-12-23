@@ -396,6 +396,14 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   holds the table, while each target is a routine. The manifest splits a segment the analysis found code in into
   `code` (the routines, and zero padding of up to 0x20 bytes between them), `vectors` (the slots) and `data` (the
   rest) regions, grade `inferred`, unless the container gave the segment regions of its own.
+  The code file's `memory` lists what the instructions use beyond the unit's own bytes, each range with the window
+  of its address (`kseg0`, `kseg1`, `xkphys-<cca>` and so on, with the window's cache attribute), up to six
+  instruction addresses as `evidence`, and `sure`. A `stack` range ends at a constant given to `$sp` and reaches down
+  the frames of the deepest chain of direct calls from the routine that sets it (a lower bound when that chain calls
+  indirectly or recurses). A `written` range is where stores resolve to constant addresses, merged when within 0x100
+  bytes of one another (not sure when a gap was bridged); it does not say whether the range is RAM or a device. A
+  `copy-target` range is a block copied to RAM and run there. Ranges are what the instructions touch at constant
+  addresses: the image may use more.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and

@@ -82,13 +82,14 @@ def _decode(w):
     return (), None, 'plain'
 
 
-def scan(img, start, end):
+def scan(img, start, end, sites=None):
     """({address: set of access widths}, {address: how it was built}, stores, escapes) for the routine in words
     [start, end). stores is [(low, high)] byte ranges a store resolves into. escapes is the constants held in a
     register that then reaches something this scan cannot follow: stored to memory, passed to a call, combined with an
     unknown value, or still in a register past a branch target or call that forgets it. In an image at a 64-bit address
     a constant is followed through the doubleword ops that build it (lui, daddiu, dsll32, dadd); in one at a 32-bit
-    address it wraps at 32 bits."""
+    address it wraps at 32 bits. sites, when given, collects (kind, word index, low, high) of each store or load that
+    resolves to a constant address (kinds store and load) and of each step that gives $sp a constant value, a frame adjust of $sp excepted (kind sp)."""
     words = img.words
     wide = img.base >> 32 != 0
     mask = M64 if wide else MASK32
@@ -96,6 +97,7 @@ def scan(img, start, end):
     seen, built, stores, escapes = defaultdict(set), {}, [], set()
     stops = _targets(img, start, end)
     clear = pend = -1
+    partial = False
     args = ARGS64 if wide else ARGS32
     out = ()
 
@@ -114,6 +116,7 @@ def scan(img, start, end):
             forget(set(range(16, 24)) | {26, 27, 28, 29, 30, 31})
         w = words[i]
         op, rs, rt, rd = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31
+        sp = reg.get(29)
         srcs, dest, kind = _decode(w)
         known = {r: reg[r] for r in srcs if r and r in reg}
         if kind != 'cmp':
@@ -122,6 +125,8 @@ def scan(img, start, end):
             a = reg[rs] + _simm(w)
             lo = a - STORES[op] + 1 if op in UNALIGNED else a
             stores.append((lo & mask, (a + STORES[op]) & mask))
+            if sites is not None:
+                sites.append(('store', i, lo & mask, (a + STORES[op]) & mask))
         if op == 0xf:
             reg[rt] = _sx32((w & 0xffff) << 16) & mask
         elif op in (9, 0x19, 8, 0x18) and rs in reg:
@@ -140,6 +145,9 @@ def scan(img, start, end):
         elif op in WIDTH:
             if rs in reg:
                 seen[(reg[rs] + _simm(w)) & mask].add(WIDTH[op])
+                if sites is not None and op not in STORES:
+                    a = (reg[rs] + _simm(w)) & mask
+                    sites.append(('load', i, a, a + WIDTH[op]))
             if op in (0x20, 0x21, 0x23, 0x24, 0x25, 0x27, 0x37, 0x31, 0x35):
                 reg.pop(rt, None)
         elif op in (3,) or op == 0 and w & 63 == 9:
@@ -169,6 +177,11 @@ def scan(img, start, end):
             escapes.update(v for v in known.values() if dest is None or dest not in reg)
         elif kind in ('call', 'jump', 'ret'):
             pend, out = i + 2, {'call': args, 'jump': args + (2,), 'ret': (2,)}[kind]
+        if 29 in reg and reg[29] != sp:
+            adjust = op in (8, 9, 0x18, 0x19) and rs == 29 and (not partial or -0x1000 <= _simm(w) < 0)       # a small drop of $sp is a frame, not a build
+            partial = not adjust and (op == 0xf or op == 0 and w & 63 in _SHIFTS)
+            if sites is not None and not adjust:
+                sites.append(('sp', i, reg[29], reg[29]))
     if pend >= end:
         reaches(out)
     return seen, built, stores, escapes
@@ -180,12 +193,14 @@ class Refs:
 
     def __init__(self):
         self.access, self.taken, self.stores, self.escapes = defaultdict(set), set(), [], set()
+        self.sites = []         # (kind, address of the instruction, low, high) of the constant stores, loads and $sp values, when gathered with sites
         self._index = None
 
     def pool(self, other):
         """Add the stores and escapes of another unit of the same segment; returns self."""
         self.stores += other.stores
         self.escapes |= other.escapes
+        self.sites += other.sites
         return self
 
     def writable(self, addr, size, string=False):
@@ -229,13 +244,16 @@ def pointers(img, funcs):
     return out
 
 
-def gather(img, funcs):
-    """The Refs of the funcs (binary.Func) of one unit, with the pointers the unit holds in its data."""
+def gather(img, funcs, sites=False):
+    """The Refs of the funcs (binary.Func) of one unit, with the pointers the unit holds in its data. With sites, refs.sites
+    lists where in the code each constant address is stored to, loaded from or put in $sp."""
     refs = Refs()
     refs.escapes |= pointers(img, funcs)
     for f in funcs:
         a = f.start // 4
-        seen, built, stores, escapes = scan(img, a, a + f.size // 4)
+        got = [] if sites else None
+        seen, built, stores, escapes = scan(img, a, a + f.size // 4, got)
+        refs.sites += [(k, img.base + 4 * i, lo, hi) for k, i, lo, hi in got or ()]
         for addr, widths in seen.items():
             refs.access[addr] |= widths
         refs.taken |= set(built.values())

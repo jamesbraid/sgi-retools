@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import abi as evidence
-from . import binary, corrections, elf, layout, linked, match, regions, source
+from . import binary, corrections, elf, layout, linked, match, ram, regions, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
@@ -159,7 +159,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
     any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
     (corrections.load) the map takes before names are matched."""
-    functions, objects, stats, vectors = [], [], [], []
+    functions, objects, stats, vectors, memory = [], [], [], [], []
     views = {}
     ready = [(unit, symtab, prepare(unit, load, alone)) for unit, symtab in units(an, alone)]
     settle([img for _, _, img in ready if img])
@@ -218,13 +218,14 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
                                                  'method': 'image-symtab', 'confidence': 100}))
         functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
+        refs = regions.gather(img, funcs, sites=True)
+        memory += ram.ranges(img, funcs, refs, seg)
         home = next((x for x in an.segments if x.name == seg), None)
         at = 0 if home is not None and unit.data is home.data else home.data.find(unit.data) if home is not None and not home.regions else -1
         if at >= 0:
             stat['kinds'] = layout.unit_regions(img, [(f.start, f.size) for f in funcs], [o for o, _ in img.vector_slots], at)
         if facts is not None:
             found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
-            refs = regions.gather(img, funcs)
             span = data_span(an, img, seg, img.base + max(f.start + f.size for f in funcs))
             stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()}, refs=refs,
                         regions=regions.find(img, funcs, *span, [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size], refs))
@@ -236,6 +237,8 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         doc['linked'] = blocks
     if vectors:
         doc['vectors'] = vectors
+    if memory:
+        doc['memory'] = [dict(r, low=hexs(r['low']), high=hexs(r['high']), evidence=[hexs(e) for e in r['evidence']]) for r in memory]
     return doc, stats
 
 

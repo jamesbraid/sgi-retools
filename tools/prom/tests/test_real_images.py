@@ -539,6 +539,14 @@ class RealLayout(unittest.TestCase):
         self.assertEqual(code['functions'][0]['address']['address'], '0xc000000011c00140')
         self.assertEqual([(r['kind'], r['offset'], r['length']) for r in prom['segments'][0]['regions']][:2], [('data', '0x0', '0x140'), ('code', '0x140', '0x49c')])
 
+    def test_the_memory_an_image_uses_names_its_stacks_and_the_instructions_that_set_them(self):
+        code, _ = self.made(O2_418)
+        stacks = [m for m in code['memory'] if m['kind'] == 'stack']
+        self.assertTrue(stacks)
+        self.assertTrue(all(m['evidence'] and int(m['low'], 16) < int(m['high'], 16) for m in stacks))
+        self.assertEqual([(m['low'], m['high'], m['sure']) for m in code['memory'] if m['kind'] == 'copy-target'], [('0xa0004000', '0xa0006150', True)])
+
+
 class RealWidths(unittest.TestCase):
     def counts(self, sha):
         from prom import build

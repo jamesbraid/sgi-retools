@@ -18,8 +18,9 @@ NEAR = 64               # words either side of a source constant where the match
 # rom, length: byte offset and size in the unit; link: the address it runs at, link28 its low 28 bits (all a jal holds);
 # exact: link is the block's real address; how: elf (an embedded file's program header), copy (constants of the copy call)
 # or calls (the call targets alone); hits, targets: call targets that land in it, and those that land in no unit;
-# entry: byte offset of the file's entry point, skip: (lo, hi) the file's headers in front of it, which are not code
-Link = namedtuple('Link', 'rom length link link28 exact how hits targets entry skip', defaults=(None, None))
+# entry: byte offset of the file's entry point, skip: (lo, hi) the file's headers in front of it, which are not code;
+# at: byte offsets of the instructions (or the file header) that show the block and where it runs
+Link = namedtuple('Link', 'rom length link link28 exact how hits targets entry skip at', defaults=(None, None, ()))
 PF_X = 1
 
 
@@ -62,7 +63,7 @@ def embedded(img):
             rom = start + off
             if t == elf.PT_LOAD and flags & PF_X and size and rom + size <= img.size and not _in_place(img, rom, va):
                 hdr = (start, rom + entry - va) if off == 0 and 0 < entry - va < size else None
-                out.append(Link(rom, size, va, va & M28, True, 'elf', 0, 0, rom + entry - va if hdr else None, hdr))
+                out.append(Link(rom, size, va, va & M28, True, 'elf', 0, 0, rom + entry - va if hdr else None, hdr, (start,)))
 
 
 def detect(img):
@@ -136,5 +137,5 @@ def _extent(img, delta, fit, sites, starts, consts, total):
                     hi = (cut[0] - img.base) & M28
                 else:
                     hi = max(hi, max(roms) + 4)
-                return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total)
-    return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total)
+                return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total, at=(4 * i, 4 * j))
+    return Link(lo, hi - lo, link, (lo + base28 + delta) & M28, exact, how, len(fit), total, at=tuple(sorted(at)[:4]))

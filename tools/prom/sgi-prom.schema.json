@@ -110,6 +110,15 @@
         "in_code": {"type": "boolean"}, "why": {"type": "string"}
       }
     },
+    "memory_range": {
+      "description": "Memory the instructions of a segment use beyond its own bytes, at constant addresses: the unit may use more. low and high (not included) bound it, window and cache say which window of the address space it is in from the address's top bits (cache is the window's own attribute: uncached, cached, mapped, or the cache attribute the CPU's configuration sets). kind stack: $sp is set to high and the stack grows down by the frames of the deepest chain of direct calls from the routine that sets it (a lower bound unless sure). Kind written: stores resolve to constant addresses here, merged when within 0x100 bytes of one another (sure is false when a gap was bridged), and nothing says whether the range is RAM or a device. Kind copy-target: the block the segment's code copies to RAM and runs there (the code file's linked list). evidence is the addresses of up to six instructions (the ELF file's header for a block an ELF file gives) that show it, sites how many instructions do.",
+      "type": "object", "additionalProperties": false, "required": ["segment", "low", "high", "kind", "window", "cache", "evidence", "sites", "sure", "why"],
+      "properties": {
+        "segment": {"type": "string"}, "low": {"$ref": "#/$defs/hex"}, "high": {"$ref": "#/$defs/hex"},
+        "kind": {"enum": ["stack", "written", "copy-target"]}, "window": {"type": "string"}, "cache": {"type": "string"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/hex"}}, "sites": {"type": "integer"}, "sure": {"type": "boolean"}, "why": {"type": "string"}
+      }
+    },
     "vector_slot": {
       "description": "One 8-byte slot (a j or jal and its nop) of a table of such slots at the head of a unit, in a run of four or more: the CPU enters the table's slots, so it is not a routine. target is where the slot jumps, when that is inside the unit.",
       "type": "object", "additionalProperties": false, "required": ["address", "size", "grade"],
@@ -153,6 +162,7 @@
         "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "linked": {"type": "array", "items": {"$ref": "#/$defs/link_block"}, "description": "The blocks of the image that run at another address than they sit at; absent when there are none."},
         "vectors": {"type": "array", "items": {"$ref": "#/$defs/vector_slot"}, "description": "The slots of the vector table at the head of a unit, which is no routine; absent when there is none."},
+        "memory": {"type": "array", "items": {"$ref": "#/$defs/memory_range"}, "description": "The memory the image's instructions use beyond its own bytes; absent when none is shown."},
         "data": {
           "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one). writable is true when a store instruction resolves into the object, false when none does and no pointer to it escapes the scan or is held in the image's data, and absent when a write through such a pointer would be invisible.",
           "type": "array",
