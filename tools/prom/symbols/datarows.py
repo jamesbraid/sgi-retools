@@ -3,6 +3,7 @@ data, an element type for a byte array that holds words, pointers or text, a typ
 a string row for each NUL-terminated string in a gap. Everything comes from the image's bytes and the routines'
 accesses; names stay placeholders."""
 import struct
+from bisect import bisect
 from collections import defaultdict
 
 from .. import layouts
@@ -184,9 +185,20 @@ def refit(doc, ready, refs, found):
         if r['sure'] and r['width'] == 8:
             sure[r['segment']].add(int(r['address'], 16))
     imgs = {unit.segment: img for unit, img in ready if img is not None}
+    starts = defaultdict(list)
+    for r in doc['data']:
+        starts[r['address']['segment']].append(int(r['address']['address'], 16))
+    for seg in starts:
+        starts[seg].sort()
     changed, out = False, []
     for r in doc['data']:
         seg, a, z = r['address']['segment'], int(r['address']['address'], 16), int(r['size'], 16)
+        k = bisect(starts[seg], a)
+        nxt = starts[seg][k] if k < len(starts[seg]) else 1 << 64
+        last = (a + z - 1) & ~7         # a narrow row that ends inside a sure pointer grows to hold all of it
+        if r['type'].startswith(NARROW) and r['name_kind'] != 'own' and last >= a and (a + z) % 8 and last in sure[seg] and nxt >= last + 8:
+            z = last + 8 - a
+            r = dict(r, size='0x%x' % z)
         pieces = fit_pointers(imgs[seg], a, z, r['type'], sure[seg]) if seg in imgs and r['name_kind'] != 'own' and sure[seg] else None
         if pieces is None:
             out.append(r)

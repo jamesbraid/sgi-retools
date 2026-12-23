@@ -132,6 +132,26 @@ class WordTables(unittest.TestCase):
         self.assertFalse([a for a, r in self.rows.items() if r['type'].startswith('char[') and BASE + self.at['one'] <= a < BASE + self.at['mixed']])
 
 
+class Refit(unittest.TestCase):
+    BASE = 0xc000000011c00000
+
+    def refit(self, extra=()):
+        img = type('Img', (), {'base': self.BASE, 'data': struct.pack('>4I', 0xc0000000, 0x11c00100, 0, 0)})()
+        unit = type('Unit', (), {'segment': 'seg'})()
+        doc = {'data': [{'address': {'segment': 'seg', 'address': '0x%x' % self.BASE}, 'size': '0x2', 'type': 'unsigned char[2]',
+                         'name': 'data_x', 'name_kind': 'placeholder'}, *extra]}
+        datarows.refit(doc, [(unit, img)], {}, [{'segment': 'seg', 'sure': True, 'width': 8, 'address': '0x%x' % self.BASE}])
+        return doc['data']
+
+    def test_a_row_shorter_than_the_sure_pointer_it_starts_grows_to_the_pointer(self):
+        self.assertEqual([(r['type'], r['size']) for r in self.refit()], [('void *', '0x8')])
+
+    def test_it_stays_when_another_row_starts_inside_the_pointer(self):
+        other = {'address': {'segment': 'seg', 'address': '0x%x' % (self.BASE + 4)}, 'size': '0x4', 'type': 'unsigned int',
+                 'name': 'data_y', 'name_kind': 'placeholder'}
+        self.assertEqual(self.refit([other])[0]['size'], '0x2')
+
+
 class FitPointers(unittest.TestCase):
     BASE = 0xc000000011c00000
 
