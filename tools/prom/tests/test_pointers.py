@@ -46,6 +46,7 @@ def image():
              ('label', 'slot'), ('word', 'b'), *[0] * 18,
              ('label', 'walk'), ('word', 'b'), 0, ('word', 'd'), 0, 0, 0, *[0] * 18,
              ('label', 'walk2'), 0, ('word', 'b'), 0, 0, ('word', 'd'), 0, 0, 0, 0, *[0] * 18,
+             ('label', 'recs'), ('word', 'a'), 0, ('word', 'b'), 0, 0, ('word', 'c'), 0, *[0] * 18,
              ('label', 'middle'), ('word', 'a_mid'), 0, 0,
              ('label', 'plain'), 0x00000040, BASE + 0x1000000, 0x1fc00000 + 8, 0,
              ('label', 'text'), 0x68656c6c, 0x6f20776f, 0x726c6400, 0]
@@ -116,6 +117,12 @@ class Pointers(unittest.TestCase):
             r = self.by[BASE + self.at['walk2'] + 4 + 12 * k]
             self.assertEqual((r['sure'], r['target']), (True, hex(BASE + self.at[name])))
             self.assertRegex(r['why'], r'steps 12 bytes, and calls through it')
+
+    def test_routine_pointers_in_records_of_different_widths_are_sure_when_three_lie_within_64_bytes(self):
+        for k, (off, name) in enumerate(((0, 'a'), (8, 'b'), (20, 'c')), 1):
+            r = self.by[BASE + self.at['recs'] + off]
+            self.assertEqual((r['sure'], r['target']), (True, hex(BASE + self.at[name])))
+            self.assertIn('entry %d of 3 routine pointers in records at most 64 bytes apart from %s' % (k, hex(BASE + self.at['recs'])), r['why'])
 
     def test_values_that_are_not_pointers_are_not_listed(self):
         for label in ('middle', 'plain'):

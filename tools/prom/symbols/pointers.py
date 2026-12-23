@@ -181,6 +181,19 @@ def _tables(order, cands, width):
     return out
 
 
+def _records(order, cands, table):
+    """{word offset: (position, length, first offset)} for the runs of MIN_TABLE or more routine pointers outside any
+    table, each at most MAX_STRIDE from the one before: records of mixed width that hold a routine pointer each."""
+    out, chain = {}, []
+    for off in [o for o in order if cands[o][1] == 'routine' and o not in table] + [None]:
+        if chain and (off is None or off - chain[-1] > MAX_STRIDE):
+            if len(chain) >= MIN_TABLE:
+                out.update((a, (n + 1, len(chain), chain[0])) for n, a in enumerate(chain))
+            chain = []
+        chain.append(off)
+    return out
+
+
 def find(an, doc, alone=False, fresh=None, tables=None):
     """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
     out because they aim inside a routine rather than at its start ({'inside a routine': n}). With a list as fresh, a word
@@ -244,11 +257,15 @@ def find(an, doc, alone=False, fresh=None, tables=None):
                     if o not in cands:
                         break
                     walked.setdefault(o, (at, key[1], key[2]))
+        records = _records(order, cands, table)
         proof = {}
         for off in order:
             v, tk, row, _, new = cands[off]
             addr = img.base + off
             facts = []
+            if off in records:
+                n, total, first = records[off]
+                facts.append('entry %d of %d routine pointers in records at most %d bytes apart from %s' % (n, total, MAX_STRIDE, _hex(img.base + first)))
             if off in table:
                 n, total, d, first = table[off]
                 facts.append('entry %d of %d %s pointers %d bytes apart from %s' % (n, total, 'routine' if tk == 'routine' else 'data', d, _hex(img.base + first)))

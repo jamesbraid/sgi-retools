@@ -348,10 +348,10 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 198, ('routine', False): 8, ('data', True): 627, ('data', False): 153, ('label', True): 1295},
+    '11230c353cb14fcc': {('routine', True): 203, ('routine', False): 3, ('data', True): 627, ('data', False): 153, ('label', True): 1295},
     '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236, ('label', True): 728},
-    '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258, ('label', True): 1001},
-    'd74b4b7ef9c11c66': {('routine', True): 375, ('routine', False): 12, ('data', True): 1822, ('data', False): 281, ('label', True): 651},
+    '024d2f28b526933e': {('routine', True): 455, ('routine', False): 43, ('data', True): 1167, ('data', False): 258, ('label', True): 1001},
+    'd74b4b7ef9c11c66': {('routine', True): 378, ('routine', False): 9, ('data', True): 1822, ('data', False): 281, ('label', True): 651},
 }
 
 
@@ -397,13 +397,17 @@ def settled(sha, segment):
 
 
 class RealUnsureRoutines(unittest.TestCase):
-    def test_the_o2_driver_table_a_branch_sets_up_is_sure(self):
+    def test_the_o2_driver_tables_are_sure_and_the_three_words_left_are_a_pair_nothing_refers_to_and_a_flash_base(self):
         from prom import build
         out, _ = build.build(load(O2_418), 'image', None, [], None)
         rows = {int(r['address'], 16): r for r in json.loads(out['image.pointers.json'])}
         for at in (0x81055818, 0x81055824):
             self.assertTrue(rows[at]['sure'], hex(at))
             self.assertRegex(rows[at]['why'], r'loads it through a pointer that starts at 0x81055818 and steps 12 bytes, and calls through it')
+        for at in (0x810586c4, 0x810586c8, 0x810586dc, 0x810586f8, 0x81058710):
+            self.assertTrue(rows[at]['sure'], hex(at))
+            self.assertIn('routine pointers in records at most 64 bytes apart', rows[at]['why'])
+        self.assertEqual(sorted(a for a, r in rows.items() if r['target_kind'] == 'routine' and not r['sure']), [0xbfc01e70, 0xbfc08b30, 0xbfc08b34])
 
 
 class RealSwitch(unittest.TestCase):
