@@ -110,6 +110,11 @@
         "in_code": {"type": "boolean"}, "why": {"type": "string"}
       }
     },
+    "vector_slot": {
+      "description": "One 8-byte slot (a j or jal and its nop) of a table of such slots at the head of a unit, in a run of four or more: the CPU enters the table's slots, so it is not a routine. target is where the slot jumps, when that is inside the unit.",
+      "type": "object", "additionalProperties": false, "required": ["address", "size", "grade"],
+      "properties": {"address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex"}, "target": {"$ref": "#/$defs/hex"}, "grade": {"$ref": "#/$defs/grade"}}
+    },
     "link_block": {
       "description": "A stretch of a segment that the image copies to RAM and runs there, so its code is linked at another address than the one it sits at. address and length say where the bytes are in the image; link_address is where the code runs, and its routines' calls carry that address. link_exact is true when the link address is the block's real one: an embedded ELF file gives it, or the image builds the link address, the source and the end of the copy as constants in one place (grade established); otherwise the block is known only from its calls, whose 28 bits are all a jal holds, so link_address is that low part (plus the unit's own high bits when they are 32), start and end are the routines around the first and last call that fits, and the grade is inferred. end says what bounds the block: program-header (an ELF file inside the segment: its executable loadable segment gives address, length and link address exactly), copy-bound (the end constant of the copy) or last-call (the routine after the last call or call target that fits). calls is how many distinct call targets of unresolved_calls (those that land in no unit of the image) land on a routine start under this one offset.",
       "type": "object", "additionalProperties": false,
@@ -147,6 +152,7 @@
         "functions": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "objects": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
         "linked": {"type": "array", "items": {"$ref": "#/$defs/link_block"}, "description": "The blocks of the image that run at another address than they sit at; absent when there are none."},
+        "vectors": {"type": "array", "items": {"$ref": "#/$defs/vector_slot"}, "description": "The slots of the vector table at the head of a unit, which is no routine; absent when there is none."},
         "data": {
           "description": "Strings, tables and globals the routines reference by address, each typed with a C type of the image's types header (a base type, or an array of one). writable is true when a store instruction resolves into the object, false when none does and no pointer to it escapes the scan or is held in the image's data, and absent when a write through such a pointer would be invisible.",
           "type": "array",

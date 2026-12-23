@@ -391,6 +391,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   routine. A file that is already at its load address is the unit, not a block. A big-endian ELF file that is the whole
   segment gives the unit its entry point as a routine and its headers, and the non-loadable segments that follow them,
   as bytes that hold no code.
+  A run of four or more 8-byte slots (a j or jal and its nop) at the head of a unit is its vector table: the code
+  file lists each slot under `vectors` (`address`, `size` 0x8, `target` when the jump lands in the unit) and no routine
+  holds the table, while each target is a routine.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and

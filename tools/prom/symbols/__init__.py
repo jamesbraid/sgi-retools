@@ -6,7 +6,7 @@ import re
 import sys
 
 from . import abi as evidence
-from . import binary, corrections, elf, linked, match, regions, source
+from . import binary, corrections, elf, layout, linked, match, regions, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
@@ -151,7 +151,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
     any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
     (corrections.load) the map takes before names are matched."""
-    functions, objects, stats = [], [], []
+    functions, objects, stats, vectors = [], [], [], []
     views = {}
     ready = [(unit, symtab, prepare(unit, load, alone)) for unit, symtab in units(an, alone)]
     settle([img for _, _, img in ready if img])
@@ -163,6 +163,9 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         if keys not in views:
             views[keys] = idx if keys is None else idx.view(keys)
         funcs, m, sym, found = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
+        if img.vector_slots and img.vector_slots[0][0] == 0:      # the table at the head is a run of vector slots, no routine
+            funcs = [f for f in funcs if f.start]
+            vectors += layout.vector_rows(img, unit.segment)
         starts = {f.start for f in funcs}
         seg = unit.segment
         renamed = corrections.names(img, fixes, seg)
@@ -219,6 +222,8 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
            'functions': functions, 'calls': [], 'device_accesses': [], 'matches': [], 'modules': [], 'objects': objects}
     if blocks:
         doc['linked'] = blocks
+    if vectors:
+        doc['vectors'] = vectors
     return doc, stats
 
 

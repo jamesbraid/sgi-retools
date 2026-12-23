@@ -349,9 +349,9 @@ def facts_of(data):
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
     '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 150},
-    '0dbd5d5f7027e380': {('routine', True): 209, ('routine', False): 27, ('data', True): 1267, ('data', False): 236},
+    '0dbd5d5f7027e380': {('routine', True): 208, ('routine', False): 24, ('data', True): 1267, ('data', False): 236},
     '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
-    'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 1822, ('data', False): 281},
+    'd74b4b7ef9c11c66': {('routine', True): 367, ('routine', False): 20, ('data', True): 1822, ('data', False): 281},
 }
 
 
@@ -513,12 +513,21 @@ class RealControllers(unittest.TestCase):
                          ('1.4.2', 20010322111315, 1017936, 0x6a09c))
 
 
+IP27_6156 = '0dbd5d5f7027e380383ce81523e1f614d58343ca82e07ec48bb4740b287eba0e'
+
+
 class RealLayout(unittest.TestCase):
     @classmethod
     def made(cls, sha):
         from prom import build
         out, _ = build.build(load(sha), 'image', None, [], None)
         return json.loads(out['image.code.json']), json.loads(out['image.prom.json'])
+
+    def test_the_ip27_vector_table_is_vector_slots_and_regions_and_no_routine_holds_it(self):
+        code, prom = self.made(IP27_6156)
+        self.assertEqual(len(code['vectors']), 108)
+        self.assertEqual([hex(int(v['address']['address'], 16) & 0xffff) for v in code['vectors'][:2]], ['0x0', '0x8'])
+        self.assertEqual(code['functions'][0]['address']['address'][-6:], 'c00800')
 
     def test_the_io6_entry_is_its_first_routine(self):
         code, prom = self.made(IO6_6156)

@@ -34,6 +34,7 @@ class Image:
         self._flow = None
         self.vectors = None     # byte offset where the vector table at the head of the unit ends, once found
         self.vector_starts = frozenset()    # the table's entry points: routines whatever a corrections file says
+        self.vector_slots = ()  # (byte offset, target offset or None) of each j or jal and nop slot of the table's runs of four or more
         self.siblings = ()      # (low 28 bits of base, size) of the other units of the image: calls into them are not this unit's
         self.links = None       # linked.Link of each block that runs at another address, once found (see linked.py)
         self.noncode = ()       # (lo, hi) byte ranges inside the unit that hold no code (an embedded ELF file's headers)
@@ -227,6 +228,7 @@ def find_functions(img, extra_starts=()):
             stubs = {img.offset28((words[t // 4] & 0x3ffffff) << 2) for t in hit if t // 4 + 1 < len(words) and words[t // 4] >> 26 == 2 and words[t // 4 + 1] == 0}
             stubs = {x for x in stubs if x is not None and in_code(x)}      # a stub's jump goes on to the handler
             img.vector_starts = hit | stubs | {0, head}
+            img.vector_slots = slot_runs(img, head)
             starts |= hit | {0, head} if img.alone else img.vector_starts      # a map made alone gets the handlers from the checker
     if img.alone:
         starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
@@ -248,6 +250,22 @@ def find_functions(img, extra_starts=()):
     if img.alone:
         starts |= _unreached(img, starts, in_code)
     return sorted(starts)
+
+
+MIN_SLOTS = 4           # a run of this many j or jal and nop slots in a row is a vector table; fewer is a header word that decodes so
+
+
+def slot_runs(img, end):
+    """[(byte offset, target offset or None)] of the slots of every run of MIN_SLOTS or more 8-byte j or jal and nop slots
+    in [0, end)."""
+    words, out, run = img.words, [], []
+    for i in range(0, end // 4 - 1, 2):
+        if words[i] >> 26 in (2, 3) and words[i + 1] == 0:
+            run.append((4 * i, img.offset28((words[i] & 0x3ffffff) << 2, 4 * i)))
+            continue
+        out += run if len(run) >= MIN_SLOTS else []
+        run = []
+    return out + (run if len(run) >= MIN_SLOTS else [])
 
 
 CALL_WINDOW = 4         # words either side of a call into a block that must decode for the call to count
