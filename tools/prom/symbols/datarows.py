@@ -89,6 +89,48 @@ def _strings(img, lo, hi, taken):
     return out
 
 
+MAX_TABLE = 4 * CAP     # bytes a table the code loads as words may span before it is left to the pointers
+
+
+def word_tables(img, rows, access, bases, limit):
+    """[(address, size, width)] of the tables the code loads as words. A table runs from an address the code takes (or a
+    pointer targets) to the next such address or row. It is a word table when it holds no text, every load the code
+    makes in it resolves to a constant address and is the same width (4 or 8), aligned, and there are at least two. A
+    neighbour that abuts a word table, is aligned, holds no text and has no load of its own is one too, with the same
+    width: the code that walks one walks the others, and its bytes would swap wrongly in an image of the other byte
+    order if left as bytes."""
+    spans = lambda r: (int(r['address']['address'], 16), int(r['address']['address'], 16) + int(r['size'], 16))
+    edges = sorted({a for a, _ in map(spans, (r for r in rows if r['name_kind'] != 'placeholder'))} | set(bases) | {limit})
+    kinds = []
+    for a in sorted(bases):
+        e = next(x for x in edges if x > a)
+        off = a - img.base
+        loads = {k: w for k, w in access.items() if a <= k < e}
+        widths = {x for w in loads.values() for x in w}
+        body = img.data[off:off + e - a]
+        ok = (not any(x < e and a < y and r['name_kind'] != 'placeholder' for r in rows for x, y in [spans(r)]) and 0 < e - a <= MAX_TABLE
+              and not a % 4 and not (e - a) % 4 and len(body) == e - a and not _text(body))
+        if not ok:
+            kinds.append((a, e, None, 0))
+        elif not loads:
+            kinds.append((a, e, 'quiet', 0))
+        elif len(widths) == 1 and min(widths) in (4, 8) and len(loads) >= 2 and not a % min(widths) and not (e - a) % min(widths) \
+                and all(not k % min(widths) for k in loads):
+            kinds.append((a, e, 'word', min(widths)))
+        else:
+            kinds.append((a, e, None, 0))
+    out, run = [], []
+    for k in kinds + [(0, 0, None, 0)]:
+        if run and (k[2] is None or k[0] != run[-1][1]):
+            widths = {w for _, _, kind, w in run if kind == 'word'}
+            if len(widths) == 1:
+                out += [(a, e - a, next(iter(widths))) for a, e, _, _ in run]
+            run = []
+        if k[2] is not None:
+            run.append(k)
+    return out
+
+
 def complete(an, doc, stats, tables, alone=False):
     """(pointer rows, left) for the code document, whose data list it extends in place: rows at the targets of the pointers the
     image stores to its data, typed rows for the tables, strings in the gaps and element types. tables is the prom
@@ -143,6 +185,13 @@ def complete(an, doc, stats, tables, alone=False):
             for r in hit:
                 mine.remove(r)
             put(a, n, typ, t['name'].replace('.', '_'), 'working-label')
+        limit = min(hi, img.base + img.size)
+        bases = sorted({a for s_, a in fresh if s_ == seg and lo <= a < limit} | {a for a in taken[seg] if lo <= a < limit})
+        for a, n, w in word_tables(img, mine, access[seg], bases, limit):
+            for r in [r for r in mine if a <= span(r)[0] < a + n and span(r)[1] <= a + n]:
+                mine.remove(r)
+            typ = 'unsigned int' if w == 4 else 'unsigned long long'
+            put(a, n, typ if n == w else '%s[%d]' % (typ, n // w), 'data_%08x' % a, 'placeholder')
         covered = sorted(span(r) for r in mine)
         at = max(lo, img.base)
         for x, y in covered + [(min(hi, img.base + img.size), 0)]:      # strings in the gaps

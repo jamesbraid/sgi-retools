@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import build  # noqa: E402
 from prom.symbols import binary, datarows  # noqa: E402
-from test_bounds import BASE, NOP, T0, addiu, assemble, lw, main_calling, pop, push  # noqa: E402
+from test_bounds import BASE, NOP, T0, T1, addiu, assemble, i_type, lw, main_calling, pop, push  # noqa: E402
 
 
 def image():
@@ -93,6 +93,43 @@ class Types(unittest.TestCase):
         img = self.img([0x61626364, 0x65000000, 0x00686900, 0x12345678, 0x6f6b6179, 0x00000000])
         self.assertEqual(datarows._strings(img, img.base, img.base + 24, ()),
                          [(img.base, 6), (img.base + 16, 5)])
+
+
+def tables_image():
+    """A routine that takes the addresses of three tables and loads words from the first two, a byte from the third, and
+    a fourth table nothing loads from that abuts the second; then text."""
+    items = [*main_calling('a', 'b', 'c', 'd'),
+             ('label', 'a'), *push(), ('la', T0, 'one'), lw(9, 0, T0), lw(9, 12, T0), ('la', T0, 'two'), lw(9, 4, T0), lw(9, 8, T0),
+             ('la', T0, 'mixed'), lw(9, 0, T0), i_type(0x20, T0, 9, 4), ('la', T0, 'quiet'), ('la', T0, 'text'), *pop(),
+             ('label', 'b'), *push(), addiu(T1, T1, 1), *pop(),
+             ('label', 'c'), *push(), addiu(T1, T1, 2), *pop(),
+             ('label', 'd'), *push(), addiu(T1, T1, 3), *pop(),
+             *[NOP] * 8,
+             ('label', 'one'), 0x7400000a, 0x74aaaa88, 0, 0x7500002a,
+             ('label', 'two'), 0x75554555, 0x74000155, 0, 0x7400004d,
+             ('label', 'quiet'), 0x76a8f888, 0x7714ff04, 0x78620f42,
+             ('label', 'mixed'), 0x01020304, 0x05060708, 0x090a0b0c,
+             ('label', 'text'), 0x68656c6c, 0x6f000000, 0]
+    return assemble(items)
+
+
+class WordTables(unittest.TestCase):
+    def setUp(self):
+        data, self.at = tables_image()
+        out, _ = build.build(data, 'blob.img', None, [], None)
+        self.rows = {int(r['address']['address'], 16): r for r in json.loads(out['blob.img.code.json'])['data']}
+
+    def test_every_byte_of_a_table_the_code_loads_as_words_is_in_a_word_row_and_so_is_an_untouched_one_that_abuts_it(self):
+        for label, end in (('one', 'two'), ('two', 'quiet'), ('quiet', 'mixed')):
+            r = self.rows[BASE + self.at[label]]
+            self.assertEqual((r['type'], int(r['size'], 16)), ('unsigned int[%d]' % ((self.at[end] - self.at[label]) // 4), self.at[end] - self.at[label]), label)
+
+    def test_a_table_loaded_at_two_widths_or_holding_text_is_not_made_words(self):
+        self.assertNotEqual(self.rows[BASE + self.at['mixed']]['type'], 'unsigned int[3]')
+        self.assertEqual(self.rows[BASE + self.at['text']]['type'], 'char[6]')
+
+    def test_bytes_that_read_as_text_are_not_a_string_inside_a_word_table(self):
+        self.assertFalse([a for a, r in self.rows.items() if r['type'].startswith('char[') and BASE + self.at['one'] <= a < BASE + self.at['mixed']])
 
 
 if __name__ == '__main__':

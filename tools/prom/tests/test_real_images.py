@@ -348,7 +348,7 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 150},
+    '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 153},
     '0dbd5d5f7027e380': {('routine', True): 208, ('routine', False): 24, ('data', True): 1267, ('data', False): 236},
     '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
     'd74b4b7ef9c11c66': {('routine', True): 367, ('routine', False): 20, ('data', True): 1822, ('data', False): 281},
@@ -545,6 +545,37 @@ class RealLayout(unittest.TestCase):
         self.assertTrue(stacks)
         self.assertTrue(all(m['evidence'] and int(m['low'], 16) < int(m['high'], 16) for m in stacks))
         self.assertEqual([(m['low'], m['high'], m['sure']) for m in code['memory'] if m['kind'] == 'copy-target'], [('0xa0004000', '0xa0006150', True)])
+
+
+class RealWordTables(unittest.TestCase):
+    WORDS = ('unsigned int', 'unsigned long long', 'void *')
+
+    def test_the_ip27_cache_self_test_tables_are_word_arrays_from_end_to_end(self):
+        from prom import build
+        code = json.loads(build.build(load(IP27_6156), 'image', None, [], None)[0]['image.code.json'])
+        rows = [(int(r['address']['address'], 16), int(r['size'], 16), r['type']) for r in code['data']]
+        base = 0xc00000001fc00000
+        covered = {a + i: t for a, n, t in rows for i in range(n)}
+        for off in range(0x74b00, 0x74c28):
+            self.assertTrue(covered.get(base + off, '').startswith(self.WORDS), hex(off))
+
+    def test_every_word_the_code_loads_in_the_image_of_a_64_bit_prom_is_in_a_word_row(self):
+        from prom import build
+        find('')
+        for sha in (IP27_6156, next((x for x in _found if x.startswith('d74b4b7ef9c11c66')), None)):
+            if sha is None:
+                raise unittest.SkipTest('IP35 6.210 not found under RETOOLS_PROM_IMAGES')
+            out, rep = build.build(load(sha), 'image', None, [], None)
+            rows = sorted((int(r['address']['address'], 16), int(r['address']['address'], 16) + int(r['size'], 16), r['type'])
+                          for r in json.loads(out['image.code.json'])['data'])
+            end = max(int(f['address']['address'], 16) + int(f['size'], 16) for f in json.loads(out['image.code.json'])['functions'])
+            access = {}
+            for st in rep['stats']:
+                for a, w in st['refs'].access.items():
+                    access.setdefault(a, set()).update(w)
+            bad = [hex(a) for a, w in access.items() if a >= end and w <= {4, 8} and not any(x <= a < y and t.startswith(self.WORDS) for x, y, t in rows)
+                   and any(x <= a < y for x, y, _ in rows)]
+            self.assertEqual(bad, [], sha)
 
 
 class RealWidths(unittest.TestCase):
