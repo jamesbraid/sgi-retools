@@ -3,12 +3,14 @@ step that moves code has to rewrite. A word is a candidate when it is not an ins
 of the image's kind (kseg0 or kseg1 in a 32-bit unit; the unit's own, xkphys or sign-extended spelling in a 64-bit
 one) and lands on a routine start or inside a data row. It is sure only with evidence beyond the value: it sits in a
 table (three or more candidates a constant stride apart, aiming at the same kind of thing), or code loads it from its
-address and calls, jumps or loads and stores through the result. Everything else is listed as doubtful, with what is
+address, or through a pointer that steps along its table, and calls, jumps or loads and stores through the result, or code loads
+it from its address and its value is exactly a routine start. Everything else is listed as doubtful, with what is
 missing. A word inside a routine's range that no instruction reaches (a literal pool) is a candidate only when code
 loads it."""
 from collections import defaultdict
 
 from . import data_span, prepare, settle, units
+from .abi import effect
 from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
 from .bounds import _simm
 from .regions import _decode
@@ -18,6 +20,7 @@ MIN_TABLE = 3
 XKPHYS = (0x98000000, 0xa8000000)      # the high word of the cached and uncached xkphys spellings
 LOADS = {0x23: 4, 0x27: 4, 0x37: 8}     # lw lwu ld: the loads that can fetch a stored pointer
 MEMORY = set(range(0x20, 0x40))         # loads and stores: a pointer in rs is the base of the access
+KEPT = frozenset(range(16, 24)) | {30}      # the registers a call leaves alone
 
 
 def _hex(a):
@@ -35,10 +38,13 @@ def _uses(img, low, high, executed, loads, wide):
     """{word address: [(kind, instruction address)]}: where the routine f loads the word at a constant address
     (lw, lwu or ld at the width the unit holds a pointer in) and uses the result as a call or jump target
     ('call', 'jump') or as the base of a load or store ('base'); loads maps a word address to the instruction
-    addresses that load it."""
+    addresses that load it. A saved register the routine sets to one constant and otherwise only steps by a constant
+    (addiu r, r, n) walks a table: a load through it, at an offset, reaches the word at the constant plus the offset plus
+    any number of steps, and the key ('walk', first word address, step) says so, for the loads and the uses of the result."""
     words, mask = img.words, M64 if wide else MASK32
     reg, ptr = ({28: img.gp & mask} if img.gp is not None else {}), {}
     out = defaultdict(list)
+    const, step, other, through = defaultdict(set), defaultdict(set), set(), []      # what each register is set to in the routine
     stops = set()
     for i in range(low, high):
         w = words[i]
@@ -82,6 +88,22 @@ def _uses(img, low, high, executed, loads, wide):
             if LOADS[op] == (8 if wide else 4) and off is not None:
                 newptr = img.base + off
                 loads[newptr].append(at)
+        elif op in LOADS and LOADS[op] == (8 if wide else 4) and rs in KEPT:
+            newptr = ('through', rs, _simm(w))
+            through.append((rs, _simm(w), at))
+        defs = effect(w)[1]
+        for r in KEPT:
+            if defs >> r & 1:
+                if op in LOADS and rs == 29:
+                    continue            # the restore of a saved register before the routine returns
+                if op in (9, 0x19) and rs == rt == r and r not in reg and _simm(w) > 0:
+                    step[r].add(_simm(w))
+                elif new is not None and r == dest:
+                    if rs == r and r in reg:        # lui then addiu on one register: the pair is the constant, not the half
+                        const[r].discard(reg[r])
+                    const[r].add(new)
+                else:
+                    other.add(r)
         if dest:
             reg.pop(dest, None)
             ptr.pop(dest, None)
@@ -91,6 +113,14 @@ def _uses(img, low, high, executed, loads, wide):
                 ptr[dest] = newptr
         if kind == 'call':
             clear = i + 2
+    walks = {r: (next(iter(const[r])), next(iter(step[r]))) for r in KEPT if r not in other and len(const[r]) == 1 and len(step[r]) == 1}
+    for key in [k for k in out if isinstance(k, tuple)]:
+        evs = out.pop(key)
+        if key[1] in walks:
+            out[('walk', img.base + (img.offset((walks[key[1]][0] + key[2]) & mask) or 0), walks[key[1]][1])] += evs
+    for r, off, at in through:
+        if r in walks and img.offset((walks[r][0] + off) & mask) is not None:
+            loads[('walk', img.base + img.offset((walks[r][0] + off) & mask), walks[r][1])].append(at)
     return out
 
 
@@ -180,6 +210,14 @@ def find(an, doc, alone=False, fresh=None):
                 cands[4 * i] = (_value(img, i, wide), *hit[:3], hit[3])
         order = sorted(cands)
         table = _tables(order, cands, width)
+        walked = {}     # a table walked by a stepping pointer: its entries from the first word up to the first that is no pointer
+        for key, evs in used.items():
+            if isinstance(key, tuple) and evs:
+                first, at = key[1] - img.base, sorted(evs, key=lambda e: (e[0] != 'call', e[0] != 'jump', e[1]))[0]
+                for o in range(first, 4 * len(img.words), key[2]):
+                    if o not in cands:
+                        break
+                    walked.setdefault(o, (at, key[1], key[2]))
         proof = {}
         for off in order:
             v, tk, row, _, new = cands[off]
@@ -192,6 +230,12 @@ def find(an, doc, alone=False, fresh=None):
             if ev:
                 facts.append('code at %s loads it and %s' % (ev[0][1], {'call': 'calls through it', 'jump': 'jumps through it',
                                                                             'base': 'reads or writes through it'}[ev[0][0]]))
+            elif off in walked:
+                (kind_, at_), first, d = walked[off]
+                facts.append('code at %s loads it through a pointer that starts at %s and steps %d bytes, and %s' % (
+                    at_, _hex(first), d, {'call': 'calls through it', 'jump': 'jumps through it', 'base': 'reads or writes through it'}[kind_]))
+            if not ev and not facts and tk == 'routine' and addr in loads:
+                facts.append('code at %s loads it and its value is a routine start' % loads[addr][0])
             proof[off] = facts
         for off in order:       # a slot beside a sure one, in a table of three or more, shares its evidence
             if not proof[off]:

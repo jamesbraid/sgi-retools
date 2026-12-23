@@ -348,10 +348,10 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 153},
-    '0dbd5d5f7027e380': {('routine', True): 208, ('routine', False): 24, ('data', True): 1267, ('data', False): 236},
+    '11230c353cb14fcc': {('routine', True): 196, ('routine', False): 10, ('data', True): 627, ('data', False): 153},
+    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236},
     '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
-    'd74b4b7ef9c11c66': {('routine', True): 367, ('routine', False): 20, ('data', True): 1822, ('data', False): 281},
+    'd74b4b7ef9c11c66': {('routine', True): 375, ('routine', False): 12, ('data', True): 1822, ('data', False): 281},
 }
 
 
@@ -660,6 +660,16 @@ def wide_uses(img, lo, hi, start, taint):
             t = frozenset(r for r in t if r not in CLOBBERED)
         todo += [(n, t) for n in nxt]
     return found
+
+
+class RealWalkedTable(unittest.TestCase):
+    def test_the_o2_table_a_loop_walks_in_12_byte_steps_has_its_first_two_pointers_sure(self):
+        from prom import build
+        out, _ = build.build(load(O2_418), 'image', None, [], None)
+        rows = {r['address']: r for r in json.loads(out['image.pointers.json'])}
+        for address, target in (('0x81054280', '0x81003a54'), ('0x8105428c', '0x8102f8d0')):
+            self.assertEqual((rows[address]['sure'], rows[address]['target']), (True, target))
+            self.assertIn('code at 0x8100c410 loads it through a pointer that starts at 0x81054280 and steps 12 bytes', rows[address]['why'])
 
 
 class RealWidthUses(unittest.TestCase):

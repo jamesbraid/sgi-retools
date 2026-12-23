@@ -299,7 +299,17 @@ def build(args, index):
         report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'], n['none'], len(report['prototype_findings']),
         '; %d named from ELF symbols' % report['shipped'] if args.symbols else ''), file=sys.stderr)
     print('%d pointers in the data, %d sure' % (len(report['pointers']), sum(p['sure'] for p in report['pointers'])), file=sys.stderr)
+    doubtful = [p for p in report['pointers'] if not p['sure'] and p['target_kind'] == 'routine']
+    if doubtful:        # a relink that moves code leaves these unrelocated
+        print('%d doubtful pointers aim at a routine start: %s' % (len(doubtful), ', '.join('%d %s' % (n, k) for k, n in sorted(
+            {k: sum(1 for p in doubtful if why(p) == k) for k in {why(p) for p in doubtful}}.items()))), file=sys.stderr)
     return 0
+
+
+def why(pointer):
+    """The short reason a pointer is doubtful, for the build's summary."""
+    text = pointer['why']
+    return 'among the instructions' if text.startswith('among') else 'in a run of two' if 'run of two' in text else 'alone'
 
 
 def measure(args, index):

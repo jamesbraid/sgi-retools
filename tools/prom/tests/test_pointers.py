@@ -18,10 +18,11 @@ from test_bounds import BASE, JR_RA, NOP, T0, addiu, assemble, i_type, lw, main_
 
 T9 = 25
 JALR_T9 = T9 << 21 | 31 << 11 | 9
+S1 = 17
 
 
 def image():
-    items = [*main_calling('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'),
+    items = [*main_calling('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'),
              ('label', 'a'), *push(), addiu(T0, T0, 1), ('label', 'a_mid'), addiu(T0, T0, 2), *pop(),
              ('label', 'b'), *push(), addiu(T0, T0, 3), *pop(),
              ('label', 'c'), *push(), addiu(T0, T0, 4), *pop(),
@@ -32,11 +33,15 @@ def image():
              ('label', 'g_end'), *pop(),
              ('label', 'h'), *push(), ('la', T0, 'lit2'), lw(9, 0, T0), ('b', 'h_end'), NOP, ('label', 'lit2'), ('word', 'c'),
              ('label', 'h_end'), *pop(),
+             ('label', 'i'), *push(), ('la', S1, 'walk'), ('label', 'i_loop'), lw(T9, 0, S1), JALR_T9, NOP, addiu(S1, S1, 8), ('b', 'i_loop'), NOP, *pop(),
+             ('label', 'j'), *push(), ('la', T0, 'lit3'), lw(9, 0, T0), ('b', 'j_end'), NOP, ('label', 'lit3'), ('word', 'text'),
+             ('label', 'j_end'), *pop(),
              *[NOP] * 8,
              ('label', 'table'), ('word', 'a'), ('word', 'b'), ('word', 'c'), 0, 0,
              ('label', 'lone'), ('word', 'd'), 0, 0,
              ('label', 'pair'), ('word', 'b'), ('word', 'text'), 0, 0,
              ('label', 'slot'), ('word', 'b'), 0, 0,
+             ('label', 'walk'), ('word', 'b'), 0, ('word', 'd'), 0, 0, 0,
              ('label', 'middle'), ('word', 'a_mid'), 0, 0,
              ('label', 'plain'), 0x00000040, BASE + 0x1000000, 0x1fc00000 + 8, 0,
              ('label', 'text'), 0x68656c6c, 0x6f20776f, 0x726c6400, 0]
@@ -84,11 +89,23 @@ class Pointers(unittest.TestCase):
         self.assertIn('run of two', r['why'])
 
     def test_a_literal_pool_word_among_the_instructions_is_listed_only_because_code_loads_it(self):
-        used, idle = self.row('lit'), self.row('lit2')
+        used, idle = self.row('lit'), self.row('lit3')
         self.assertEqual((used['in_code'], used['sure'], used['target']), (True, True, hex(BASE + self.at['b'])))
-        self.assertEqual((idle['in_code'], idle['sure']), (True, False))
+        self.assertEqual((idle['in_code'], idle['sure'], idle['target_kind']), (True, False, 'data'))
         self.assertIn('loaded by code at', idle['why'])
-        self.assertEqual({r['address'] for r in self.rows if r['in_code']}, {used['address'], idle['address']})
+        self.assertEqual({r['address'] for r in self.rows if r['in_code']}, {used['address'], idle['address'], self.row('lit2')['address']})
+
+    def test_a_loaded_word_that_is_exactly_a_routine_start_is_sure_with_no_call_through_it(self):
+        r = self.row('lit2')
+        self.assertEqual((r['sure'], r['target_kind']), (True, 'routine'))
+        self.assertRegex(r['why'], r'code at 0x[0-9a-f]+ loads it and its value is a routine start')
+
+    def test_the_entries_of_a_table_a_stepping_pointer_walks_are_sure_up_to_the_first_that_is_not_a_pointer(self):
+        first, second = self.row('walk'), self.by[BASE + self.at['walk'] + 8]
+        for r in (first, second):
+            self.assertEqual(r['sure'], True)
+            self.assertRegex(r['why'], r'loads it through a pointer that starts at 0x[0-9a-f]+ and steps 8 bytes, and calls through it')
+        self.assertEqual(first['why'][first['why'].index('starts'):], second['why'][second['why'].index('starts'):])
 
     def test_values_that_are_not_pointers_are_not_listed(self):
         for label in ('middle', 'plain'):
