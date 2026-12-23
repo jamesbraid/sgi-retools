@@ -48,6 +48,10 @@ class Memory(unittest.TestCase):
         got, _ = self.memory([lui(SP, 0x8020), *push(24), *pop(24), *EXTRA])
         self.assertEqual([m['high'] for k, m in got.items() if k[0] == 'stack'], [hex(0x80200000)])
 
+    def test_a_constant_in_a_mapped_window_is_not_a_stack(self):
+        got, _ = self.memory([lui(SP, 0x2030), *push(24), *pop(24), *EXTRA])
+        self.assertFalse([k for k in got if k[0] == 'stack'])
+
     def test_an_indirect_call_or_a_recursive_one_makes_the_depth_a_lower_bound(self):
         got, _ = self.memory([*sp_for(0x80200000), *push(), ('jal', 'a'), NOP, *pop(), ('label', 'a'), *push(), ('jal', 'a'), NOP, *pop(), *EXTRA])
         self.assertFalse([m for k, m in got.items() if k[0] == 'stack'][0]['sure'])

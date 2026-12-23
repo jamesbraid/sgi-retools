@@ -100,6 +100,8 @@ def ranges(img, funcs, refs, segment):
                 'evidence': sorted(ev)[:EVIDENCE], 'sites': sites, 'sure': sure, 'why': why}
     stacks = []
     for pc, top in stack_tops(refs):
+        if window(top) != ('xkseg', 'mapped') and window(top)[1] == 'mapped':       # a PROM runs with no TLB entry of its own: not a stack
+            continue
         at = (pc - img.base) // 4 * 4
         deep, sure = depth(img, funcs, at)
         deep = max(deep, 8)
