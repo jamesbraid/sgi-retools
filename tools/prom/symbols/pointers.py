@@ -7,6 +7,7 @@ address, or through a pointer that steps along its table, and calls, jumps or lo
 it from its address and its value is exactly a routine start. Everything else is listed as doubtful, with what is
 missing. A word inside a routine's range that no instruction reaches (a literal pool) is a candidate only when code
 loads it."""
+from bisect import bisect
 from collections import defaultdict
 
 from . import data_span, jumptables, prepare, settle, units
@@ -194,7 +195,7 @@ def _records(order, cands, table):
     return out
 
 
-def find(an, doc, alone=False, fresh=None, tables=None):
+def find(an, doc, alone=False, fresh=None, tables=None, inside=None):
     """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
     out because they aim inside a routine rather than at its start ({'inside a routine': n}). With a list as fresh, a word
     that aims at the unit's data outside every data row is a candidate too; the ones that are sure add (segment, address)
@@ -212,12 +213,18 @@ def find(an, doc, alone=False, fresh=None, tables=None):
         funcs = sorted((int(f['address']['address'], 16) - img.base, int(f['size'], 16)) for f in doc['functions']
                        if f['address']['segment'] == seg and f.get('size'))
         starts = {s for s, _ in funcs}
+        block = jumptables.blocks([(int(f['address']['address'], 16) // 4 - img.base // 4, (int(f['address']['address'], 16) + int(f['size'], 16)) // 4 - img.base // 4,
+                                    f.get('kind') == 'tail') for f in doc['functions'] if f['address']['segment'] == seg and f.get('size')])
         rdata = sorted((int(r['address']['address'], 16), int(r['size'], 16)) for r in doc.get('data', []) if r['address']['segment'] == seg)
         span = data_span(an, img, seg, img.base + max((s + z for s, z in funcs), default=0)) if fresh is not None else None
-        executed, spans, entry = set(), [], {s // 4 for s in starts}
+        entry = {s // 4 for s in starts}
+        executed = img.flow.learn([(s // 4, (s + z) // 4) for s, z in funcs], entry, block)
+        found = {}
+        for lo, t in img.flow.switches:
+            found.setdefault(lo * 4, []).append(t)
+        spans = []
         for s, z in funcs:
-            seen = {i for i in img.flow.reach(s // 4, entry)[0] if s // 4 <= i < (s + z) // 4}
-            executed |= seen
+            seen = [i for i in range(s // 4, (s + z) // 4) if i in executed]
             if seen:
                 spans.append((min(seen), max(seen)))
         pool = bytearray(len(img.words))        # words between a routine's first and last instruction that none runs
@@ -228,7 +235,7 @@ def find(an, doc, alone=False, fresh=None, tables=None):
         for s, z in funcs:
             for a, evs in _uses(img, s // 4, (s + z) // 4, executed, loads, wide).items():
                 used[a] += evs
-            for t in jumptables.tables(img, s // 4, (s + z) // 4, executed, wide, starts)[0]:
+            for t in found.get(s, ()):
                 switch.append((s, t))
                 for k, (v, to) in enumerate(zip(t['entries'], t['targets'])):
                     entry.setdefault(t['address'] - img.base + k * width, (k, t, s, v, to))
@@ -244,7 +251,10 @@ def find(an, doc, alone=False, fresh=None, tables=None):
             if hit is None:
                 v = _value(img, i, wide)
                 off = img.locate(v) if v > 0x10000 and _spelled(img, v, wide) else None
-                left['inside a routine'] += off is not None and any(s < off < s + z for s, z in funcs)
+                home = next((s for s, z in funcs if s < (off or 0) < s + z), None) if off is not None else None
+                left['inside a routine'] += home is not None
+                if home is not None and inside is not None:
+                    inside.append((seg, img.base + 4 * i, img.base + off, img.base + home))
             elif not pool[i] or img.base + 4 * i in loads:      # a word among the instructions counts only when code loads it
                 cands[4 * i] = (_value(img, i, wide), *hit[:3], hit[3])
         order = sorted(cands)
@@ -305,10 +315,11 @@ def find(an, doc, alone=False, fresh=None, tables=None):
                 fresh.append((seg, row))
             rows.append({'segment': seg, 'address': _hex(addr), 'width': width, 'target': _hex(v), 'target_kind': tk, 'target_row': _hex(row),
                          'sure': bool(facts), 'in_code': bool(pool[off // 4]), 'why': why})
+        order_ = sorted(starts)
         for off, (k, t, home, v, to) in sorted(entry.items()):
             tk = 'routine' if to - img.base in starts else 'label'
             rows.append({'segment': seg, 'address': _hex(img.base + off), 'width': width, 'target': _hex(v), 'target_kind': tk,
-                         'target_row': _hex(to if tk == 'routine' else img.base + home), 'sure': True, 'in_code': bool(pool[off // 4]),
+                         'target_row': _hex(to if tk == 'routine' else img.base + order_[bisect(order_, to - img.base) - 1]), 'sure': True, 'in_code': bool(pool[off // 4]),
                          'why': 'entry %d of %d of the switch table at %s that code at %s indexes and jumps through' % (
                              k + 1, t['count'], _hex(t['address']), _hex(t['jump']))})
     rows.sort(key=lambda r: (r['segment'], int(r['address'], 16)))

@@ -348,10 +348,10 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 203, ('routine', False): 3, ('data', True): 627, ('data', False): 153, ('label', True): 1295},
-    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236, ('label', True): 728},
-    '024d2f28b526933e': {('routine', True): 455, ('routine', False): 43, ('data', True): 1167, ('data', False): 258, ('label', True): 1001},
-    'd74b4b7ef9c11c66': {('routine', True): 378, ('routine', False): 9, ('data', True): 1822, ('data', False): 281, ('label', True): 651},
+    '11230c353cb14fcc': {('routine', True): 203, ('routine', False): 3, ('data', True): 627, ('data', False): 153, ('label', True): 1355},
+    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236, ('label', True): 1190},
+    '024d2f28b526933e': {('routine', True): 456, ('routine', False): 42, ('data', True): 1167, ('data', False): 258, ('label', True): 1273},
+    'd74b4b7ef9c11c66': {('routine', True): 378, ('routine', False): 9, ('data', True): 1822, ('data', False): 281, ('label', True): 1225},
 }
 
 
@@ -424,6 +424,16 @@ class RealSwitch(unittest.TestCase):
             self.assertTrue(0x81000848 < int(r['target'], 16) < 0x81000848 + 0x200)
         row = next(r for r in code['data'] if r['address']['address'] == '0x8104938c')
         self.assertEqual((row['type'], row['size']), ('void *[8]', '0x20'))
+
+
+    def test_an_io6_table_may_land_on_case_blocks_the_map_cut_into_routines_of_their_own(self):
+        from prom import build
+        out, _ = build.build(load(IO6_6156), 'image', None, [], None)
+        rows = {int(r['address'], 16): r for r in json.loads(out['image.pointers.json'])}
+        hit = [r for a, r in rows.items() if 0xc000000011c86db0 <= a < 0xc000000011c86db0 + 8 * 32]
+        self.assertEqual(len(hit), 32)
+        self.assertEqual({r['sure'] for r in hit}, {True})
+        self.assertTrue(all('switch table at 0xc000000011c86db0' in r['why'] for r in hit))
 
 
 class RealLinked(unittest.TestCase):

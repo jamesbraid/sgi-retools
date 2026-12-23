@@ -469,6 +469,8 @@ def analyse(img, entries, abi=None, tails=()):
     regs = spec['regs']
     ents = sorted((s // 4, (s + z) // 4) for s, z in entries)
     starts = {s for s, _ in ents}
+    from . import jumptables
+    flow.learn(ents, starts, jumptables.blocks([(lo, hi, lo in {t // 4 for t in tails}) for lo, hi in ents]))
     frames = {s: frame_size(flow, s, e) for s, e in ents}
     fragment = {t // 4 for t in tails}
     stack = {s: stack_use(flow, s, e, frames[s], spec) if s not in fragment else (0, set(), set(), False, frozenset())

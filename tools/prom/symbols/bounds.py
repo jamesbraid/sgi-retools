@@ -87,6 +87,8 @@ class Flow:
         self._tables = {}
         self._gp_value = False
         self.table_words = set()                             # words of every jump table read so far
+        self.extra = {}                                      # jr word index -> word indexes of a switch table found by learn
+        self.switches = []                                   # (low word, table) of each switch table learn found
 
     def in_code(self, off):
         return any(lo <= off < hi for lo, hi in self.img.unit.code or [(0, self.img.size)])
@@ -135,10 +137,45 @@ class Flow:
         """Word indexes a `jr` at word i can reach, or [] when none is found: one word for a jump to an address
         the code built, or the entries of a jump table. The table is the load that produced the target, indexed by
         a register that a `sltiu` just before bounded; a `jr` with no bound is left unresolved rather than guessed."""
+        if i in self.extra:
+            return self.extra[i]
         lo = max(floor, i - WINDOW)
         if (i, lo) not in self._tables:
             self._tables[i, lo] = self._targets(i, lo)
         return self._tables[i, lo]
+
+    def learn(self, ranges, entry, blocks=None, rounds=4):
+        """Find the switch tables of the routines in ranges [(low word, high word)] from their dispatch instructions
+        (see jumptables.py) and let reach follow them: the code a table leads to is found, and may hold more switches, so
+        this repeats up to rounds times. blocks maps a range's low word to the words (low, high) an entry may land in, the
+        routine itself when absent. entry is the set of routine start words."""
+        from . import jumptables
+        wide = self.img.base >> 32 != 0
+        ran = {}
+        for lo, hi in ranges:
+            ran[lo] = {i for i in self.reach(lo, entry)[0] if lo <= i < hi}
+        executed = set().union(*ran.values()) if ran else set()
+        called = {t for lo, hi in ranges for i in range(lo, hi) for k, t in [self.op(i)] if k in ('call', 'jump') and t is not None and not lo <= t < hi}
+        cuts = entry - called
+        dirty, found = set(ranges), {}
+        for _ in range(rounds):
+            more = set()
+            for lo, hi in sorted(dirty):
+                found[lo] = jumptables.tables(self.img, lo, hi, executed, wide, cuts, (blocks or {}).get(lo))[0]
+                for t in found[lo]:
+                    self.extra[(t['jump'] - self.img.base) // 4] = sorted({(x - self.img.base) // 4 for x in t['targets']})
+            self._tables.clear()
+            for lo, hi in ranges:
+                grown = {i for i in self.reach(lo, entry)[0] if lo <= i < hi}
+                if grown - ran[lo]:
+                    ran[lo] |= grown
+                    executed |= grown
+                    more.add((lo, hi))
+            dirty = more
+            if not dirty:
+                break
+        self.switches = [(lo, t) for lo, ts in sorted(found.items()) for t in ts]
+        return executed
 
     def _targets(self, i, lo):
         env, loads, bound = self._run(lo, i, self.gp())
