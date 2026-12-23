@@ -393,7 +393,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   as bytes that hold no code.
   A run of four or more 8-byte slots (a j or jal and its nop) at the head of a unit is its vector table: the code
   file lists each slot under `vectors` (`address`, `size` 0x8, `target` when the jump lands in the unit) and no routine
-  holds the table, while each target is a routine.
+  holds the table, while each target is a routine. The manifest splits a segment the analysis found code in into
+  `code` (the routines, and zero padding of up to 0x20 bytes between them), `vectors` (the slots) and `data` (the
+  rest) regions, grade `inferred`, unless the container gave the segment regions of its own.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
@@ -481,7 +483,8 @@ Two files per image:
     the offset is not the address minus a base). A block the segment's code copies to RAM and runs there (the code
     file's `linked` list, from the same detection) is a further region of its flat segment: `address` is where it runs,
     `offset` and `length` say where its bytes are, `link_exact` and `grade` how it was found, and a segment with
-    no regions of its own then gets a first region `rom` of kind `unknown` for all its bytes. Segment names are unique in a file and a segment's `parent`, when set, names another segment. A
+    no regions of its own is split by the analysis into `code`, `vectors` and `data` regions (see the code file's
+    `vectors`) before the block is added. Segment names are unique in a file and a segment's `parent`, when set, names another segment. A
     segment's `offset` is where it starts in the image file; an address's `offset` is the byte offset within the segment.
   - `tables`, `strings`, `assets`: defined, and empty until promkit produces them. Table and string entries
     carry an address and a grade; asset entries add a kind and an output file.

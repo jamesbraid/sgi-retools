@@ -13,7 +13,7 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate, validate_pointers
-from .symbols import code_document, corrections, datarows, linked_regions, pointers, protos, provenance, source
+from .symbols import code_document, corrections, datarows, kinds_by_segment, layout, linked_regions, pointers, protos, provenance, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
@@ -115,6 +115,8 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     validate(prom)
     parsed = (protos.load(given[0], an.sha256), protos.Header(given[1])) if given else None
     code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed and parsed[0])
+    layout.apply(prom, kinds_by_segment(stats))
+    validate(prom)
     held = None
     if parsed:
         held, report = protos.finish(code, stats, *parsed)

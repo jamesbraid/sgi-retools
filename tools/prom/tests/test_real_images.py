@@ -439,9 +439,12 @@ class RealLinkedManifest(unittest.TestCase):
 
     def test_the_o2_manifest_lists_the_second_stage_copy_as_a_region_at_its_link_address(self):
         regions = self.regions(O2_418, 'post1')
-        self.assertEqual([(r['name'], r['address'], r['offset'], r['length']) for r in regions],
-                         [('rom', '0xbfc04400', '0x0', '0x4d44'), ('linked', '0xa0004000', '0x2bd0', '0x2150')])
-        self.assertEqual((regions[1]['link_exact'], regions[1]['grade']), (True, 'established'))
+        *own, block = regions
+        self.assertEqual((block['name'], block['address'], block['offset'], block['length']), ('linked', '0xa0004000', '0x2bd0', '0x2150'))
+        self.assertEqual((block['link_exact'], block['grade']), (True, 'established'))
+        spans = [(int(r['offset'], 16), int(r['offset'], 16) + int(r['length'], 16)) for r in own]
+        self.assertEqual((spans[0][0], spans[-1][1], [a for (_, a), (b, _) in zip(spans, spans[1:]) if a != b]), (0, 0x4d44, []))
+        self.assertEqual({r['kind'] for r in own}, {'code', 'data'})
 
     def test_an_image_with_no_block_lists_no_linked_region(self):
         self.assertFalse([r for r in self.regions(IO6_6156, 'io6prom') if 'link_exact' in r])
@@ -528,10 +531,13 @@ class RealLayout(unittest.TestCase):
         self.assertEqual(len(code['vectors']), 108)
         self.assertEqual([hex(int(v['address']['address'], 16) & 0xffff) for v in code['vectors'][:2]], ['0x0', '0x8'])
         self.assertEqual(code['functions'][0]['address']['address'][-6:], 'c00800')
+        kinds = [(r['kind'], r['offset'], r['length']) for r in prom['segments'][0]['regions']]
+        self.assertEqual(kinds[:5], [('vectors', '0x0', '0x60'), ('data', '0x60', '0xa0'), ('vectors', '0x100', '0x300'), ('data', '0x400', '0x400'), ('code', '0x800', '0x492c')])
 
-    def test_the_io6_entry_is_its_first_routine(self):
+    def test_the_io6_entry_is_a_routine_and_its_elf_headers_are_data(self):
         code, prom = self.made(IO6_6156)
         self.assertEqual(code['functions'][0]['address']['address'], '0xc000000011c00140')
+        self.assertEqual([(r['kind'], r['offset'], r['length']) for r in prom['segments'][0]['regions']][:2], [('data', '0x0', '0x140'), ('code', '0x140', '0x49c')])
 
 class RealWidths(unittest.TestCase):
     def counts(self, sha):

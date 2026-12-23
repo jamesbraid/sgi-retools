@@ -119,6 +119,14 @@ def linked_regions(an):
     return out
 
 
+def kinds_by_segment(stats):
+    """{segment name: [region]} from the per-unit statistics code_document returns, for layout.apply."""
+    out = {}
+    for s in stats:
+        out.setdefault(s['segment'], []).extend(s.get('kinds', ()))
+    return out
+
+
 def board_keys(board, segment):
     """Source keys a unit may take board-specific names from: its board's and its platform's, and the same for a
     board-named segment (an IO4 image holds IP19, IP21 and IP25 payloads). None when neither names a board."""
@@ -210,6 +218,10 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
                                                  'method': 'image-symtab', 'confidence': 100}))
         functions += [e for _, e in sorted(mine, key=lambda x: x[0])]
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
+        home = next((x for x in an.segments if x.name == seg), None)
+        at = 0 if home is not None and unit.data is home.data else home.data.find(unit.data) if home is not None and not home.regions else -1
+        if at >= 0:
+            stat['kinds'] = layout.unit_regions(img, [(f.start, f.size) for f in funcs], [o for o, _ in img.vector_slots], at)
         if facts is not None:
             found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
             refs = regions.gather(img, funcs)

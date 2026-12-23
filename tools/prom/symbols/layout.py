@@ -1,4 +1,7 @@
-"""The vector table at the head of a unit, as the rows of the code file's vectors list (binary.slot_runs finds the slots)."""
+"""What each stretch of a segment is, from the routines and vector slots the analysis found: code, vectors or data. The
+slots are the entries of a vector table at the head of a unit (binary.slot_runs); the routines are the code file's."""
+
+PAD = 0x20      # a zero gap this short between two routines is alignment padding (nops), part of the code around it
 
 
 def vector_rows(img, segment):
@@ -10,3 +13,55 @@ def vector_rows(img, segment):
             row['target'] = '0x%x' % (img.base + target)
         out.append(row)
     return out
+
+
+def unit_regions(img, spans, slots, at):
+    """[region] covering the unit's bytes. spans is [(offset, size)] of its routines, slots [offset] of its vector
+    slots and at the unit's offset in its segment. Routines and the padding between them are code, slots are vectors,
+    the rest (headers, tables, text, zeros) data."""
+    n = img.size // 4
+    kind = ['data'] * n
+    for off, size in spans:
+        kind[off // 4:(off + size) // 4] = ['code'] * (size // 4)
+    for off in slots:
+        kind[off // 4:off // 4 + 2] = ['vectors', 'vectors']
+    i = 0
+    while i < n:
+        if kind[i] == 'data' and i and kind[i - 1] == 'code':
+            j = i
+            while j < n and kind[j] == 'data' and img.words[j] == 0:
+                j += 1
+            if j < n and kind[j] == 'code' and (j - i) * 4 <= PAD:
+                kind[i:j] = ['code'] * (j - i)
+            i = max(j, i + 1)
+        else:
+            i += 1
+    out, i = [], 0
+    while i < n:
+        j = i
+        while j < n and kind[j] == kind[i]:
+            j += 1
+        out.append((kind[i], 4 * i, 4 * j))
+        i = j
+    if out and img.size < len(img.data):
+        out[-1] = (out[-1][0], out[-1][1], len(img.data))
+    return [{'kind': k, 'address': img.base + a, 'offset': at + a, 'length': b - a} for k, a, b in out]
+
+
+def apply(prom, parts):
+    """Give the segments of the prom file regions by kind. parts is {segment name: [region of unit_regions]}. A segment
+    that has regions of its own from its container keeps them; one without gets these, with the blocks it copies to RAM
+    (regions with link_exact) kept after them."""
+    for seg in prom['segments']:
+        got = parts.get(seg['name'])
+        if not got or any('link_exact' not in r and r['kind'] != 'unknown' for r in seg['regions']):
+            continue
+        blocks = [r for r in seg['regions'] if 'link_exact' in r]
+        count = {}
+        regions = []
+        for r in sorted(got, key=lambda r: r['offset']):
+            count[r['kind']] = count.get(r['kind'], 0) + 1
+            regions.append({'name': r['kind'] if count[r['kind']] == 1 else '%s%d' % (r['kind'], count[r['kind']]),
+                            'address': '0x%x' % r['address'], 'offset': '0x%x' % r['offset'], 'length': '0x%x' % r['length'],
+                            'kind': r['kind'], 'grade': 'inferred'})
+        seg['regions'] = regions + blocks

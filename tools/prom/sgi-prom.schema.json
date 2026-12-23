@@ -19,11 +19,11 @@
       "properties": {"segment": {"type": "string"}, "address": {"$ref": "#/$defs/hex"}, "offset": {"$ref": "#/$defs/hex"}}
     },
     "region": {
-      "description": "A run of a segment's bytes that loads at one address. offset is where the bytes start in the segment; null for a zero-filled range. kind unknown is a segment's bytes the toolkit has not split. A region with link_exact is a block the segment's code copies to RAM and runs there (the code file's linked list): address is where it runs, offset where its bytes are, so those bytes also belong to the region of the segment that holds them; link_exact says whether the unit builds the copy's link address as a constant, and grade how it was found.",
+      "description": "A run of a segment's bytes that loads at one address. offset is where the bytes start in the segment; null for a zero-filled range. kind vectors is a table of jump slots the CPU enters; a segment the toolkit analysed as code is split into code, vectors and data regions by its routines and slots (grade inferred), kind unknown is a segment's bytes it has not split. A region with link_exact is a block the segment's code copies to RAM and runs there (the code file's linked list): address is where it runs, offset where its bytes are, so those bytes also belong to the region of the segment that holds them; link_exact says whether the unit builds the copy's link address as a constant, and grade how it was found.",
       "type": "object", "additionalProperties": false, "required": ["name", "address", "offset", "length", "kind"],
       "properties": {
         "name": {"type": "string"}, "address": {"$ref": "#/$defs/hex"}, "offset": {"$ref": "#/$defs/hex_or_null"},
-        "length": {"$ref": "#/$defs/hex_or_null"}, "kind": {"enum": ["code", "readonly", "data", "zero", "unknown"]},
+        "length": {"$ref": "#/$defs/hex_or_null"}, "kind": {"enum": ["code", "readonly", "data", "zero", "vectors", "unknown"]},
         "link_exact": {"type": "boolean"}, "grade": {"$ref": "#/$defs/grade"}
       }
     },

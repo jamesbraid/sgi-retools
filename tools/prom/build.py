@@ -12,7 +12,7 @@ from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate, validate_pointers
-from .symbols import code_document, datarows, linked_regions, pointers, protos, protosrc, shipped, source
+from .symbols import code_document, datarows, kinds_by_segment, layout, linked_regions, pointers, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -60,6 +60,8 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     idx = source.build(*trees) if trees else source.Index().finish()
     board = board or (row['board'] if row else None)
     code, stats = code_document(an, name, idx, '', None, board, (), ({}, []), alone=True)
+    layout.apply(prom, kinds_by_segment(stats))
+    validate(prom)
     named = shipped.apply(an, code, elfs) if elfs else 0
     name_unnamed(code)
     header = protos.Header('')
