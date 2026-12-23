@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze, build, cli, measure  # noqa: E402
 from prom.schema import SchemaError, validate, validate_routines  # noqa: E402
 from prom.symbols import corrections, protos  # noqa: E402
-from test_bounds import BASE as UBASE, JR_RA, NOP, addiu, assemble, main_calling, pop, push, unit  # noqa: E402
+from test_bounds import A0, A1, BASE as UBASE, JR_RA, NOP, T0, T1, addiu, assemble, main_calling, pop, push, unit  # noqa: E402
 from test_symbols import C_SOURCE, Tree, link, sample_blob  # noqa: E402
 
 NAME = 'blob.img'
@@ -54,6 +54,17 @@ class BuildTests(unittest.TestCase):
         for f in funcs:
             if 'prototype' in f:
                 self.assertRegex(f['prototype'], r'^(int|void) %s\(' % f['name'])
+
+    def test_a_tail_a_call_enters_is_a_routine_and_one_only_jumps_enter_stays_a_tail(self):
+        items = main_calling('a', 'second', 'b', 'c') + [
+            ('label', 'a'), *push(), addiu(T0, T0, 1), ('label', 'second'), addiu(T1, T0, 2), *pop(),
+            ('label', 'b'), *push(), ('bnez', A0, 'shared'), NOP, *pop(),
+            ('label', 'c'), *push(), ('bnez', A1, 'shared'), NOP, *pop(),
+            ('label', 'shared'), addiu(T0, T0, 5), *pop(), *[NOP] * 6]
+        data, at = assemble(items)
+        out, report = build.build(data, NAME, None, [], 'ip32')
+        kinds = {int(f['address']['address'], 16) - UBASE: f['kind'] for f in json.loads(out[NAME + '.code.json'])['functions']}
+        self.assertEqual((kinds[at['second']], kinds[at['shared']], report['promoted_tails']), ('function', 'tail', 1))
 
     def test_a_finished_code_file_with_an_unnamed_routine_is_refused(self):
         doc = json.loads(built(self)[0][NAME + '.code.json'])

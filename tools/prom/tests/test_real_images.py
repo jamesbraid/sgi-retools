@@ -672,6 +672,15 @@ class RealWalkedTable(unittest.TestCase):
             self.assertIn('code at 0x8100c410 loads it through a pointer that starts at 0x81054280 and steps 12 bytes', rows[address]['why'])
 
 
+class RealEnteredTail(unittest.TestCase):
+    def test_the_ip27_routine_five_calls_enter_after_a_fall_through_is_a_routine_not_a_tail(self):
+        from prom import build
+        out, rep = build.build(load(IP27_6156), 'image', None, [], None)
+        kinds = {f['address']['address']: f['kind'] for f in json.loads(out['image.code.json'])['functions']}
+        self.assertEqual(kinds['0xc00000001fc55918'], 'function')
+        self.assertGreater(rep['promoted_tails'], 0)
+
+
 class RealWidthUses(unittest.TestCase):
     def test_no_int_argument_or_result_of_a_64_bit_prom_is_used_as_a_doubleword_on_any_path(self):
         import re

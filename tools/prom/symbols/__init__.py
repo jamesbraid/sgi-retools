@@ -155,6 +155,27 @@ def analyse_unit(img, idx, symtab, segment='', fixes=()):
     return funcs, match.Matcher(idx, img, funcs).run(), own, found
 
 
+def enter_tails(funcs):
+    """(funcs, count): a shared tail that some routine calls is a routine of its own, entered at its first word by a call as
+    well as by the fall-through of the code before it, so it stops being a tail. A jump into it from another routine is
+    what makes it a shared tail and does not change that."""
+    called = {t for f in funcs for t in f.calls if t != f.start}
+    out = [f._replace(tail=False) if f.tail and f.start in called else f for f in funcs]
+    return out, sum(a.tail != b.tail for a, b in zip(funcs, out))
+
+
+def promote_pointed_tails(doc, rows):
+    """How many tails of the code file a sure pointer aims at, which become routines: a pointer to a tail's first word is
+    how code enters it from outside."""
+    aimed = {r['target_row'] for r in rows if r['sure'] and r['target_kind'] == 'routine'}
+    n = 0
+    for f in doc['functions']:
+        if f['kind'] == 'tail' and f['address']['address'] in aimed:
+            f['kind'] = 'function'
+            n += 1
+    return n
+
+
 def code_document(an, file, idx, revision, load=None, board=None, fixes=(), facts=None, alone=False):
     """The sgi-prom code file for an Analysis, and a list of per-unit statistics. Board-specific source routines of
     any board but the image's own (or its segment's) are never candidates. fixes are the boundary corrections
@@ -171,6 +192,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         if keys not in views:
             views[keys] = idx if keys is None else idx.view(keys)
         funcs, m, sym, found = analyse_unit(img, views[keys], symtab, unit.segment, fixes)
+        funcs, promoted = enter_tails(funcs)
         if img.vector_slots and img.vector_slots[0][0] == 0:      # the table at the head is a run of vector slots, no routine
             funcs = [f for f in funcs if f.start]
             vectors += layout.vector_rows(img, unit.segment)
@@ -183,7 +205,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
                            'link_address': hexs(b.link), 'link_exact': b.exact, 'end': END[b.how],
                            'calls': b.hits, 'unresolved_calls': b.targets, 'grade': 'established' if b.exact else 'inferred'})
         stat = {'segment': seg, 'functions': len(funcs), 'named': 0, 'methods': {}, 'base': hexs(img.base),
-                'boards': sorted(keys) if keys else None, 'corrections': len(found)}
+                'boards': sorted(keys) if keys else None, 'corrections': len(found), 'promoted_tails': promoted}
         for f in funcs:
             e = {'kind': 'tail' if f.tail else 'function', 'address': {'segment': seg, 'address': hexs(img.base + f.start)},
                  'size': hexs(f.size), 'grade': 'unknown'}

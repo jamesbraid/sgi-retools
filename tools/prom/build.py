@@ -12,7 +12,7 @@ from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate, validate_pointers, validate_routines
-from .symbols import code_document, datarows, kinds_by_segment, layout, linked_regions, pointers, protos, protosrc, shipped, source
+from .symbols import code_document, datarows, kinds_by_segment, layout, linked_regions, pointers, promote_pointed_tails, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -66,6 +66,7 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     validate(code)
     findings, skipped = prototype_findings(protosrc.Tree(*trees), header, code, stats) if trees else ([], {})
     ptrs, ptr_left = datarows.complete(an, code, stats, prom['tables'], alone=True)
+    entered = sum(s['promoted_tails'] for s in stats) + promote_pointed_tails(code, ptrs)
     validate_pointers(ptrs)
     types = used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
@@ -79,6 +80,6 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
         names |= forbidden_names(t)
     for fname, body in out.items():
         scan(body, paths, names if fname.endswith(('.code.json', '.heldout.json', '.prototype-findings.json', '.pointers.json', '.types.h')) else (), fname)
-    report.update(sha256=hashlib.sha256(data).hexdigest(), source=skipped, prototype_findings=findings, stats=stats, shipped=named, pointers=ptrs, pointers_left=ptr_left,
+    report.update(sha256=hashlib.sha256(data).hexdigest(), source=skipped, prototype_findings=findings, stats=stats, shipped=named, pointers=ptrs, pointers_left=ptr_left, promoted_tails=entered,
                   corrections=sum(s['corrections'] for s in stats))
     return out, report

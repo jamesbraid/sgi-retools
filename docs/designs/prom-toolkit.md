@@ -354,6 +354,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   identifier inside a string of the image is not ours: `publish` makes it a `working-label` and records `name_source`
   (`source-identifier`, `symbol` or `image-string`, in that order of preference). The match is made in memory and
   nothing of the source is written.
+  A shared tail (code the routine before it runs on into) that some routine calls or a sure pointer aims at is entered
+  like a routine, so it is listed as one (`kind` function, not `tail`) and the build prints how many. A tail that only
+  jumps and branches enter stays a tail.
   `<image>.pointers.json` lists the pointers the image stores in its data, for a link step that moves code: a sorted
   list of `{segment, address, width, target, target_kind, target_row, sure, in_code, why}` (the `pointer` definition
   of the schema). A word is listed when it is not an instruction, is spelled as an address of its unit's kind and lands

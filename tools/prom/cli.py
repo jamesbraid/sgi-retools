@@ -299,6 +299,8 @@ def build(args, index):
         report['corrections'], sum(s['functions'] for s in report['stats']), n['binary'], n['none'], len(report['prototype_findings']),
         '; %d named from ELF symbols' % report['shipped'] if args.symbols else ''), file=sys.stderr)
     print('%d pointers in the data, %d sure' % (len(report['pointers']), sum(p['sure'] for p in report['pointers'])), file=sys.stderr)
+    if report['promoted_tails']:
+        print('%d shared tails entered by a call or a sure pointer are routines' % report['promoted_tails'], file=sys.stderr)
     doubtful = [p for p in report['pointers'] if not p['sure'] and p['target_kind'] == 'routine']
     if doubtful:        # a relink that moves code leaves these unrelocated
         print('%d doubtful pointers aim at a routine start: %s' % (len(doubtful), ', '.join('%d %s' % (n, k) for k, n in sorted(
