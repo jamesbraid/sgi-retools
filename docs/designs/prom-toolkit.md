@@ -464,7 +464,10 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   found from how the code saves `ra`): the argument registers it reads before writing, stack arguments, home-slot
   stores that mark a variable argument list, whether `v0` leaves it written and whether callers read it.
 - `protos IMAGE` checks the prototypes of a facts file against that evidence and exits 1 on a contradiction (it reads
-  more argument registers than declared, or returns a value while declared void). With `--source` it drafts
+  more argument registers than declared, or returns a value while declared void and no caller reads it). A routine counts as
+  returning a value when a caller reads `v0` (or `v1`) after the call, when the caller hands it on to its own return, or when
+  a jump to it stands in for a call; `publish` overrides a facts prototype that says void against that and records it in
+  `<image>.prototype-findings.json`. With `--source` it drafts
   prototypes for the routines the map names, restated in plain types and kept only where they agree with the code. `--draft` writes the given facts file back with those prototypes added to the routines that have none, so names and
   settled prototypes already there are kept.
 - `dossier IMAGE` prints one text block per routine for whoever names it: the calling-convention evidence, the strings

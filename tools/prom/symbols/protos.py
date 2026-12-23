@@ -306,9 +306,11 @@ def held_out(segment, address):
 
 def annotate(functions, stats, facts, header, guess=False):
     """Add names and prototypes to the code file's function entries in place, check each one, and return
-    (heldout list, report) where report is {'checked': n, 'findings': [(address, severity, message)], ...}."""
+    (heldout list, report) where report is {'checked': n, 'findings': [(address, severity, message)], ...}. A facts prototype that
+    says void for a routine whose result a caller reads is overridden: its return type becomes the derived one, and
+    report['overrides'] lists {segment, address, name, derived, source}."""
     routines = facts[0]
-    held, findings, count = [], [], {'source': 0, 'binary': 0, 'held': 0, 'none': 0, 'renamed': 0}
+    held, findings, overrides, count = [], [], [], {'source': 0, 'binary': 0, 'held': 0, 'none': 0, 'renamed': 0}
     ev = {}
     for s in stats:
         for addr, e in s['evidence'].items():
@@ -333,6 +335,12 @@ def annotate(functions, stats, facts, header, guess=False):
             proto = parse(text, header)
             if f.get('name') and proto.name != f['name']:
                 raise FactsError('%s: the prototype names %s but the routine is %s' % (addr, proto.name, f['name']))
+            if e['returns'] == 'value' and (e['callers_read_v0'] or e['callers_read_v1']) and not proto.ret.pointer and proto.ret.spec == ['void']:
+                ret = 'int' if e.get('ret_int', True) else 'long'     # the instructions beat a facts line that says void
+                overrides.append({'segment': seg, 'address': addr, 'name': proto.name, 'derived': re.sub(r'\bvoid\b', ret, text, count=1), 'source': text})
+                findings.append((addr, 'override', 'is declared void but a caller reads its result; the return type is %s' % ret))
+                text, basis = overrides[-1]['derived'], 'binary'
+                proto = parse(text, header)
             for sev, msg in check(proto, header, e, abi):
                 findings.append((addr, sev, msg))
         else:
@@ -348,7 +356,7 @@ def annotate(functions, stats, facts, header, guess=False):
             count['held'] += 1
         else:
             f['prototype'] = text
-    return held, {'counts': count, 'findings': findings}
+    return held, {'counts': count, 'findings': findings, 'overrides': overrides}
 
 
 def data_list(stats, facts, header):

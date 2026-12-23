@@ -117,7 +117,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed and parsed[0])
     layout.apply(prom, kinds_by_segment(stats))
     validate(prom)
-    held = None
+    held = report = None
     if parsed:
         held, report = protos.finish(code, stats, *parsed)
         provenance.demote(code, an, idx, elfs)
@@ -134,6 +134,8 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
            name + '.pointers.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in ptrs)}
     if parsed:
+        if report['overrides']:
+            out[name + '.prototype-findings.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(report['overrides'], key=lambda e: int(e['address'], 16)))
         out[name + '.types.h'] = TYPES_BANNER + given[1].rstrip('\n') + '\n'
         out[name + '.heldout.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))
     for fname, text in out.items():

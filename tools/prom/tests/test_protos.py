@@ -60,6 +60,30 @@ class Registers(unittest.TestCase):
         ev, _ = evidence(items, ['main', 'f'])
         self.assertEqual((ev['f']['callers_read_v0'], ev['f']['returns']), (1, 'value'))
 
+    def test_a_value_left_in_v0_into_the_callers_return_is_a_value_all_the_way_down(self):
+        items = [('label', 'main'), *push(), ('jal', 'outer'), NOP, i_type(0x2b, SP, V0, 8), *pop(),
+                 ('label', 'outer'), *push(), ('bnez', A0, 'out_call'), NOP, addiu(V0, 0, 15), ('b', 'out_end'), NOP,
+                 ('label', 'out_call'), ('jal', 'mid'), NOP, ('label', 'out_end'), *pop(),
+                 ('label', 'mid'), *push(), ('jal', 'leaf'), NOP, *pop(),
+                 ('label', 'leaf'), addiu(V0, A0, 1), *ret()]
+        ev, _ = evidence(items, ['main', 'outer', 'mid', 'leaf'])
+        self.assertEqual([(n, ev[n]['returns']) for n in ('outer', 'mid', 'leaf')], [(n, 'value') for n in ('outer', 'mid', 'leaf')])
+        self.assertEqual((ev['mid']['callers_read_v0'], ev['leaf']['callers_read_v0']), (1, 1))
+
+    def test_a_jump_into_another_routine_hands_it_the_callers_read(self):
+        items = [('label', 'main'), *push(), ('jal', 'wrap'), NOP, i_type(0x2b, SP, V0, 8), *pop(),
+                 ('label', 'wrap'), ('j', 'inner'), NOP,
+                 ('label', 'inner'), addiu(V0, A0, 1), *ret()]
+        ev, _ = evidence(items, ['main', 'wrap', 'inner'])
+        self.assertEqual((ev['wrap']['returns'], ev['inner']['returns'], ev['inner']['callers_read_v0']), ('value', 'value', 1))
+
+    def test_a_value_nothing_up_the_chain_reads_is_still_void(self):
+        items = [('label', 'main'), *push(), ('jal', 'wrap'), NOP, *pop(),
+                 ('label', 'wrap'), *push(), ('jal', 'leaf'), NOP, *pop(),
+                 ('label', 'leaf'), i_type(0x2b, A0, A1, 0), *ret()]
+        ev, _ = evidence(items, ['main', 'wrap', 'leaf'])
+        self.assertEqual([ev[n]['returns'] for n in ('wrap', 'leaf')], ['void', 'void'])
+
     def test_a_delay_slot_that_sets_an_argument_is_not_an_argument_read(self):
         items = [('label', 'main'), *push(), move(A1, T0), ('jal', 'f'), addiu(A0, 0, 1), *pop(),
                  ('label', 'f'), addiu(V0, A0, 1), addiu(V1, A1, 1), *ret()]
@@ -498,10 +522,22 @@ class Publish(unittest.TestCase):
 
     def test_a_prototype_the_instructions_contradict_stops_the_publish(self):
         t = self.target('a')
-        self.facts(t, lambda at: self.routine(at, 'gamma_leaf', prototype='void gamma_leaf(void)'))
+        self.facts(t, lambda at: self.routine(at, 'alpha', prototype='int alpha(...)'))
         r = self.publish(t)
         self.assertEqual(r.returncode, 1)
         self.assertIn('contradict', r.stderr)
+
+    def test_a_void_that_a_caller_reads_the_result_of_is_overridden_and_recorded(self):
+        t = self.target('a')
+        fw, at = self.facts(t, lambda at: self.routine(at, 'gamma_leaf', prototype='void gamma_leaf(void)', basis='source'))
+        self.assertEqual(self.publish(t).returncode, 0)
+        gen = os.path.join(fw, 'ip32', 'generated')
+        with open(os.path.join(gen, 'blob.img.code.json')) as f:
+            shown = {x['name']: x.get('prototype') for x in json.load(f)['functions'] if 'name' in x}
+        with open(os.path.join(gen, 'blob.img.prototype-findings.json')) as f:
+            found = json.load(f)
+        self.assertEqual(shown['gamma_leaf'], 'int gamma_leaf(void)')
+        self.assertEqual([(e['name'], e['derived'], e['source']) for e in found], [('gamma_leaf', 'int gamma_leaf(void)', 'void gamma_leaf(void)')])
 
     def test_an_added_entry_is_applied_by_the_corrections(self):
         data, at = assemble([('label', 'main'), *push(), *pop(), ('label', 'lone'), *push(), addiu(V0, 0, 3), *pop()])

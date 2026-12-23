@@ -650,7 +650,7 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['int'], got['long']), (306, 3594))
+        self.assertEqual((got['int'], got['long']), (306, 3608))
         self.assertNotIn('long', self.counts(O2_418))
 
 
@@ -700,6 +700,104 @@ def wide_uses(img, lo, hi, start, taint):
             t = frozenset(r for r in t if r not in CLOBBERED)
         todo += [(n, t) for n in nxt]
     return found
+
+
+def result_reads(img, lo, hi, start, returns):
+    """[address] of the instructions in words [lo, hi) of img that read v0 or v1 on a path from word start before either is
+    written, where a return reads v0 when returns is true. A call writes them. Written apart
+    from abi.py: a path walk over words with the delay slot after its branch."""
+    from prom.symbols.abi import effect, likely
+    found, seen, todo = [], set(), [(start, 3)]
+    while todo:
+        i, live = todo.pop()
+        if (i, live) in seen or not live:
+            continue
+        seen.add((i, live))
+        if not lo <= i < hi:
+            continue
+        w = img.words[i]
+        op, rs, rt, f = w >> 26, (w >> 21) & 31, (w >> 16) & 31, w & 63
+        branch = op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17, 1) or op == 0x11 and rs == 8
+        call, jump = op == 3 or op == 0 and f == 9, op == 2
+        delay = branch or jump or call or op == 0 and f == 8
+        skip = live        # a likely branch runs its delay slot only when it is taken
+        for j in (i, i + 1) if delay else (i,):
+            u, d = effect(img.words[j])
+            if u >> 2 & live & 1 or u >> 3 & live >> 1 & 1:
+                found.append(img.base + 4 * j)
+            if j == i and delay and not (op == 0 and f == 8 and rs == 31):
+                continue
+            live &= ~((d >> 2 & 1) | (d >> 3 & 1) << 1)
+        if op == 0 and f == 8 and rs == 31 and returns and live & 1:      # only v0 is the result of a routine typed with a value
+            found.append(img.base + 4 * i)
+        if call:
+            live = 0
+        if branch:
+            taken = i + 1 + _simm(w)
+            nxt = [(taken, live)] if op == 4 and rs == rt else [(i + 2, skip if likely(w) else live), (taken, live)]
+        elif jump:
+            nxt = [(((((img.base + 4 * i) & 0xf0000000 | (w & 0x3ffffff) << 2) - img.base) // 4), live)]
+        elif op == 0 and f == 8 or call:
+            nxt = []
+        else:
+            nxt = [(i + 1, live)]
+        todo += nxt
+    return found
+
+
+class RealReturns(unittest.TestCase):
+    def test_the_three_o2_routines_that_return_a_value_through_wrappers_are_not_void(self):
+        from prom import build
+        out, _ = build.build(load(O2_418), 'image', None, [], None)
+        shown = {f['address']['address']: f.get('prototype', '') for f in json.loads(out['image.code.json'])['functions']}
+        for at in ('0x8102c228', '0x8102c714', '0x8103b63c'):
+            self.assertTrue(shown[at].startswith('int '), (at, shown[at]))
+
+    def test_no_routine_typed_void_has_a_caller_that_reads_v0_or_v1_after_the_call(self):
+        from prom import build
+        from prom.symbols import prepare, settle, units
+        find('')
+        for sha in (O2_418, IP27_6156, IO6_6156, next((x for x in _found if x.startswith('d74b4b7ef9c11c66')), None)):
+            if sha is None:
+                raise unittest.SkipTest('IP35 6.210 not found under RETOOLS_PROM_IMAGES')
+            data = load(sha)
+            out, _ = build.build(data, 'image', None, [], None)
+            ready = [(u, prepare(u, None, True)) for u, _ in units(analyze(data), True)]
+            settle([i for _, i in ready if i])
+            img = {u.segment: i for u, i in ready if i}
+            funcs = [f for f in json.loads(out['image.code.json'])['functions'] if f['address']['segment'] in img and f.get('size')]
+            typed = {(f['address']['segment'], int(f['address']['address'], 16)): f.get('prototype', '') for f in funcs}
+            bad, voids, valued = [], 0, 0
+            called = set()      # a routine nothing calls has no caller to hand a result to, whatever type a guess gave it
+            for f in funcs:
+                m = img[f['address']['segment']]
+                for w in m.words[(int(f['address']['address'], 16) - m.base) // 4:(int(f['address']['address'], 16) + int(f['size'], 16) - m.base) // 4]:
+                    if w >> 26 in (2, 3):
+                        t = m.offset28((w & 0x3ffffff) << 2, int(f['address']['address'], 16) - m.base)
+                        called.add((f['address']['segment'], m.base + t) if t is not None else None)
+            for f in funcs:
+                seg, m = f['address']['segment'], img[f['address']['segment']]
+                lo = (int(f['address']['address'], 16) - m.base) // 4
+                hi = lo + int(f['size'], 16) // 4
+                here = typed[seg, int(f['address']['address'], 16)]
+                returns = here != '' and not here.startswith('void ') and (seg, int(f['address']['address'], 16)) in called
+                for i in range(lo, hi - 1):
+                    w = m.words[i]
+                    if w >> 26 != 3:
+                        continue
+                    t = m.offset28((w & 0x3ffffff) << 2, 4 * i)
+                    callee = typed.get((seg, m.base + t)) if t is not None else None
+                    if callee is None:
+                        continue
+                    reads = result_reads(m, lo, hi, i + 2, returns)
+                    if callee.startswith('void '):
+                        voids += 1
+                        bad += ['%s calls %s at %x and %x reads the result' % (f['name'], callee, m.base + 4 * i, reads[0])] if reads else []
+                    elif reads:
+                        valued += 1
+            self.assertGreater(voids, 100, sha)
+            self.assertGreater(valued, 100, sha)
+            self.assertEqual(bad[:10], [], sha)
 
 
 class RealWalkedTable(unittest.TestCase):

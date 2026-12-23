@@ -164,7 +164,7 @@ class Routine:
         self.nodes, self.exits = {}, []
         self.delay, self.annulled = set(), set()        # nodes whose next word is their delay slot; likely branches
         self.opaque = self.indirect = self.escapes = 0
-        self.calls = []
+        self.calls, self.tails = [], []
         self._build(flow, starts)
 
     def eff(self, flow, i):
@@ -206,6 +206,7 @@ class Routine:
                 if tgt is not None and tgt in starts and tgt != self.start:
                     self.nodes[i] = (seq(e, d), [], ('tail', tgt))
                     self.exits.append(i)
+                    self.tails.append((i, tgt))
                 elif tgt is not None:
                     self.nodes[i] = (seq(e, d), [(tgt, (0, 0))], None)
                     todo.append(tgt)
@@ -224,17 +225,18 @@ class Routine:
                 self.calls.append((i, tgt))
                 todo.append(i + 2)
 
-    def liveness(self, arity, regs):
-        """{node: registers live on entry to it}, iterated to a fixed point. A return reads nothing: what a caller
-        does with v0 is a separate question."""
+    def liveness(self, arity, regs, ret=0):
+        """{node: registers live on entry to it}, iterated to a fixed point. A return reads the registers in ret: none
+        unless the routine is known to hand a result to its caller in them."""
         live = dict.fromkeys(self.nodes, 0)
         order = sorted(self.nodes, reverse=True)
+        leaves = {i for i in self.exits if not self.nodes[i][2]}
         changed = True
         while changed:
             changed = False
             for i in order:
                 eff, succ, call = self.nodes[i]
-                out = 0
+                out = ret if i in leaves else 0
                 for t, x in succ:
                     out |= x[0] | (live.get(t, 0) & ~x[1])
                 if call:
@@ -459,6 +461,41 @@ def highest(mask_, regs):
     return n
 
 
+def _propagate(graphs, live, written, callers, readers, arity, regs):
+    """Count the callers that read v0 and v1 once the routines that return a value are known to hand it on: a routine
+    that returns a value leaves v0 live at its returns, and at a jump into another routine, so the routine it calls
+    or jumps to last is read too. Adds to readers [v0 counts, v1 counts], changes live of the routines that return a value,
+    and returns [the set returning v0, the set returning v1]. A routine returns a register when its own code leaves
+    a value in it for the return, or a caller reads it and something writes it first."""
+    def value(s, k):        # also unsure: a caller reads a result that some path leaves unset, so it is typed as a value
+        return (written[s][k] == 3 and not k) or readers[k][s] > 0
+    kept = [set(), set()]
+    counted = {(s, i, j): True for s, g in graphs.items() for i, tgt in g.calls for j, reg in enumerate((V0, V1)) if live[s].get(i + 2, 0) & bit(reg)}
+    todo = [(s, k) for s in graphs for k in (0, 1) if value(s, k)]
+    while todo:
+        s, k = todo.pop()
+        if s in kept[k]:
+            continue
+        kept[k].add(s)
+        g = graphs[s]
+        mask_ = sum(bit((V0, V1)[j]) for j in (0, 1) if s in kept[j])
+        live[s] = g.liveness(arity, regs, mask_)
+        for i, tgt in g.calls:
+            if tgt not in graphs:
+                continue
+            for j, reg in enumerate((V0, V1)):
+                if live[s].get(i + 2, 0) & bit(reg) and not counted.get((s, i, j)):
+                    counted[(s, i, j)] = True
+                    readers[j][tgt] += 1
+                    todo.append((tgt, j))
+        for i, tgt in g.tails:
+            if tgt in graphs and (s, i, k) not in counted and not g.nodes[i][0][1] & bit((V0, V1)[k]):
+                counted[(s, i, k)] = True
+                readers[k][tgt] += 1
+                todo.append((tgt, k))
+    return kept
+
+
 def analyse(img, entries, abi=None, tails=()):
     """{entry word index: evidence dict} for entries [(byte offset, byte size)] of a unit, and the ABI used. tails
     are the byte offsets of entries that are fragments of another routine: with no prologue their frame is unknown,
@@ -488,16 +525,22 @@ def analyse(img, entries, abi=None, tails=()):
         if not grew:
             break
     live = {s: g.liveness(arity, regs) for s, g in graphs.items()}
-    callers, readers, calls = defaultdict(int), defaultdict(int), {}
+    wanted = {s: x.get(s, 0) for s, x in live.items()}      # what the routine reads on entry, before a returned value keeps v0 alive
+    written = {s: [min((x[0] for x in g.written(reg).values()), default=0) for reg in (V0, V1)] for s, g in graphs.items()}
+    callers, readers, calls = defaultdict(int), [defaultdict(int), defaultdict(int)], {}
     for s, g in graphs.items():
         for i, tgt in g.calls:
             if tgt in graphs:
                 callers[tgt] += 1
-                readers[tgt] += bool(live[s].get(i + 2, 0) & bit(V0))
+                for k, reg in enumerate((V0, V1)):
+                    readers[k][tgt] += bool(live[s].get(i + 2, 0) & bit(reg))
+        for i, tgt in g.tails:
+            callers[tgt] += 1
+    returning = _propagate(graphs, live, written, callers, readers, arity, regs)
     out, callees = {}, {}
     for s, g in graphs.items():
         top, stored, loaded, taken, spills = stack[s]
-        entry = live[s].get(s, 0)
+        entry = wanted[s]
         everything = Routine(flow, s, g.end, starts).liveness(arity, regs).get(s, 0) if spills else entry
         spilled = sorted(k for k in stored if not entry & bit(regs[k]) and k not in loaded)
         evidence = {
@@ -506,12 +549,12 @@ def analyse(img, entries, abi=None, tails=()):
             'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))
                             or not spec['home'] and taken and spilled),
             'other_regs': sorted(x for x in range(1, 26) if entry & bit(x) and x not in regs and x not in NOT_ARGS),
-            'callers': callers[s], 'callers_read_v0': readers[s], 'indirect_calls': g.indirect, 'unresolved': g.opaque,
+            'callers': callers[s], 'callers_read_v0': readers[0][s], 'callers_read_v1': readers[1][s], 'indirect_calls': g.indirect, 'unresolved': g.opaque,
             'frame': frames[s], 'fragment': s in fragment,
         }
         for reg, name in ((V0, 'v0'), (V1, 'v1')):
             exits = list(g.written(reg).values())
-            level = min((x[0] for x in exits), default=0)
+            level = written[s][reg == V1]
             evidence[name] = ('none', 'call', 'read', 'own')[level]
             if name == 'v0' and level == 1:
                 calls[s] = set().union(*(x[1] for x in exits if x[0] == 1))
@@ -579,12 +622,15 @@ def resolve(out, calls):
 
 def returns(ev):
     """(verdict, basis) from how the routine sets v0 and what its callers do with it. A write that nothing reads
-    before the return is a returned value; one that something reads is a scratch register."""
+    before the return is a returned value; one that something reads is a scratch register. A caller that reads v1
+    after the call is read as one that reads v0 would be."""
     reads, calls = ev['callers_read_v0'], ev['callers']
     if ev['v0'] == 'own':
         return 'value', 'v0 is written for the return'
     if reads:
         return ('value', 'a caller reads v0') if ev['v0'] != 'none' else ('unsure', 'a caller reads v0 on a path that leaves it unset')
+    if ev['callers_read_v1']:
+        return ('value', 'a caller reads v1') if ev['v1'] != 'none' else ('unsure', 'a caller reads v1 on a path that leaves it unset')
     if ev['v0'] == 'call' and not calls:
         return 'unsure', 'v0 comes from a call and nothing calls it'
     return 'void', 'no caller reads v0' if calls else 'v0 is unset or scratch'
