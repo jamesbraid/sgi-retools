@@ -350,7 +350,7 @@ def facts_of(data):
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
     '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 150},
     '0dbd5d5f7027e380': {('routine', True): 209, ('routine', False): 27, ('data', True): 1267, ('data', False): 236},
-    '024d2f28b526933e': {('routine', True): 421, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
+    '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
     'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 1822, ('data', False): 281},
 }
 
@@ -513,6 +513,17 @@ class RealControllers(unittest.TestCase):
                          ('1.4.2', 20010322111315, 1017936, 0x6a09c))
 
 
+class RealLayout(unittest.TestCase):
+    @classmethod
+    def made(cls, sha):
+        from prom import build
+        out, _ = build.build(load(sha), 'image', None, [], None)
+        return json.loads(out['image.code.json']), json.loads(out['image.prom.json'])
+
+    def test_the_io6_entry_is_its_first_routine(self):
+        code, prom = self.made(IO6_6156)
+        self.assertEqual(code['functions'][0]['address']['address'], '0xc000000011c00140')
+
 class RealWidths(unittest.TestCase):
     def counts(self, sha):
         from prom import build
@@ -527,7 +538,7 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['int'], got['long']), (334, 3565))
+        self.assertEqual((got['int'], got['long']), (334, 3566))
         self.assertNotIn('long', self.counts(O2_418))
 
 

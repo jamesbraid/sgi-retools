@@ -34,8 +34,12 @@ def units(an, alone=False):
         parsed = elf.parse(data) if data[:4] == b'\x7fELF' else None
         if parsed:
             loads, syms = parsed
-            for va, body, _ in loads:
-                out.append((binary.Unit(seg.name, va, body, None), syms))
+            head, lead = elf.headers(data), elf.head_end(data)
+            code = [p for p in head[1] if p[0] == elf.PT_LOAD and p[4]] if head else []
+            for n, (va, body, _) in enumerate(loads):
+                entry = head[0] - va if head and head[0] - va in range(len(body)) else None
+                skip = lead if len(code) == len(loads) and code[n][2] == 0 else 0      # the file's own headers lead this load
+                out.append((binary.Unit(seg.name, va, body, [(skip, len(body))] if skip else None, entry), syms))
             continue
         code = [r for r in seg.regions if r['kind'] == 'code']
         if seg.regions and code:
@@ -130,7 +134,7 @@ def analyse_unit(img, idx, symtab, segment='', fixes=()):
     """(functions, matcher, {offset: (name, size, kind)} of the image's own symbols, corrections the boundary checker
     made) for one image, with the corrections for its segment applied; on an image made alone the checker's own findings
     are applied until it has none."""
-    funcs = binary.analyse(img, binary.find_functions(img, [0] if img.base & 0xfffff == 0 else []))
+    funcs = binary.analyse(img, binary.find_functions(img, ([0] if img.base & 0xfffff == 0 else []) + [e for e in [img.unit.entry] if e is not None]))
     funcs = corrections.apply(img, funcs, fixes, segment)
     found = []
     if img.alone:

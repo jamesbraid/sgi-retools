@@ -60,6 +60,22 @@ def headers(data):
     return entry, out
 
 
+def head_end(data):
+    """Byte offset where the headers of the big-endian ELF file at the start of data end: its program header table and the
+    non-loadable segments (notes, options) that follow it in a run. 0 when data is no such file."""
+    got = headers(data)
+    if got is None:
+        return 0
+    wide = data[4] == 2
+    phoff, = struct.unpack('>Q', data[32:40]) if wide else struct.unpack('>I', data[28:32])
+    size, num = struct.unpack('>HH', data[54:58] if wide else data[42:46])
+    end = phoff + size * num
+    for t, _, off, _, fsz in sorted((p for p in got[1] if p[0] != PT_LOAD), key=lambda p: p[2]):
+        if 0 <= off - end < 16:
+            end = max(end, off + fsz)
+    return end
+
+
 def _symbols(data, wide, shoff, shentsize, shnum):
     if not shoff or shoff + shentsize * shnum > len(data):
         return []

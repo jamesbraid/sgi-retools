@@ -10,7 +10,7 @@ MASK32 = 0xffffffff
 BAL_REACH = 1024        # words of a bal's target that may precede its return
 MAX_NOPS = 8            # zero words in a row that a routine may hold: more is padding between routines
 BAL_WINDOW = 8          # words either side of a bal that must decode for its target to count as a routine
-Unit = namedtuple('Unit', 'segment base data code')       # code: [(lo, hi)] byte offsets, or None for all of it
+Unit = namedtuple('Unit', 'segment base data code entry', defaults=(None,))       # code: [(lo, hi)] byte offsets, or None for all of it; entry: byte offset a file's header names as where it starts running
 Func = namedtuple('Func', 'start size strings calls consts pos tail', defaults=(False,))
 
 

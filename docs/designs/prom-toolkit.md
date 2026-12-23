@@ -388,7 +388,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   block (`link_exact`, `end` `program-header`) with the file's own address, offset and size, the file's entry point
   is a routine, and the file's headers before it hold no code. A call resolves through a block only when the call
   is inside it, and a call that lands in a branch's delay slot or among words that are not instructions starts no
-  routine. A file that is already at its load address is the unit, not a block.
+  routine. A file that is already at its load address is the unit, not a block. A big-endian ELF file that is the whole
+  segment gives the unit its entry point as a routine and its headers, and the non-loadable segments that follow them,
+  as bytes that hold no code.
 - `measure` runs `build` in memory and counts how its code file matches another code file of the same image,
   such as the one a corrections file made: routine starts and sizes, prototypes (a heldout file beside either is
   counted), names, and data regions with their writable flags, including the regions where one says read-only and
