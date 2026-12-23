@@ -22,7 +22,7 @@ python3 $T/mips_synthetic.py write "$out/in"
 python3 ghidra/processors/ia64/tests/synthetic.py write-walk "$out/in"
 # The scripts under test, with the check's own scripts beside them: the helper classes are only visible to
 # scripts in their own directory, and the rest of tests/ needs classes that are not on the script path.
-cp ghidra/scripts/*.java $T/FixtureSetup.java $T/WalkDump.java $T/BudgetProbe.java $T/HandProbe.java "$out/scripts"
+cp ghidra/scripts/*.java $T/FixtureSetup.java $T/WalkDump.java $T/BudgetProbe.java $T/BudgetOptionsProbe.java $T/HandProbe.java "$out/scripts"
 
 # One headless run per fixture: the walks, then the scripts whose output is compared with a golden or a walk.
 run='proj=$(mktemp -d); cd /work
@@ -45,8 +45,12 @@ run='proj=$(mktemp -d); cd /work
         RE_DECOMPILE_BUDGET=200,50,1024 analyzeHeadless "$proj" budget$n -import in/mips.bin -loader BinaryLoader \
             -loader-baseAddr 0xbfc00000 -processor MIPS:BE:64:64-32addr -noanalysis -scriptPath /work/scripts \
             -postScript FixtureSetup.java in/mips-functions.tsv -postScript BudgetProbe.java /work/budget$n.tsv \
-            -deleteProject > /work/headless-budget$n.txt 2>&1
+            -postScript BudgetOptionsProbe.java /work/budget-options$n.txt -deleteProject > /work/headless-budget$n.txt 2>&1
     done
+    # The defaults: open() sends no options, so the readonly setting comes from the decompiler itself.
+    analyzeHeadless "$proj" budgetdef -import in/mips.bin -loader BinaryLoader -loader-baseAddr 0xbfc00000 \
+        -processor MIPS:BE:64:64-32addr -noanalysis -scriptPath /work/scripts \
+        -postScript BudgetOptionsProbe.java /work/budget-options-default.txt -deleteProject > /work/headless-budgetdef.txt 2>&1
     # Hand functions: set before analysis, and put back after it.
     m="-import in/mips.bin -loader BinaryLoader -loader-baseAddr 0xbfc00000 -processor MIPS:BE:64:64-32addr -noanalysis -scriptPath /work/scripts"
     analyzeHeadless "$proj" hpre $m -preScript ReHandFunctions.java in/hand-pair.json \
@@ -74,7 +78,7 @@ one() {  # one DIR
     $engine start -a "$cid" >/dev/null 2>&1 || true
     for f in mips-calls.tsv mips-accesses.tsv mips-edges.tsv mips-sites.tsv mips-stores.tsv mips-helper.tsv headless-mips.txt \
              ia64-calls.tsv ia64-accesses.tsv ia64-edges.tsv ia64-sites.tsv ia64-stores.tsv ia64-helper.tsv headless-ia64.txt \
-             budget1.tsv budget2.tsv hand.tsv headless-hand-drop.txt export/functions.jsonl export-ia64/functions.jsonl \
+             budget1.tsv budget2.tsv budget-options1.txt budget-options2.txt budget-options-default.txt hand.tsv headless-hand-drop.txt export/functions.jsonl export-ia64/functions.jsonl \
              xref-mips/xref-functions.jsonl xref-mips/xref-sites.jsonl xref-mips/xref-strings.jsonl \
              xref-ia64/xref-functions.jsonl xref-ia64/xref-sites.jsonl xref-ia64/xref-strings.jsonl; do
         $engine cp "$cid:/work/$f" "$1/$f" || { echo "FAIL: Ghidra wrote no $f"; $engine rm -f "$cid" >/dev/null 2>&1; exit 1; }

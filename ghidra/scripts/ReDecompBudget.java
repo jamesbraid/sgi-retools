@@ -57,15 +57,13 @@ public final class ReDecompBudget {
     /** An open decompiler on the program with the limits set, or null if it would not open. */
     public DecompInterface open(Program program) {
         DecompInterface di = new DecompInterface();
-        // A new options object resets every other option too, so send one only for non-default limits.
-        if (maxInstructions != MAX_INSTRUCTIONS || maxPayloadMb != MAX_PAYLOAD_MB
-                || maxJumpTableEntries != MAX_JUMPTABLE_ENTRIES) {
-            DecompileOptions options = new DecompileOptions();
-            options.setMaxInstructions(maxInstructions);
-            options.setMaxPayloadMBytes(maxPayloadMb);
-            options.setMaxJumpTableEntries(maxJumpTableEntries);
-            di.setOptions(options);
-        }
+        // Bare defaults run with Respect Read-Only Flags off, which the GUI and analysis do not; take the program's.
+        DecompileOptions options = new DecompileOptions();
+        options.grabFromProgram(program);
+        options.setMaxInstructions(maxInstructions);
+        options.setMaxPayloadMBytes(maxPayloadMb);
+        options.setMaxJumpTableEntries(maxJumpTableEntries);
+        di.setOptions(options);
         return di.openProgram(program) ? di : null;
     }
 

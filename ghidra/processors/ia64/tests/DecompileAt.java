@@ -46,6 +46,10 @@ public class DecompileAt extends GhidraScript {
 			runScript("IA64Signatures.java", java.util.Arrays.copyOfRange(a, first, a.length));
 		}
 		DecompInterface d = new DecompInterface();
+		// Respect Read-Only Flags as the GUI does; a bare DecompInterface turns it off.
+		DecompileOptions options = new DecompileOptions();
+		options.grabFromProgram(currentProgram);
+		d.setOptions(options);
 		d.openProgram(currentProgram);
 		for (int i = first; i < a.length; i++) {
 			Function f = getFunctionAt(toAddr(a[i]));

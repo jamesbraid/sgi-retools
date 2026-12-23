@@ -319,6 +319,10 @@ public class KonaTypes extends GhidraScript {
 			byOff.merge(v, nm, (a, b) -> a + ";" + b);
 		}
 		DecompInterface di = new DecompInterface();
+		// Respect Read-Only Flags as the GUI does; a bare DecompInterface turns it off.
+		DecompileOptions options = new DecompileOptions();
+		options.grabFromProgram(currentProgram);
+		di.setOptions(options);
 		di.openProgram(currentProgram);
 		Listing listing = currentProgram.getListing();
 		int n = 0;

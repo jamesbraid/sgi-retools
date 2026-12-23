@@ -499,8 +499,13 @@ def check_budget(out):
     if not same:
         bad = 1
         print('FAIL two runs gave different statuses')
+    for name in ('budget-options1.txt', 'budget-options2.txt', 'budget-options-default.txt'):
+        opts = open(os.path.join(out, name)).read().strip()
+        if opts != 'respectReadOnly\ttrue':
+            bad = 1
+            print('FAIL %s: want respect read-only on, got %r' % (name, opts))
     if not bad:
-        print('PASS budget: the long function fails on budget, the switch is partial, two runs agree')
+        print('PASS budget: the long function fails on budget, the switch is partial, two runs agree, read-only respected')
     return bad
 
 
