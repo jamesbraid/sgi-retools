@@ -362,9 +362,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   of the schema). A word is listed when it is not an instruction, is spelled as an address of its unit's kind and lands
   on a routine start (`routine`) or inside a data row of the code file (`data`). `sure` is true only for an entry of
   a table (three or more listed words of one kind a constant stride apart, at most 64 bytes) or a word that code loads
-  from its constant address (or through a saved register that starts at a constant and only steps by a constant, as a
-  loop over a table does: then the words from the first up to the first that is no pointer) and then calls or jumps
-  through or reads or writes through, or a word that code loads from its constant address whose value is exactly a
+  from its constant address (or through a saved register that starts at a constant, also when the delay slot of the only
+  branch into the loop sets it up, and only steps by a constant, as a loop over a table does: then the words from the
+  first up to the first that is no pointer) and then calls or jumps through or reads or writes through, or a word that code loads from its constant address whose value is exactly a
   routine start; `why` says which, or what is missing. The build prints how many doubtful pointers aim at a routine
   start (a relink leaves those unrelocated) and whether each is alone or in a run of two. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
   values that land inside a routine rather than on its start (except as below), pointers into another segment, and

@@ -34,6 +34,12 @@ def _spelled(img, v, wide):
     return v >> 29 in (4, 5)
 
 
+def _after_jump(words, i):
+    """True when word i follows an unconditional branch or jump and its delay slot, so no instruction falls into it."""
+    w = words[i - 2] if i >= 2 else 0xffffffff
+    return w >> 26 == 2 or w >> 26 == 4 and (w >> 21) & 31 == (w >> 16) & 31 or w >> 26 == 0 and w & 63 == 8
+
+
 def _uses(img, low, high, executed, loads, wide):
     """{word address: [(kind, instruction address)]}: where the routine f loads the word at a constant address
     (lw, lwu or ld at the width the unit holds a pointer in) and uses the result as a call or jump target
@@ -45,18 +51,25 @@ def _uses(img, low, high, executed, loads, wide):
     reg, ptr = ({28: img.gp & mask} if img.gp is not None else {}), {}
     out = defaultdict(list)
     const, step, other, through = defaultdict(set), defaultdict(set), set(), []      # what each register is set to in the routine
-    stops = set()
+    stops, edges, branch, saved = set(), defaultdict(int), {}, {}
+    dispatch = False
     for i in range(low, high):
         w = words[i]
         op = w >> 26
         if i in executed and (op in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or op == 1 and (w >> 16) & 31 in (0, 1, 2, 3)):
             stops.add(i + 1 + _simm(w))
+            edges[i + 1 + _simm(w)] += 1
+            branch[i] = i + 1 + _simm(w)
+        dispatch = dispatch or i in executed and op == 0 and w & 63 == 8 and (w >> 21) & 31 != 31
     clear, prev = -1, -2
     for i in sorted(x for x in executed if low <= x < high):
         if i != prev + 1 or i in stops:
             for r in [r for r in reg if r != 28]:
                 del reg[r]
             ptr.clear()
+            if i in saved and edges[i] == 1 and not dispatch and _after_jump(words, i):
+                reg.update(saved[i][0])     # the branch is the only way in: its delay slot's results are known here
+                ptr.update(saved[i][1])
         prev = i
         if i == clear:
             for r in [r for r in list(reg) + list(ptr) if r not in (16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30, 31)]:
@@ -113,6 +126,8 @@ def _uses(img, low, high, executed, loads, wide):
                 ptr[dest] = newptr
         if kind == 'call':
             clear = i + 2
+        if i - 1 in branch and branch[i - 1] > i:
+            saved[branch[i - 1]] = (dict(reg), dict(ptr))
     walks = {r: (next(iter(const[r])), next(iter(step[r]))) for r in KEPT if r not in other and len(const[r]) == 1 and len(step[r]) == 1}
     for key in [k for k in out if isinstance(k, tuple)]:
         evs = out.pop(key)
