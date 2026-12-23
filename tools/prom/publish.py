@@ -13,7 +13,7 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate, validate_pointers
-from .symbols import code_document, corrections, linked_regions, pointers, protos, provenance, source
+from .symbols import code_document, corrections, datarows, linked_regions, pointers, protos, provenance, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
@@ -123,7 +123,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
         if bad:
             raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
-    ptrs, _ = pointers.find(an, code)
+    ptrs, _ = datarows.complete(an, code, stats, prom['tables']) if parsed else pointers.find(an, code)
     validate_pointers(ptrs)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
            name + '.pointers.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in ptrs)}

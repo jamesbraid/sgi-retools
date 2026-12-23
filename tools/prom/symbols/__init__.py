@@ -89,6 +89,13 @@ def settle(imgs):
         img.links = linked.detect(img)
 
 
+def data_span(an, img, segment, code_end):
+    """(low, high) address range of a unit's data: from the end of its last routine to the end of its bytes and the zero-filled
+    data after them, which stops where another segment of the image is loaded."""
+    others = [s.load for s in an.segments if s.load and s.name != segment and s.load > img.base]
+    return code_end, min(img.base + img.size + regions.BSS, min(others, default=1 << 64))
+
+
 def linked_regions(an):
     """{segment name: [region]} for the blocks of an Analysis that its code copies to RAM and runs there, from the same
     detection as the code file's linked list. A region is where the block runs (address), where its bytes are in the
@@ -198,12 +205,10 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         objects += [e for _, e in sorted(data, key=lambda x: x[0])]
         if facts is not None:
             found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
-            others = [s.load for s in an.segments if s.load and s.name != seg and s.load > img.base]
             refs = regions.gather(img, funcs)
+            span = data_span(an, img, seg, img.base + max(f.start + f.size for f in funcs))
             stat.update(abi=used, evidence={img.base + 4 * k: v for k, v in found.items()}, refs=refs,
-                        regions=regions.find(img, funcs, img.base + max(f.start + f.size for f in funcs),
-                                             min(img.base + img.size + regions.BSS, min(others, default=1 << 64)),
-                                             [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size], refs))
+                        regions=regions.find(img, funcs, *span, [(img.base + off, d.size, d.name) for off, d in m.data.items() if d.size], refs))
         stats.append(stat)
     doc = {'schema': 'sgi-prom', 'version': 1, 'kind': 'code', 'tool': {'name': 'promkit', 'revision': revision},
            'image': {'sha256': an.sha256, 'file': file},

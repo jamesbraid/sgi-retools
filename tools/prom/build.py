@@ -12,7 +12,7 @@ from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate, validate_pointers
-from .symbols import code_document, linked_regions, pointers, protos, protosrc, shipped, source
+from .symbols import code_document, datarows, linked_regions, pointers, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -69,7 +69,7 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
     validate(code)
     findings, skipped = prototype_findings(protosrc.Tree(*trees), header, code, stats) if trees else ([], {})
-    ptrs, ptr_left = pointers.find(an, code, alone=True)
+    ptrs, ptr_left = datarows.complete(an, code, stats, prom['tables'], alone=True)
     validate_pointers(ptrs)
     types = used_types(f['prototype'] for f in code['functions'] if 'prototype' in f)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),

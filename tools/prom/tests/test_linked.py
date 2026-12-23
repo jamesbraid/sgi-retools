@@ -139,7 +139,7 @@ class Locate(unittest.TestCase):
         img, block, _ = image()
         starts = set(binary.find_functions(img, [0]))
         for k in (1, 2, 3):
-            self.assertEqual(pointers._target(img, LINK + OFFS[k], False, starts, []), ('routine', BASE + block + OFFS[k], BASE + block + OFFS[k]))
+            self.assertEqual(pointers._target(img, LINK + OFFS[k], False, starts, []), ('routine', BASE + block + OFFS[k], BASE + block + OFFS[k], False))
         self.assertIsNone(pointers._target(img, LINK + OFFS[COUNT], False, starts, []))
 
     def test_a_link_address_the_unit_never_builds_is_not_located(self):

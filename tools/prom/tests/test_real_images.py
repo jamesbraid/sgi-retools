@@ -348,10 +348,10 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 193, ('routine', False): 13, ('data', False): 1},
-    '0dbd5d5f7027e380': {('routine', True): 201, ('routine', False): 35, ('data', True): 11, ('data', False): 36},
-    '024d2f28b526933e': {('routine', True): 419, ('routine', False): 76, ('data', True): 21, ('data', False): 108},
-    'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 12, ('data', False): 31},
+    '11230c353cb14fcc': {('routine', True): 194, ('routine', False): 12, ('data', True): 627, ('data', False): 150},
+    '0dbd5d5f7027e380': {('routine', True): 209, ('routine', False): 27, ('data', True): 1267, ('data', False): 236},
+    '024d2f28b526933e': {('routine', True): 421, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
+    'd74b4b7ef9c11c66': {('routine', True): 370, ('routine', False): 21, ('data', True): 1822, ('data', False): 281},
 }
 
 
@@ -377,7 +377,7 @@ class RealPointers(unittest.TestCase):
                 self.assertIn(r['target_row'], starts if r['target_kind'] == 'routine' else drows, prefix)
                 self.assertTrue(r['why'])
                 if r['sure']:
-                    self.assertRegex(r['why'], r'^entry \d+ of \d+ |code at ')
+                    self.assertRegex(r['why'], r'^entry \d+ of \d+ |code at |beside the sure pointer')
             self.assertEqual(counts, want, prefix)
 
 
@@ -529,6 +529,23 @@ class RealWidths(unittest.TestCase):
         got = self.counts(IO6_6156)
         self.assertEqual((got['int'], got['long']), (334, 3565))
         self.assertNotIn('long', self.counts(O2_418))
+
+
+class RealDataRows(unittest.TestCase):
+    def rows(self):
+        from prom import build
+        out, _ = build.build(load(O2_418), 'image', None, [], None)
+        return {int(r['address']['address'], 16): r for r in json.loads(out['image.code.json'])['data'] if r['address']['segment'] == 'firmware'}
+
+    def test_the_o2_tables_facts_decodes_are_typed_rows_of_their_records(self):
+        rows = self.rows()
+        for addr, typ, size in ((0x81054100, 'void *[84]', 336), (0x810552f4, 'unsigned int[78]', 312), (0x8105fb00, 'unsigned int[90]', 360)):
+            self.assertEqual((rows[addr]['type'], int(rows[addr]['size'], 16)), (typ, size), hex(addr))
+
+    def test_the_o2_data_after_the_code_has_a_row_for_most_of_its_bytes_and_none_overlap(self):
+        rows = sorted((a, int(r['size'], 16)) for a, r in self.rows().items())
+        self.assertFalse([1 for (a, n), (b, _) in zip(rows, rows[1:]) if a + n > b])
+        self.assertGreater(sum(n for a, n in rows if 0x81048e70 <= a < 0x8105ffe0), 56000)       # of 94576 bytes, 27150 before
 
 
 if __name__ == '__main__':

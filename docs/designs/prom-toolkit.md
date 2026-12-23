@@ -363,6 +363,17 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   strings no data row covers. `publish` writes the same file for each image. A pointer to code that runs at another
   address (below) is listed when the image builds that block's link address as a constant: `target` is the stored
   value and `target_row` the routine's address in the image.
+  A word that aims at the unit's data (from the end of its last routine to the end of its bytes and the zero-filled data
+  after them) outside every data row is a candidate too, with `target_row` the target itself. It is listed when it is
+  sure (the same rules; a slot beside a sure slot of a table shares its evidence; entries of other kinds may sit between
+  a table's entries) and then the code file gets a data row there, `data_<address>`, up to the next row, pointer target
+  or built constant, at most 0x100 bytes; a doubtful one with no row is left out and counted as `at no data row`.
+  The code file's data rows are completed from the bytes: a table that facts decodes is one row of its records
+  (`void *[n]` when every field is a pointer, `unsigned int[n]` when they are words, else bytes), a NUL-terminated
+  string of four or more characters in a gap is a `char[n]` row, and a byte array (a named table or a row above) is
+  `char[n]` when it is text, `void *[n]` when its non-zero words are all sure pointers, and `unsigned short[n]`,
+  `unsigned int[n]` or `unsigned long long[n]` when it is aligned and the code reads it at that width; with no such
+  evidence it stays bytes. A 64-bit unit's words are doublewords.
   Code the image copies to RAM and runs there is linked at the RAM address, so its calls land in no unit. The
   code file lists each such block under `linked` (`address` and `length` in the image, `link_address` where it
   runs) and gives each routine in it a `link_address` beside its `address`, which stays where the bytes are. Nothing

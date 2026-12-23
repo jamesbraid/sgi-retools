@@ -8,7 +8,7 @@ missing. A word inside a routine's range that no instruction reaches (a literal 
 loads it."""
 from collections import defaultdict
 
-from . import prepare, settle, units
+from . import data_span, prepare, settle, units
 from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
 from .bounds import _simm
 from .regions import _decode
@@ -98,41 +98,49 @@ def _value(img, i, wide):
     return img.words[i] << 32 | img.words[i + 1] if wide else img.words[i]
 
 
-def _target(img, v, wide, starts, rdata):
-    """(kind, row address, target address) of the routine start or data row the stored value v aims at, else None."""
+def _target(img, v, wide, starts, rdata, span=None):
+    """(kind, row address, target address, fresh) of the routine start or data row the stored value v aims at, else None.
+    With span (low, high), the unit's data and zero-filled data, a value that aims there outside every row is a data
+    target with no row yet: fresh is true and the row address is the target."""
     if v <= 0x10000 or not _spelled(img, v, wide):
         return None
     off = img.locate(v)
     if off is None:
-        return None
+        at = v if v >> 32 == img.base >> 32 else None
+        return ('data', at, at, True) if span and at is not None and span[0] <= at < span[1] else None
     if off in starts:
-        return 'routine', img.base + off, img.base + off
+        return 'routine', img.base + off, img.base + off, False
     k = next((a for a, n in rdata if a <= img.base + off < a + n), None)
-    return None if k is None else ('data', k, img.base + off)
+    if k is not None:
+        return 'data', k, img.base + off, False
+    return ('data', img.base + off, img.base + off, True) if span and span[0] <= img.base + off < span[1] else None
 
 
 def _tables(order, cands, width):
     """{word offset: (position, length, stride, first offset)} for the runs of MIN_TABLE or more candidates of one kind a
-    constant stride (at most MAX_STRIDE) apart."""
-    out, j = {}, 0
-    while j < len(order):
-        k = j + 1
-        d = order[k] - order[j] if k < len(order) else 0
-        kind = cands[order[j]][1]
-        if width <= d <= MAX_STRIDE and cands[order[k]][1] == kind:
-            while k + 1 < len(order) and order[k + 1] - order[k] == d and cands[order[k + 1]][1] == kind:
-                k += 1
-            if k - j + 1 >= MIN_TABLE:
-                out.update((a, (n + 1, k - j + 1, d, order[j])) for n, a in enumerate(order[j:k + 1]))
-                j = k + 1
+    constant stride (at most MAX_STRIDE) apart, with no other candidate of that kind between two entries. Candidates of
+    another kind may sit between them, as in a table of records that hold a routine and a data pointer each."""
+    out, nxt, last = {}, {}, {}
+    for off in reversed(order):
+        nxt[off] = last.get(cands[off][1])
+        last[cands[off][1]] = off
+    for d in range(width, MAX_STRIDE + 1, width):      # the smallest stride claims an entry first
+        for off in order:
+            if off in out:
                 continue
-        j += 1
+            chain = [off]
+            while nxt[chain[-1]] == chain[-1] + d and chain[-1] + d not in out:
+                chain.append(chain[-1] + d)
+            if len(chain) >= MIN_TABLE:
+                out.update((a, (n + 1, len(chain), d, off)) for n, a in enumerate(chain))
     return out
 
 
-def find(an, doc, alone=False):
+def find(an, doc, alone=False, fresh=None):
     """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
-    out because they aim inside a routine rather than at its start ({'inside a routine': n})."""
+    out because they aim inside a routine rather than at its start ({'inside a routine': n}). With a list as fresh, a word
+    that aims at the unit's data outside every data row is a candidate too; the ones that are sure add (segment, address)
+    of their target to it, and the others are left out ({'at no data row': n})."""
     rows, left = [], defaultdict(int)
     ready = [(unit, prepare(unit, None, alone)) for unit, _ in units(an, alone)]
     settle([img for _, img in ready if img])
@@ -145,6 +153,7 @@ def find(an, doc, alone=False):
                        if f['address']['segment'] == seg and f.get('size'))
         starts = {s for s, _ in funcs}
         rdata = sorted((int(r['address']['address'], 16), int(r['size'], 16)) for r in doc.get('data', []) if r['address']['segment'] == seg)
+        span = data_span(an, img, seg, img.base + max((s + z for s, z in funcs), default=0)) if fresh is not None else None
         executed, spans, entry = set(), [], {s // 4 for s in starts}
         for s, z in funcs:
             seen = {i for i in img.flow.reach(s // 4, entry)[0] if s // 4 <= i < (s + z) // 4}
@@ -162,17 +171,18 @@ def find(an, doc, alone=False):
         for i in range(0, len(img.words) - step + 1, step):
             if i in executed or any(j in executed for j in range(i, i + step)):
                 continue
-            hit = _target(img, _value(img, i, wide), wide, starts, rdata)
+            hit = _target(img, _value(img, i, wide), wide, starts, rdata, span)
             if hit is None:
                 v = _value(img, i, wide)
                 off = img.locate(v) if v > 0x10000 and _spelled(img, v, wide) else None
                 left['inside a routine'] += off is not None and any(s < off < s + z for s, z in funcs)
             elif not pool[i] or img.base + 4 * i in loads:      # a word among the instructions counts only when code loads it
-                cands[4 * i] = (_value(img, i, wide), *hit)
+                cands[4 * i] = (_value(img, i, wide), *hit[:3], hit[3])
         order = sorted(cands)
         table = _tables(order, cands, width)
+        proof = {}
         for off in order:
-            v, tk, row, _ = cands[off]
+            v, tk, row, _, new = cands[off]
             addr = img.base + off
             facts = []
             if off in table:
@@ -182,6 +192,18 @@ def find(an, doc, alone=False):
             if ev:
                 facts.append('code at %s loads it and %s' % (ev[0][1], {'call': 'calls through it', 'jump': 'jumps through it',
                                                                             'base': 'reads or writes through it'}[ev[0][0]]))
+            proof[off] = facts
+        for off in order:       # a slot beside a sure one, in a table of three or more, shares its evidence
+            if not proof[off]:
+                side = next((o for o in (off - width, off + width) if proof.get(o) and cands[o][1] == cands[off][1] and o in table), None)
+                if side is not None:
+                    proof[off] = ['beside the sure pointer at %s' % _hex(img.base + side)]
+        for off in order:
+            v, tk, row, _, new = cands[off]
+            addr, facts = img.base + off, proof[off]
+            if new and not facts:
+                left['at no data row'] += 1
+                continue
             near = (off - width in cands) + (off + width in cands)
             what = 'a routine start' if tk == 'routine' else 'inside a data row'
             if facts:
@@ -192,6 +214,8 @@ def find(an, doc, alone=False):
                 why = 'value is %s; the next word is a pointer too, but that is a run of two and no code loads it' % what
             else:
                 why = 'value is %s; no table around it and no code loads it' % what
+            if new:
+                fresh.append((seg, row))
             rows.append({'segment': seg, 'address': _hex(addr), 'width': width, 'target': _hex(v), 'target_kind': tk, 'target_row': _hex(row),
                          'sure': bool(facts), 'in_code': bool(pool[off // 4]), 'why': why})
     rows.sort(key=lambda r: (r['segment'], int(r['address'], 16)))
