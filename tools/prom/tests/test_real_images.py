@@ -578,6 +578,24 @@ class RealWordTables(unittest.TestCase):
             self.assertEqual(bad, [], sha)
 
 
+class RealPointerRows(unittest.TestCase):
+    NARROW = ('unsigned int', 'unsigned short', 'unsigned char')
+
+    def test_no_sure_8_byte_pointer_sits_in_a_row_of_narrow_elements_in_a_64_bit_prom(self):
+        from prom import build
+        find('')
+        for sha in (IP27_6156, IO6_6156, next((x for x in _found if x.startswith('d74b4b7ef9c11c66')), None)):
+            if sha is None:
+                raise unittest.SkipTest('IP35 6.210 not found under RETOOLS_PROM_IMAGES')
+            out, _ = build.build(load(sha), 'image', None, [], None)
+            rows = sorted((int(r['address']['address'], 16), int(r['address']['address'], 16) + int(r['size'], 16), r['type'])
+                          for r in json.loads(out['image.code.json'])['data'])
+            sure = [int(r['address'], 16) for r in json.loads(out['image.pointers.json']) if r['sure'] and r['width'] == 8]
+            self.assertGreater(len(sure), 1000, sha)
+            bad = [hex(a) for a in sure for x, y, t in rows if x <= a < y and t.partition('[')[0] in self.NARROW]
+            self.assertEqual(bad, [], sha)
+
+
 class RealWidths(unittest.TestCase):
     def counts(self, sha):
         from prom import build

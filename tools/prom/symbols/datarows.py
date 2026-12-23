@@ -131,6 +131,76 @@ def word_tables(img, rows, access, bases, limit):
     return out
 
 
+NARROW = ('unsigned int', 'unsigned short', 'unsigned char')   # element types a 64-bit pointer would straddle
+
+
+def fit_pointers(img, addr, size, typ, ptrs):
+    """[(address, size, type)] that replace a row of narrow elements holding 8-byte pointers (ptrs: addresses of the sure
+    ones), or None when it holds none. A run of pointer slots, with the zero slots between them, becomes void *[n]; the
+    stretches between runs keep the row's element type, so no element straddles a pointer."""
+    elem = typ.partition('[')[0]
+    if elem not in NARROW:
+        return None
+    first = -(-addr // 8) * 8
+    slots = [a for a in range(first, addr + size - 7, 8)]
+    if not any(a in ptrs for a in slots):
+        return None
+    zero = lambda a: not any(img.data[a - img.base:a - img.base + 8])
+    kind = ['P' if a in ptrs else 'Z' if zero(a) else 'O' for a in slots]
+    for i, k in enumerate(kind):        # a zero slot counts as a pointer only between two pointers
+        if k == 'Z':
+            j, m = i, i
+            while j >= 0 and kind[j] == 'Z':
+                j -= 1
+            while m < len(kind) and kind[m] == 'Z':
+                m += 1
+            kind[i] = 'p' if j >= 0 and m < len(kind) and kind[j] in 'Pp' and kind[m] == 'P' else 'O'
+    runs, at = [], addr
+    for a, k in zip(slots, kind):
+        k = 'P' if k in 'Pp' else 'O'
+        if k == 'P' and (not runs or runs[-1][0] != 'P' or runs[-1][2] != a):
+            if a > at:
+                runs.append(('O', at, a))
+            runs.append(('P', a, a + 8))
+        elif k == 'P':
+            runs[-1] = ('P', runs[-1][1], a + 8)
+        at = a + 8 if k == 'P' else at
+    if at < addr + size:
+        runs.append(('O', at, addr + size))
+    width = {'unsigned int': 4, 'unsigned short': 2, 'unsigned char': 1}[elem]
+    out = []
+    for k, a, e in runs:
+        n = (e - a) // (8 if k == 'P' else width)
+        out.append((a, e - a, ('void *' if n == 1 else 'void *[%d]' % n) if k == 'P' else elem if n == 1 else '%s[%d]' % (elem, n)))
+    return out
+
+
+def refit(doc, ready, refs, found):
+    """True when it replaced a data row whose narrow elements straddle a sure 8-byte pointer of found (the pointer rows)
+    with the rows fit_pointers gives. The first piece keeps the row's name; the others take placeholder names, or the
+    name and the piece's offset."""
+    sure = defaultdict(set)
+    for r in found:
+        if r['sure'] and r['width'] == 8:
+            sure[r['segment']].add(int(r['address'], 16))
+    imgs = {unit.segment: img for unit, img in ready if img is not None}
+    changed, out = False, []
+    for r in doc['data']:
+        seg, a, z = r['address']['segment'], int(r['address']['address'], 16), int(r['size'], 16)
+        pieces = fit_pointers(imgs[seg], a, z, r['type'], sure[seg]) if seg in imgs and r['name_kind'] != 'own' and sure[seg] else None
+        if pieces is None:
+            out.append(r)
+            continue
+        changed = True
+        for b, n, typ in pieces:
+            name = r['name'] if b == a else 'data_%08x' % b if r['name_kind'] == 'placeholder' else '%s_%x' % (r['name'], b - a)
+            row = {'address': {'segment': seg, 'address': '0x%x' % b}, 'size': '0x%x' % n, 'type': typ, 'name': name, 'name_kind': r['name_kind']}
+            flag = refs[seg].writable(b, n, False) if seg in refs else None
+            out.append(row if flag is None else dict(row, writable=flag))
+    doc['data'] = sorted(out, key=lambda r: (r['address']['segment'], int(r['address']['address'], 16)))
+    return changed
+
+
 def complete(an, doc, stats, tables, alone=False):
     """(pointer rows, left) for the code document, whose data list it extends in place: rows at the targets of the pointers the
     image stores to its data, typed rows for the tables, strings in the gaps and element types. tables is the prom
@@ -220,4 +290,6 @@ def complete(an, doc, stats, tables, alone=False):
                     r['type'] = typ
     doc['data'] = sorted((r for rs in rows.values() for r in rs), key=lambda r: (r['address']['segment'], int(r['address']['address'], 16)))
     rows, final = pointers.find(an, doc, alone)
+    while refit(doc, ready, refs, rows):
+        rows, final = pointers.find(an, doc, alone)
     return rows, dict(final, **{k: v for k, v in left.items() if k == 'at no data row'})

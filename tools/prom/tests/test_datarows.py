@@ -132,5 +132,32 @@ class WordTables(unittest.TestCase):
         self.assertFalse([a for a, r in self.rows.items() if r['type'].startswith('char[') and BASE + self.at['one'] <= a < BASE + self.at['mixed']])
 
 
+class FitPointers(unittest.TestCase):
+    BASE = 0xc000000011c00000
+
+    def fit(self, words, typ, ptrs, start=0):
+        data = b''.join(struct.pack('>I', w) for w in words)
+        img = type('Img', (), {'base': self.BASE, 'data': data})()
+        return datarows.fit_pointers(img, self.BASE + start, len(data) - start, typ, {self.BASE + p for p in ptrs})
+
+    def test_a_row_of_pointers_and_other_words_splits_at_the_pointers(self):
+        got = self.fit([0, 0x10, 0, 0x20, 5, 6, 0, 0x30], 'unsigned int[8]', [0, 8, 24])
+        self.assertEqual(got, [(self.BASE, 16, 'void *[2]'), (self.BASE + 16, 8, 'unsigned int[2]'), (self.BASE + 24, 8, 'void *')])
+
+    def test_a_zero_slot_between_two_pointers_joins_them_and_one_at_the_edge_does_not(self):
+        got = self.fit([0, 0x10, 0, 0, 0, 0x20, 0, 0], 'unsigned int[8]', [0, 16])
+        self.assertEqual(got, [(self.BASE, 24, 'void *[3]'), (self.BASE + 24, 8, 'unsigned int[2]')])
+        self.assertEqual(self.fit([0, 0, 0, 0x20], 'unsigned int[4]', [8]), [(self.BASE, 8, 'unsigned int[2]'), (self.BASE + 8, 8, 'void *')])
+
+    def test_a_row_that_starts_off_a_slot_keeps_its_head_as_words(self):
+        got = self.fit([5, 7, 0, 0x10, 9], 'unsigned int[4]', [8], start=4)
+        self.assertEqual(got, [(self.BASE + 4, 4, 'unsigned int'), (self.BASE + 8, 8, 'void *'), (self.BASE + 16, 4, 'unsigned int')])
+
+    def test_rows_without_a_sure_pointer_or_of_wide_or_text_elements_are_left_alone(self):
+        self.assertIsNone(self.fit([1, 2, 3, 4], 'unsigned int[4]', []))
+        self.assertIsNone(self.fit([0, 0x10, 0, 0x20], 'unsigned long long[2]', [0, 8]))
+        self.assertIsNone(self.fit([0, 0x10, 0, 0x20], 'char[16]', [0, 8]))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -375,7 +375,10 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   string of four or more characters in a gap is a `char[n]` row, and a byte array (a named table or a row above) is
   `char[n]` when it is text, `void *[n]` when its non-zero words are all sure pointers, and `unsigned short[n]`,
   `unsigned int[n]` or `unsigned long long[n]` when it is aligned and the code reads it at that width; with no such
-  evidence it stays bytes. A 64-bit unit's words are doublewords.
+  evidence it stays bytes. A 64-bit unit's words are doublewords. A row of 4-byte or narrower elements never holds
+  a sure 8-byte pointer: it is split into `void *[n]` rows for the pointers (with the zero slots between them) and
+  rows of the original element type for what lies between, the later pieces named `data_<address>` or the row's name
+  and the piece's offset.
   Code the image copies to RAM and runs there is linked at the RAM address, so its calls land in no unit. The
   code file lists each such block under `linked` (`address` and `length` in the image, `link_address` where it
   runs) and gives each routine in it a `link_address` beside its `address`, which stays where the bytes are. Nothing
