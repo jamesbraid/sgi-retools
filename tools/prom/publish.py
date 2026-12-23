@@ -13,7 +13,7 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate, validate_pointers
-from .symbols import code_document, corrections, linked_regions, pointers, protos, source
+from .symbols import code_document, corrections, linked_regions, pointers, protos, provenance, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
@@ -105,7 +105,7 @@ def scan(text, paths, names, label):
             raise PublishError('%s: carries a source file name' % label)
 
 
-def process(row, data, idx, revision, paths, names, family, fixes=(), given=None):
+def process(row, data, idx, revision, paths, names, family, fixes=(), given=None, elfs=()):
     """(entry, {file name: text}) for one image. Raises ContainerError, ValueError or SchemaError on a bad one."""
     an = analyze(data)
     name = os.path.basename(row['name'])
@@ -118,6 +118,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     held = None
     if parsed:
         held, report = protos.finish(code, stats, *parsed)
+        provenance.demote(code, an, idx, elfs)
         bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
         if bad:
             raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
@@ -161,6 +162,11 @@ def load_fixes(fw, family, name, sha256):
         return []
 
 
+def read_bytes(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
@@ -184,6 +190,7 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
     local = hash_dirs((args.images or []) + (args.held or []))
     src = os.path.abspath(args.source)
     idx = source.build(src)
+    elfs = [read_bytes(p) for p in getattr(args, 'symbols', None) or ()]
     paths = {src, target, os.path.expanduser('~'), os.path.abspath('.cache')}
     names = forbidden_names(src)
     wanted = {b.lower() for b in args.board} if args.board else None
@@ -213,7 +220,7 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
             if data is None:
                 entries[key] = dict(base, skipped='not held: unpublished and not found under --images or --held')
                 continue
-            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']), load_facts(fw, family, name))
+            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']), load_facts(fw, family, name), elfs)
         except (ContainerError, ValueError, SchemaError, PublishError, OSError, protos.FactsError) as e:
             entries[key] = dict(base, failed=str(e))
             warn('%s: %s' % (name, e))

@@ -27,6 +27,7 @@ _ESCRE = re.compile(r'\\(x[0-9a-fA-F]+|[0-7]{1,3}|.)', re.S)
 _ASM_FN = re.compile(r'^\s*(?:LEAF|NESTED|ALEAF|XLEAF|ENTRY|STATIC_LEAF|SLEAF|XNESTED)\s*\(\s*([A-Za-z_]\w*)', re.M)
 _REGS = frozenset('zero at v0 v1 a0 a1 a2 a3 a4 a5 a6 a7 t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 s0 s1 s2 s3 s4 s5 s6 s7 s8 k0 k1 gp sp fp ra'.split())
 _ASM_CALL = re.compile(r'^\s*(?:jal|j|bal|jalr)\s+(?:\$?\w+\s*,\s*)?([A-Za-z_]\w*)', re.M)
+_IDENT = re.compile(r'[A-Za-z_]\w*')
 _ASM_STR = re.compile(r'\.ascii[z]?\s+"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -171,10 +172,12 @@ class Index:
         self.str_macros = {}
         self.num_macros = {}
         self.names = set()
+        self.words = set()      # every identifier of the tree's code, comments and strings left out
         self.local = {}
         self.board = None       # board key of the files being added; None for shared code
 
     def add_c(self, text):
+        self.words.update(_IDENT.findall(_strip(text)))
         self.local = local_numbers(text)
         toks = tokens(text)
         for name, v in macros(toks).items():
@@ -277,6 +280,7 @@ class Index:
         local = local_numbers(text)
         text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
         text = '\n'.join(l.split('#', 1)[0] if not l.lstrip().startswith('#') else '' for l in text.split('\n'))
+        self.words.update(_IDENT.findall(text))
         marks = [(m.start(), m.group(1)) for m in _ASM_FN.finditer(text)]
         for i, (pos, name) in enumerate(marks):
             end = marks[i + 1][0] if i + 1 < len(marks) else len(text)

@@ -342,7 +342,11 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
   Every function, object and data row of a code file carries `name_kind`: `working-label` for a name taken from
   the IRIX source or a shipped symbol table (an internal label keyed by address, not for shipped code), `placeholder`
-  for `fn_<address>`, `str_<address>`, `var_<address>` or no name, `own` for a name a facts file gives.
+  for `fn_<address>`, `str_<address>`, `var_<address>` or no name, `own` for a name a facts file gives that is ours. A facts
+  name that is a whole identifier of the `--source` tree, a symbol of a `--symbols` file (`publish` takes them too) or an
+  identifier inside a string of the image is not ours: `publish` makes it a `working-label` and records `name_source`
+  (`source-identifier`, `symbol` or `image-string`, in that order of preference). The match is made in memory and
+  nothing of the source is written.
   `<image>.pointers.json` lists the pointers the image stores in its data, for a link step that moves code: a sorted
   list of `{segment, address, width, target, target_kind, target_row, sure, in_code, why}` (the `pointer` definition
   of the schema). A word is listed when it is not an instruction, is spelled as an address of its unit's kind and lands
