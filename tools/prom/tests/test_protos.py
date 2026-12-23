@@ -124,6 +124,51 @@ class Registers(unittest.TestCase):
         self.assertEqual((used, ev['f']['args']), ('n32', 5))      # $8 is the fifth argument register under n32
 
 
+T5 = 13
+
+
+def rtype(f, rd, rs, rt):
+    return rs << 21 | rt << 16 | rd << 11 | f
+
+
+class Widths(unittest.TestCase):
+    """T4 and T5 are not argument registers under n32. A 64-bit unit's derived prototype says long unless the instructions show a 32-bit value."""
+
+    def derived(self, items, entries, name):
+        ev, used = evidence(items, entries, 'n32')
+        return protos.derive('f', ev[name], used, guess=True)[0]
+
+    def test_an_argument_is_int_only_where_it_is_read_as_a_32_bit_value(self):
+        body = [('label', 'f'), rtype(0x21, T4, A0, A0),            # addu: a0 is an int
+                i_type(0x37, A1, T5, 0),                            # ld through a1: an address
+                i_type(0x3f, T4, A2, 0),                            # sd of a2: a doubleword
+                rtype(0x2a, T5, A3, 0), addiu(V0, T4, 1), *ret()]    # slt of a3 alone says nothing; the result is an addiu
+        self.assertEqual(self.derived(body, ['f'], 'f'), 'int f(int a0, long a1, long a2, long a3)')
+
+    def test_a_32_bit_store_or_shift_makes_an_int_and_a_doubleword_use_beside_it_makes_a_long(self):
+        body = [('label', 'f'), addiu(T4, 0, 0x100), i_type(0x2b, T4, A0, 0), rtype(0, T5, 0, A1) | 4 << 6, i_type(0x2b, T4, A1, 4), rtype(0x2d, T5, A1, A1),
+                addiu(V0, 0, 1), *ret()]                            # sw a0; sll a1 then sw a1 and daddu a1
+        self.assertEqual(self.derived(body, ['f'], 'f'), 'int f(int a0, long a1)')
+
+    def test_a_result_is_int_when_it_comes_from_a_32_bit_producer_and_long_otherwise(self):
+        for producer, want in ((addiu(V0, A0, 1), 'int'), (i_type(0x23, A0, V0, 0), 'int'), (rtype(0x2d, V0, A0, A0), 'long'),
+                               (move(V0, A0), 'long'), (i_type(0x37, A0, V0, 0), 'long')):
+            self.assertEqual(self.derived([('label', 'f'), producer, *ret()], ['f'], 'f').split(' ')[0], want)
+
+    def test_a_result_that_is_a_callees_is_int_when_the_callee_returns_an_int(self):
+        def items(inner):
+            return [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, V0, SP, 8), *pop(),
+                    ('label', 'f'), *push(), ('jal', 'inner'), NOP, *pop(), ('label', 'inner'), inner, *ret()]
+        self.assertEqual(self.derived(items(i_type(0x23, A0, V0, 0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'int')
+        self.assertEqual(self.derived(items(move(V0, A0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'long')
+
+    def test_an_argument_passed_on_to_a_call_is_a_long_and_a_32_bit_unit_is_unchanged(self):
+        body = [('label', 'f'), *push(), ('jal', 'g'), NOP, rtype(0x21, T4, A0, A0), *pop(), ('label', 'g'), i_type(0x23, A0, V0, 0), *ret()]
+        self.assertEqual(self.derived(body, ['f', 'g'], 'f').split('(')[1].split(',')[0], 'long a0)')
+        ev, used = evidence([('label', 'f'), rtype(0x2d, V0, A0, A1), *ret()], ['f'], 'o32')
+        self.assertEqual(protos.derive('f', ev['f'], used), ('int f(int a0, int a1)', None))
+
+
 class Declarations(unittest.TestCase):
     header = protos.Header('typedef unsigned int ULONG;\ntypedef unsigned long long U64;\nstruct node;\ntypedef struct node NODE;\n#define LIMIT 4\n')
 

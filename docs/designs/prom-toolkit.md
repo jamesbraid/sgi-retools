@@ -338,7 +338,12 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   With `--source` (repeatable, a sibling platform's tree allowed) it also matches names. Prototypes always come from the
   instructions (argument slots, value or void); a source declaration is a hint only. Where it differs in slots, return
   or variadic-ness, build writes `<image>.prototype-findings.json`, a list of `{segment, address, name, derived,
-  source}` for the checker to settle, and keeps the derived prototype. `--symbols FILE` (repeatable) names the routines
+  source}` for the checker to settle, and keeps the derived prototype. In a unit of 64-bit code (it saves `ra` with a
+  doubleword store) an argument is `long` and so is the return value, unless the instructions show a 32-bit value: an
+  argument is `int` when it is read by a word-size operation (addu, addiu, subu, a shift, mult, div, sw, sh, sb) and by
+  no doubleword operation, no address use and no call that may take it; a return is `int` when every path sets v0 with
+  an instruction that leaves a sign-extended 32-bit value (addiu, addu, a word or narrower load, a compare, andi, lui, a
+  constant) or with a callee's result that is itself an int. Code of 32-bit units keeps `int`. `--symbols FILE` (repeatable) names the routines
   whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
   Every function, object and data row of a code file carries `name_kind`: `working-label` for a name taken from
   the IRIX source or a shipped symbol table (an internal label keyed by address, not for shipped code), `placeholder`

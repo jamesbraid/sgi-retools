@@ -513,5 +513,23 @@ class RealControllers(unittest.TestCase):
                          ('1.4.2', 20010322111315, 1017936, 0x6a09c))
 
 
+class RealWidths(unittest.TestCase):
+    def counts(self, sha):
+        from prom import build
+        out, _ = build.build(load(sha), 'image', None, [], None)
+        got = {}
+        for f in json.loads(out['image.code.json'])['functions']:
+            if 'prototype' in f:
+                head, params = f['prototype'].split('(', 1)
+                for t in [head.split()[0]] + [p.split()[0] for p in params.rstrip(')').split(',') if p.strip() not in ('void', '...')]:
+                    got[t] = got.get(t, 0) + 1
+        return got
+
+    def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
+        got = self.counts(IO6_6156)
+        self.assertEqual((got['int'], got['long']), (334, 3565))
+        self.assertNotIn('long', self.counts(O2_418))
+
+
 if __name__ == '__main__':
     unittest.main()

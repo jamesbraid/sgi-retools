@@ -281,7 +281,7 @@ def check(proto, header, ev, abi):
 
 def derive(name, ev, abi, guess=False):
     """A prototype from the evidence alone, or (None, why). Every argument is an int: the instructions give a count,
-    not a type. guess declares a routine that may or may not return a value as returning an int: a value nothing
+    not a type; in a 64-bit unit it is a long unless the instructions show a 32-bit value (abi.py arg_int, ret_int). guess declares a routine that may or may not return a value as returning an int: a value nothing
     reads costs a decompiler nothing, a dropped one costs it the result."""
     if ev['other_regs']:
         return None, 'reads registers that are not argument registers'
@@ -293,8 +293,10 @@ def derive(name, ev, abi, guess=False):
         return None, 'reads a frame it never took, so it is a piece of another routine'
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
     n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
-    params = ['int a%d' % k for k in range(n)] + (['...'] if ev['varargs'] else [])
-    return '%s %s(%s)' % ('void' if ev['returns'] == 'void' else 'int', name, ', '.join(params) or 'void'), None
+    ints = ev.get('arg_int')        # a 64-bit unit: an argument is int only where the instructions show a 32-bit value
+    params = ['%s a%d' % ('int' if ints is None or k < len(ints) and ints[k] else 'long', k) for k in range(n)] + (['...'] if ev['varargs'] else [])
+    ret = 'void' if ev['returns'] == 'void' else 'int' if ev.get('ret_int', True) else 'long'
+    return '%s %s(%s)' % (ret, name, ', '.join(params) or 'void'), None
 
 
 def held_out(segment, address):

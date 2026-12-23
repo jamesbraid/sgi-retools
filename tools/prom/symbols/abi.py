@@ -17,6 +17,53 @@ NOT_ARGS = frozenset(range(16, 24)) | {0, 26, 27, 28, 29, 30, 31}       # saved,
 MAX_ROUNDS = 40
 
 
+# What an instruction does with a register's width, for the 64-bit ABIs. The low 32 bits are all these read ...
+W32_SPECIAL = frozenset({0, 2, 3, 4, 6, 7, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23})
+# ... these read all 64 (doubleword arithmetic and shifts, jumps through the register) ...
+WIDE_SPECIAL = frozenset({8, 9, 0x14, 0x16, 0x17, 0x1c, 0x1d, 0x1e, 0x1f, 0x2c, 0x2d, 0x2e, 0x2f, 0x38, 0x3a, 0x3b, 0x3c, 0x3e, 0x3f})
+STORES = {0x28: 'w32', 0x29: 'w32', 0x2b: 'w32', 0x2a: 'w32', 0x2e: 'w32', 0x38: 'w32', 0x3f: 'wide', 0x2c: 'wide', 0x2d: 'wide', 0x3c: 'wide'}
+# ... and what leaves a value that is a sign-extended 32-bit one
+INT_SPECIAL = frozenset({0, 2, 3, 4, 6, 7, 0x20, 0x21, 0x22, 0x23, 0x2a, 0x2b})
+INT_OPS = frozenset({8, 9, 0xa, 0xb, 0xc, 0xf, 0x20, 0x21, 0x23, 0x24, 0x25})
+
+
+def use_kind(w, reg):
+    """'w32', 'wide' or 'neutral' for what the instruction w does with the value in reg, which it reads."""
+    op, rs, rt = w >> 26, (w >> 21) & 31, (w >> 16) & 31
+    if op == 0:
+        f = w & 63
+        if f in (0, 2, 3):
+            return 'w32'
+        if f in (4, 6, 7):
+            return 'w32' if rt == reg else 'neutral'
+        if f in (0x14, 0x16, 0x17):
+            return 'wide' if rt == reg else 'neutral'
+        return 'w32' if f in W32_SPECIAL else 'wide' if f in WIDE_SPECIAL else 'neutral'
+    if op in (8, 9):
+        return 'w32'
+    if op in (0x18, 0x19):
+        return 'wide'
+    if op in STORES:
+        return STORES[op] if rt == reg and rs != reg else 'wide'        # the value stored, else the base of the address
+    if op in (0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x39, 0x3d):
+        return 'wide'               # the base of a load, store or cache operation: an address
+    if op in (0x10, 0x11, 0x12) and rs in (4, 5, 6):
+        return 'wide' if rs == 5 else 'w32' if rs == 4 else 'neutral'
+    return 'neutral'
+
+
+def produces_int(w):
+    """True when the instruction w leaves a sign-extended 32-bit value in its target register."""
+    op, rs, f = w >> 26, (w >> 21) & 31, w & 63
+    if op == 0:
+        return f in INT_SPECIAL
+    if op == 0xd:
+        return rs == 0              # a small constant; ori on another register may not stay 32 bits
+    if op in (0x10, 0x11):
+        return rs == 0              # mfc0, mfc1
+    return op in INT_OPS
+
+
 def bit(r):
     return 1 << r if r else 0
 
@@ -115,6 +162,7 @@ class Routine:
     def __init__(self, flow, start, end, starts, spill=frozenset()):
         self.start, self.end, self.spill = start, end, spill
         self.nodes, self.exits = {}, []
+        self.delay, self.annulled = set(), set()        # nodes whose next word is their delay slot; likely branches
         self.opaque = self.indirect = self.escapes = 0
         self.calls = []
         self._build(flow, starts)
@@ -134,6 +182,8 @@ class Routine:
                 continue
             kind, tgt = flow.op(i)
             e, d = self.eff(flow, i), self.eff(flow, i + 1)
+            if kind not in ('seq', 'stop'):
+                self.delay.add(i)
             if kind == 'seq':
                 self.nodes[i] = (e, [(i + 1, (0, 0))], None)
                 todo.append(i + 1)
@@ -141,6 +191,7 @@ class Routine:
                 self.nodes[i] = (e, [], None)
             elif kind == 'branch':
                 if likely(flow.words[i]):
+                    self.annulled.add(i)
                     self.nodes[i] = (e, [(tgt, d), (i + 2, (0, 0))], None)
                 else:
                     self.nodes[i] = (seq(e, d), [(tgt, (0, 0)), (i + 2, (0, 0))], None)
@@ -220,6 +271,71 @@ class Routine:
                     state[t] = (s[0], s[1] | state[t][1] if s[0] == 1 else none)
                     todo.append(t)
         return out
+
+
+    def _words(self, flow, i):
+        """The word indexes a node runs, in order: the instruction and, when it has one, its delay slot."""
+        return [j for j in ((i, i + 1) if i in self.delay else (i,)) if j < flow.n and j not in self.spill]
+
+    def arg_uses(self, flow, k, regs, arity):
+        """The kinds of use the value an argument register holds on entry gets: 'w32' a consumer of the low 32 bits, 'wide'
+        one that takes all 64, 'neutral' one that does not say (compares, logic), 'pass' a call that may take it."""
+        kinds, seen, todo = set(), set(), [self.start]
+        reg = regs[k]
+        while todo:
+            i = todo.pop()
+            if i in seen or i not in self.nodes:
+                continue
+            seen.add(i)
+            alive = True
+            for j in self._words(flow, i):
+                w = flow.words[j]
+                u, d = effect(w)
+                if u & bit(reg):
+                    kinds.add(use_kind(w, reg))
+                if d & bit(reg) and not (j == i + 1 and i in self.annulled):
+                    alive = False
+                    break
+            if not alive:
+                continue
+            call = self.nodes[i][2]
+            if call:
+                if call[1] is None or arity.get(call[1], 0) > k:
+                    kinds.add('pass')
+                if call[0] == 'call':
+                    continue            # the call clobbers the argument registers
+            todo += [t for t, _ in self.nodes[i][1]]
+        return kinds
+
+    def v0_defs(self, flow):
+        """The ways v0 can hold its value at a return: a set of word indexes of the instructions that write it, ('call', target
+        or None) for a callee's result, and None for a path that never sets it. Each way is a bit of a mask while it spreads."""
+        ways = {}
+
+        def way(x):
+            return 1 << ways.setdefault(x, len(ways))
+        out, state, order, changed = 0, {self.start: way(None)}, sorted(self.nodes), True
+        while changed:             # passes in address order until nothing grows: a few, however long the routine
+            changed = False
+            for i in order:
+                if i not in state:
+                    continue
+                have = state[i]
+                call = self.nodes[i][2]
+                for j in self._words(flow, i):
+                    if effect(flow.words[j])[1] & bit(V0) and not (j == i + 1 and i in self.annulled):
+                        have = way(j)
+                if call and call[0] == 'call':
+                    have = way(('call', call[1]))
+                if call and call[0] == 'tail':
+                    out |= way(('call', call[1]))
+                elif i in self.exits:
+                    out |= have
+                for t, x in self.nodes[i][1]:
+                    new = (way(i + 1) if x[1] & bit(V0) else have) | state.get(t, 0)
+                    if t in self.nodes and new != state.get(t):
+                        state[t], changed = new, True
+        return {x for x, k in ways.items() if out >> k & 1}
 
 
 def frame_size(flow, start, end):
@@ -325,7 +441,7 @@ def analyse(img, entries, abi=None, tails=()):
             if tgt in graphs:
                 callers[tgt] += 1
                 readers[tgt] += bool(live[s].get(i + 2, 0) & bit(V0))
-    out = {}
+    out, callees = {}, {}
     for s, g in graphs.items():
         top, stored, loaded, taken, spills = stack[s]
         entry = live[s].get(s, 0)
@@ -346,9 +462,27 @@ def analyse(img, entries, abi=None, tails=()):
             evidence[name] = ('none', 'call', 'read', 'own')[level]
             if name == 'v0' and level == 1:
                 calls[s] = set().union(*(x[1] for x in exits if x[0] == 1))
+        if abi == 'n32':
+            evidence['arg_int'] = [_int_arg(g.arg_uses(flow, k, regs, arity)) for k in range(min(arity[s], len(regs)))]
+            defs = g.v0_defs(flow)
+            evidence['ret_int'] = bool(defs) and all(d is not None and (produces_int(flow.words[d]) if isinstance(d, int) else d[1] is not None)
+                                                     for d in defs)
+            callees[s] = {d[1] for d in defs if isinstance(d, tuple) and d[1] is not None}
         out[s] = evidence
     resolve(out, calls)
+    for _ in range(MAX_ROUNDS):         # a result that is a callee's is an int when every callee's is; an unknown callee's is not
+        moved = False
+        for s, targets in callees.items():
+            if out[s]['ret_int'] and not all(t in out and out[t].get('ret_int') for t in targets):
+                out[s]['ret_int'], moved = False, True
+        if not moved:
+            break
     return out, abi
+
+
+def _int_arg(kinds):
+    """True when an argument's uses show it is a 32-bit value: it is read as one and never as a 64-bit one or passed on."""
+    return 'w32' in kinds and not kinds & {'wide', 'pass'}
 
 
 def resolve(out, calls):
