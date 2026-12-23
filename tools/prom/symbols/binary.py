@@ -76,15 +76,15 @@ class Image:
                     return b.rom + at
         return off
 
-    def offset28(self, target):
+    def offset28(self, target, site=None):
         """Byte offset in the unit of the 28 bits a jal or j holds: where the unit sits, else where a block that runs at
-        another address sits in it."""
+        another address sits in it, for a call from inside that block (site, the call's byte offset)."""
         off = (target - (self.base & 0x0fffffff)) & 0x0fffffff
         if off < self.size:
             return off
         for b in self.links or ():
             at = (target - b.link28) & 0x0fffffff
-            if at < b.length:
+            if at < b.length and site is not None and b.rom <= site < b.rom + b.length:
                 return b.rom + at
         return None
 
@@ -139,7 +139,7 @@ def _end_of(img, start, limit, starts):
             if tgt > reach:
                 reach = tgt
         if op == 2:                                  # a forward j to a non-function is a jump inside this one
-            off = img.offset28((w & 0x3ffffff) << 2)
+            off = img.offset28((w & 0x3ffffff) << 2, 4 * i)
             tgt = -1 if off is None else off // 4
             if i < tgt < len(words) and tgt not in starts:
                 reach = max(reach, tgt)
@@ -187,8 +187,11 @@ def find_functions(img, extra_starts=()):
     starts = set()
     for i, w in enumerate(words):
         if w >> 26 == 3:
-            off = img.offset28((w & 0x3ffffff) << 2)
+            tgt = (w & 0x3ffffff) << 2
+            off = img.offset28(tgt, 4 * i)
             if in_code(off) and off != 4 * (i + 2):      # a jal to the word after its delay slot only reads the pc
+                if (tgt - img.base) & 0x0fffffff >= img.size and not _call_ok(words, i, off):
+                    continue            # a call from a block to the block: a word in a table or a delay slot is no routine
                 starts.add(off)
     reach = max(starts, default=0) + 0x400               # past the last called routine the words are data or noise
     for i, w in enumerate(words[:reach // 4]):
@@ -239,6 +242,19 @@ def find_functions(img, extra_starts=()):
     if img.alone:
         starts |= _unreached(img, starts, in_code)
     return sorted(starts)
+
+
+CALL_WINDOW = 4         # words either side of a call into a block that must decode for the call to count
+
+
+def _call_ok(words, i, off):
+    """True when the jal at word i can start a routine at byte offset off of a block: its target is not the delay slot of
+    a branch or jump, and the words around the call all decode."""
+    w = words[off // 4 - 1] if off >= 4 else 0
+    op, f = w >> 26, w & 63
+    if op in (2, 3, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or op == 1 and (w >> 16) & 0x1f in (0, 1, 2, 3, 0x10, 0x11, 0x12, 0x13) or op == 0 and f in (8, 9):
+        return False
+    return all(is_insn(x) for x in words[max(0, i - CALL_WINDOW):i + CALL_WINDOW + 1])
 
 
 def _decodes(img, s, starts):
@@ -376,7 +392,7 @@ def _scan(img, a, b):
             if op in (0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x37, 0x1a, 0x1b, 0x34) and rt:
                 reg[rt] = None
         elif op == 3:
-            tgt = img.offset28((w & 0x3ffffff) << 2)
+            tgt = img.offset28((w & 0x3ffffff) << 2, 4 * i)
             calls.append(tgt if tgt is not None else -1)
             pos.setdefault(('c', tgt), (i - a) * 4)
             clear_at = i + 2

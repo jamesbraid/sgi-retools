@@ -402,7 +402,7 @@ class RealLinked(unittest.TestCase):
         starts = {img.base + s for s in binary.find_functions(img, [0])}
         for rom in (0xbfc07354, 0xbfc077a0, 0xbfc077f0):
             self.assertIn(rom, starts)
-        calls = {img.offset28((w & 0x3ffffff) << 2) for w in img.words if w >> 26 in (2, 3)} - {None}
+        calls = {img.offset28((w & 0x3ffffff) << 2, 4 * i) for i, w in enumerate(img.words) if w >> 26 in (2, 3)} - {None}
         self.assertFalse({img.base + o for o in calls if img.links[0].rom <= o < img.links[0].rom + img.links[0].length} - starts)
 
     def test_an_old_ip35_image_has_a_block_known_only_from_its_calls_and_an_io6_image_has_none(self):

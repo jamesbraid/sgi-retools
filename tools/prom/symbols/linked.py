@@ -42,10 +42,10 @@ def detect(img):
     for i, w in enumerate(words):
         if w >> 26 in (2, 3):
             t = (w & 0x3ffffff) << 2
-            if img.offset28(t) is None and not any((t - b) & M28 < n for b, n in img.siblings):
+            if img.offset28(t, 4 * i) is None and not any((t - b) & M28 < n for b, n in img.siblings):
                 sites.setdefault(t, []).append(4 * i)
     starts = {4 * i for i, w in enumerate(words) if is_prologue(w)}
-    starts |= {img.offset28((w & 0x3ffffff) << 2) for w in words if w >> 26 == 3} - {None}
+    starts |= {img.offset28((w & 0x3ffffff) << 2, 4 * i) for i, w in enumerate(words) if w >> 26 == 3} - {None}
     for i, w in enumerate(words):         # a leaf routine has no prologue: the word after a return's delay slot may start one
         if w == 0x03e00008 and i + 2 < len(words):
             j = i + 2

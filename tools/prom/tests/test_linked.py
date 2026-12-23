@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze  # noqa: E402
 from prom.model import document  # noqa: E402
 from prom.schema import validate  # noqa: E402
+from prom.symbols.bounds import is_insn  # noqa: E402
 from prom.symbols import binary, code_document, linked, linked_regions, pointers, settle, source  # noqa: E402
 from test_bounds import BASE, NOP, T0, T1, addiu, lui, pop, push  # noqa: E402
 
@@ -60,10 +61,24 @@ class Detect(unittest.TestCase):
         img, block, end = image()
         got = binary.find_functions(img, [0])
         self.assertEqual([s for s in got if block <= s < end], [block + o for o in OFFS[:COUNT]])
-        self.assertEqual(img.offset28((LINK + OFFS[3]) & 0x0fffffff), block + OFFS[3])
-        self.assertIsNone(img.offset28((LINK + OFFS[COUNT]) & 0x0fffffff))
+        self.assertEqual(img.offset28((LINK + OFFS[3]) & 0x0fffffff, block + 8), block + OFFS[3])
+        self.assertIsNone(img.offset28((LINK + OFFS[3]) & 0x0fffffff, 0))         # a call from outside the block does not reach it
+        self.assertIsNone(img.offset28((LINK + OFFS[COUNT]) & 0x0fffffff, block + 8))
         funcs = binary.analyse(img, got)
         self.assertEqual([f.size for f in funcs if f.start == block], [SIZES[0]])
+
+    def test_a_call_into_a_block_from_a_table_or_onto_a_delay_slot_starts_no_routine(self):
+        bad = 0x00010008        # jr with a field it needs zero: no instruction
+        self.assertFalse(is_insn(bad))
+        words = [NOP] * 20
+        self.assertTrue(binary._call_ok(words, 10, 40))
+        words[9] = 0x03e00008       # jr ra before the target: the target is its delay slot
+        self.assertFalse(binary._call_ok(words, 10, 40))
+        words[9] = 0x08000000       # so is the slot of a j
+        self.assertFalse(binary._call_ok(words, 10, 40))
+        words[9] = NOP
+        words[12] = bad             # a word near the call that no instruction reads as: a table
+        self.assertFalse(binary._call_ok(words, 10, 40))
 
     def test_a_block_with_no_constants_is_found_from_its_calls_alone_with_only_the_bits_a_call_holds(self):
         img, block, end = image(constants=False)
