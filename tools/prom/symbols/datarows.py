@@ -206,7 +206,8 @@ def complete(an, doc, stats, tables, alone=False):
     image stores to its data, typed rows for the tables, strings in the gaps and element types. tables is the prom
     file's. The pointers are found again against the final rows."""
     fresh = []
-    first, left = pointers.find(an, doc, alone, fresh)
+    switch = []
+    first, left = pointers.find(an, doc, alone, fresh, switch)
     sure = defaultdict(set)
     for r in first:
         if r['sure']:
@@ -262,6 +263,14 @@ def complete(an, doc, stats, tables, alone=False):
                 mine.remove(r)
             typ = 'unsigned int' if w == 4 else 'unsigned long long'
             put(a, n, typ if n == w else '%s[%d]' % (typ, n // w), 'data_%08x' % a, 'placeholder')
+        for seg_, a, n, w in switch:         # a switch table is an array of pointers, whatever the loads of it say
+            if seg_ != seg:
+                continue
+            hit = [r for r in mine if span(r)[0] < a + n and a < span(r)[1]]
+            if all(r['name_kind'] == 'placeholder' for r in hit):
+                for r in hit:
+                    mine.remove(r)
+                put(a, n, 'void *' if n == w else 'void *[%d]' % (n // w), 'data_%08x' % a, 'placeholder')
         covered = sorted(span(r) for r in mine)
         at = max(lo, img.base)
         for x, y in covered + [(min(hi, img.base + img.size), 0)]:      # strings in the gaps

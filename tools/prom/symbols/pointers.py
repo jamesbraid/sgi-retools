@@ -9,7 +9,7 @@ missing. A word inside a routine's range that no instruction reaches (a literal 
 loads it."""
 from collections import defaultdict
 
-from . import data_span, prepare, settle, units
+from . import data_span, jumptables, prepare, settle, units
 from .abi import effect
 from .binary import M64, MASK32, _ALU, _SHIFTS, _sx32
 from .bounds import _simm
@@ -166,11 +166,13 @@ def _tables(order, cands, width):
     return out
 
 
-def find(an, doc, alone=False, fresh=None):
+def find(an, doc, alone=False, fresh=None, tables=None):
     """(rows, left) for an analysed image and its code document: the sorted pointer rows, and counts of the words left
     out because they aim inside a routine rather than at its start ({'inside a routine': n}). With a list as fresh, a word
     that aims at the unit's data outside every data row is a candidate too; the ones that are sure add (segment, address)
-    of their target to it, and the others are left out ({'at no data row': n})."""
+    of their target to it, and the others are left out ({'at no data row': n}). The switch tables the routines index
+    and jump through (jumptables.py) give a sure row for each entry, aimed at a routine start or, as a label, inside the
+    routine; with a list as tables, each one's (segment, address, size, width) is added to it."""
     rows, left = [], defaultdict(int)
     ready = [(unit, prepare(unit, None, alone)) for unit, _ in units(an, alone)]
     settle([img for _, img in ready if img])
@@ -194,11 +196,20 @@ def find(an, doc, alone=False, fresh=None):
         for lo, hi in spans:
             pool[lo:hi + 1] = b'\1' * (hi + 1 - lo)
         loads, used = defaultdict(list), defaultdict(list)
+        switch, entry = [], {}
         for s, z in funcs:
             for a, evs in _uses(img, s // 4, (s + z) // 4, executed, loads, wide).items():
                 used[a] += evs
+            for t in jumptables.tables(img, s // 4, (s + z) // 4, executed, wide, starts)[0]:
+                switch.append((s, t))
+                for k, (v, to) in enumerate(zip(t['entries'], t['targets'])):
+                    entry.setdefault(t['address'] - img.base + k * width, (k, t, s, v, to))
+                if tables is not None:
+                    tables.append((seg, t['address'], t['count'] * width, width))
         cands = {}
         for i in range(0, len(img.words) - step + 1, step):
+            if 4 * i in entry:
+                continue
             if i in executed or any(j in executed for j in range(i, i + step)):
                 continue
             hit = _target(img, _value(img, i, wide), wide, starts, rdata, span)
@@ -262,5 +273,11 @@ def find(an, doc, alone=False, fresh=None):
                 fresh.append((seg, row))
             rows.append({'segment': seg, 'address': _hex(addr), 'width': width, 'target': _hex(v), 'target_kind': tk, 'target_row': _hex(row),
                          'sure': bool(facts), 'in_code': bool(pool[off // 4]), 'why': why})
+        for off, (k, t, home, v, to) in sorted(entry.items()):
+            tk = 'routine' if to - img.base in starts else 'label'
+            rows.append({'segment': seg, 'address': _hex(img.base + off), 'width': width, 'target': _hex(v), 'target_kind': tk,
+                         'target_row': _hex(to if tk == 'routine' else img.base + home), 'sure': True, 'in_code': bool(pool[off // 4]),
+                         'why': 'entry %d of %d of the switch table at %s that code at %s indexes and jumps through' % (
+                             k + 1, t['count'], _hex(t['address']), _hex(t['jump']))})
     rows.sort(key=lambda r: (r['segment'], int(r['address'], 16)))
     return rows, dict(left)

@@ -367,8 +367,13 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   through or reads or writes through, or a word that code loads from its constant address whose value is exactly a
   routine start; `why` says which, or what is missing. The build prints how many doubtful pointers aim at a routine
   start (a relink leaves those unrelocated) and whether each is alone or in a run of two. `in_code` marks a literal pool among a routine's instructions, listed only when code loads it. Not listed:
-  values that land inside a routine rather than on its start (switch tables), pointers into another segment, and
-  strings no data row covers. `publish` writes the same file for each image. A pointer to code that runs at another
+  values that land inside a routine rather than on its start (except as below), pointers into another segment, and
+  strings no data row covers. A switch table is found from its dispatch (`symbols/jumptables.py`): an index is compared with
+  a limit (`sltiu`, `sltu` against a constant or an `andi` mask), shifted by the entry width, added to a table address built
+  from constants, loaded and jumped through. The limit bounds the table; it is refused unless every entry lands on an
+  instruction of the same routine. Each entry is a sure row of kind `label` (`routine` when it is a routine start), `target_row`
+  the routine that holds it, and the table is one `void *[n]` data row. A dispatch whose base is a register (a table built
+  at run time) or whose index is scaled by a right shift is not recognised. `publish` writes the same file for each image. A pointer to code that runs at another
   address (below) is listed when the image builds that block's link address as a constant: `target` is the stored
   value and `target_row` the routine's address in the image.
   A word that aims at the unit's data (from the end of its last routine to the end of its bytes and the zero-filled data

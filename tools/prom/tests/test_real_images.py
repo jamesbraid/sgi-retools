@@ -348,10 +348,10 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 196, ('routine', False): 10, ('data', True): 627, ('data', False): 153},
-    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236},
-    '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258},
-    'd74b4b7ef9c11c66': {('routine', True): 375, ('routine', False): 12, ('data', True): 1822, ('data', False): 281},
+    '11230c353cb14fcc': {('routine', True): 196, ('routine', False): 10, ('data', True): 627, ('data', False): 153, ('label', True): 1295},
+    '0dbd5d5f7027e380': {('routine', True): 224, ('routine', False): 8, ('data', True): 1267, ('data', False): 236, ('label', True): 728},
+    '024d2f28b526933e': {('routine', True): 424, ('routine', False): 74, ('data', True): 1167, ('data', False): 258, ('label', True): 1001},
+    'd74b4b7ef9c11c66': {('routine', True): 375, ('routine', False): 12, ('data', True): 1822, ('data', False): 281, ('label', True): 651},
 }
 
 
@@ -374,7 +374,7 @@ class RealPointers(unittest.TestCase):
             counts = {}
             for r in rows:
                 counts[(r['target_kind'], r['sure'])] = counts.get((r['target_kind'], r['sure']), 0) + 1
-                self.assertIn(r['target_row'], starts if r['target_kind'] == 'routine' else drows, prefix)
+                self.assertIn(r['target_row'], drows if r['target_kind'] == 'data' else starts, prefix)
                 self.assertTrue(r['why'])
                 if r['sure']:
                     self.assertRegex(r['why'], r'^entry \d+ of \d+ |code at |beside the sure pointer')
@@ -394,6 +394,22 @@ def settled(sha, segment):
     ready = [(u, prepare(u, None, True)) for u, _ in units(analyze(load(sha)), True)]
     settle([i for _, i in ready if i])
     return next(i for u, i in ready if i and u.segment == segment)
+
+
+class RealSwitch(unittest.TestCase):
+    def test_the_o2_dispatch_at_0x81000870_is_a_table_of_eight_labels_in_its_routine(self):
+        from prom import build
+        data = load(O2_418)
+        out, _ = build.build(data, 'image', None, [], None)
+        rows = {int(r['address'], 16): r for r in json.loads(out['image.pointers.json'])}
+        code = json.loads(out['image.code.json'])
+        for k in range(8):
+            r = rows[0x8104938c + 4 * k]
+            self.assertEqual((r['sure'], r['target_kind'], r['target_row']), (True, 'label', '0x81000848'))
+            self.assertIn('entry %d of 8 of the switch table at 0x8104938c' % (k + 1), r['why'])
+            self.assertTrue(0x81000848 < int(r['target'], 16) < 0x81000848 + 0x200)
+        row = next(r for r in code['data'] if r['address']['address'] == '0x8104938c')
+        self.assertEqual((row['type'], row['size']), ('void *[8]', '0x20'))
 
 
 class RealLinked(unittest.TestCase):
