@@ -84,3 +84,12 @@ def validate_pointers(rows):
         _walk({'$ref': '#/$defs/pointer'}, row, '$[%d]' % i, errors)
     if errors:
         raise SchemaError('\n'.join(errors))
+
+
+def validate_routines(doc):
+    """Raise SchemaError for each routine row of a finished code file that lacks a name, method, confidence or name_kind.
+    The schema leaves them optional while a file is being built; a published one names every routine."""
+    errors = ['$.functions[%d]: %s has no %s' % (i, f['address']['address'], k) for i, f in enumerate(doc['functions'])
+              for k in ('name', 'method', 'confidence', 'name_kind') if k not in f]
+    if errors:
+        raise SchemaError('\n'.join(errors[:20]))

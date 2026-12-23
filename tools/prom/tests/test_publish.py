@@ -48,8 +48,8 @@ class PublishTests(unittest.TestCase):
         os.makedirs(os.path.join(path, 'software', 'firmware', 'ip32'))
         return path
 
-    def publish(self, target, extra=(), env=None):
-        return subprocess.run([sys.executable, PROMKIT, 'publish', '--target', target, '--source', self.src.root,
+    def publish(self, target, extra=(), env=None, source=None):
+        return subprocess.run([sys.executable, PROMKIT, 'publish', '--target', target, '--source', source or self.src.root,
                                '--images', self.images, '--catalog', self.index, *extra],
                               env=dict(os.environ, **(env or {})), capture_output=True, text=True, cwd=self.tmp.name)
 
@@ -89,6 +89,20 @@ class PublishTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             gen = os.path.join(fw, 'ip32', 'generated')
             self.assertEqual(cli.main(['validate', *(os.path.join(gen, n) for n in sorted(os.listdir(gen)))]), 0)
+
+    def test_every_routine_row_has_a_name_and_a_placeholder_one_is_marked(self):
+        t = self.target('a')
+        empty = os.path.join(self.tmp.name, 'empty')
+        os.makedirs(empty)
+        r = self.publish(t, source=empty)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(t, 'software', 'firmware', 'ip32', 'generated', 'blob.img.code.json')) as f:
+            funcs = json.load(f)['functions']
+        self.assertTrue(funcs)
+        for fn in funcs:
+            self.assertEqual({k for k in ('name', 'method', 'confidence', 'name_kind') if k in fn}, {'name', 'method', 'confidence', 'name_kind'})
+            if fn['method'] == 'address':
+                self.assertEqual((fn['name'], fn['name_kind']), ('fn_%x' % int(fn['address']['address'], 16), 'placeholder'))
 
     def test_a_corrections_file_is_applied_and_one_for_another_image_fails_it(self):
         t = self.target('a')

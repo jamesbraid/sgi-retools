@@ -14,7 +14,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze, build, cli, measure  # noqa: E402
-from prom.schema import validate  # noqa: E402
+from prom.schema import SchemaError, validate, validate_routines  # noqa: E402
 from prom.symbols import corrections, protos  # noqa: E402
 from test_bounds import BASE as UBASE, JR_RA, NOP, addiu, assemble, main_calling, pop, push, unit  # noqa: E402
 from test_symbols import C_SOURCE, Tree, link, sample_blob  # noqa: E402
@@ -48,11 +48,19 @@ class BuildTests(unittest.TestCase):
         for f in funcs:
             self.assertEqual(f['name'], 'fn_%x' % int(f['address']['address'], 16))
             self.assertEqual((f['method'], f['grade'], f['confidence']), ('address', 'unknown', 0))
+            self.assertEqual(f['name_kind'], 'placeholder')
         protos = [f['prototype'] for f in funcs if 'prototype' in f]
         self.assertTrue(protos)
         for f in funcs:
             if 'prototype' in f:
                 self.assertRegex(f['prototype'], r'^(int|void) %s\(' % f['name'])
+
+    def test_a_finished_code_file_with_an_unnamed_routine_is_refused(self):
+        doc = json.loads(built(self)[0][NAME + '.code.json'])
+        validate_routines(doc)
+        del doc['functions'][0]['name']
+        with self.assertRaisesRegex(SchemaError, 'has no name'):
+            validate_routines(doc)
 
     def test_with_a_source_the_names_come_from_it_and_the_prototypes_stay_derived(self):
         out, _ = built(self)

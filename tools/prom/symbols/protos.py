@@ -388,6 +388,13 @@ def mark_names(doc):
         f['name_kind'] = NAME_KIND.get(f.get('method'), 'working-label') if f.get('name') else 'placeholder'
 
 
+def name_unnamed(doc):
+    """Give each routine row that nothing named the name fn_<address>; it says nothing but where the routine is."""
+    for f in doc['functions']:
+        if 'name' not in f:
+            f.update(name='fn_%x' % int(f['address']['address'], 16), method='address', confidence=0, grade='unknown', name_kind='placeholder')
+
+
 def finish(doc, stats, facts, header, guess=False):
     """Apply the facts to a code document in place: names, prototypes, data. Returns (heldout list, report)."""
     held, report = annotate(doc['functions'], stats, facts, header, guess)

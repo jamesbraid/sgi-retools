@@ -12,7 +12,7 @@ import urllib.request
 
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
-from .schema import SchemaError, validate, validate_pointers
+from .schema import SchemaError, validate, validate_pointers, validate_routines
 from .symbols import code_document, corrections, datarows, kinds_by_segment, layout, linked_regions, pointers, protos, provenance, source
 
 ROOT = os.path.join('software', 'firmware')
@@ -124,6 +124,9 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
         bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
         if bad:
             raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
+    protos.mark_names(code)
+    protos.name_unnamed(code)
+    validate_routines(code)
     validate(code)
     ptrs, _ = datarows.complete(an, code, stats, prom['tables']) if parsed else pointers.find(an, code)
     validate_pointers(ptrs)

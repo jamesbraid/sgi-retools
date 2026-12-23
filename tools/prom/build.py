@@ -11,7 +11,7 @@ import re
 from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
-from .schema import validate, validate_pointers
+from .schema import validate, validate_pointers, validate_routines
 from .symbols import code_document, datarows, kinds_by_segment, layout, linked_regions, pointers, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
@@ -25,13 +25,6 @@ def used_types(prototypes):
         head = text.split('(', 1)
         names.update(t for t in re.findall(r'[A-Za-z_]\w*', head[1] if len(head) > 1 else '') if t not in base and not re.fullmatch(r'a\d+', t))
     return ''.join('typedef struct %s %s;\n' % (n, n) for n in sorted(names))
-
-
-def name_unnamed(doc):
-    """Give each routine the matcher left unnamed the name fn_<address>; it says nothing but where the routine is."""
-    for f in doc['functions']:
-        if 'name' not in f:
-            f.update(name='fn_%x' % int(f['address']['address'], 16), method='address', confidence=0, grade='unknown')
 
 
 def prototype_findings(tree, header, doc, stats):
@@ -63,12 +56,13 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     layout.apply(prom, kinds_by_segment(stats))
     validate(prom)
     named = shipped.apply(an, code, elfs) if elfs else 0
-    name_unnamed(code)
+    protos.name_unnamed(code)
     header = protos.Header('')
     held, report = protos.finish(code, stats, ({}, []), header, guess=True)
     bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
     if bad:
         raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
+    validate_routines(code)
     validate(code)
     findings, skipped = prototype_findings(protosrc.Tree(*trees), header, code, stats) if trees else ([], {})
     ptrs, ptr_left = datarows.complete(an, code, stats, prom['tables'], alone=True)

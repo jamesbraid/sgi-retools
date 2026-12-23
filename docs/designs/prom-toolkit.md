@@ -345,9 +345,11 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
   an instruction that leaves a sign-extended 32-bit value (addiu, addu, a word or narrower load, a compare, andi, lui, a
   constant) or with a callee's result that is itself an int. Code of 32-bit units keeps `int`. `--symbols FILE` (repeatable) names the routines
   whose body equals a function of a shipped ELF file that carries symbols (method `symtab-match`).
+  A code file that `build` or `publish` writes names every routine row (`name`, `method`, `confidence`, `name_kind`);
+  the schema keeps them optional and `validate_routines` refuses a finished file that lacks one.
   Every function, object and data row of a code file carries `name_kind`: `working-label` for a name taken from
   the IRIX source or a shipped symbol table (an internal label keyed by address, not for shipped code), `placeholder`
-  for `fn_<address>`, `str_<address>`, `var_<address>` or no name, `own` for a name a facts file gives that is ours. A facts
+  for `fn_<address>`, `str_<address>` or `var_<address>`, `own` for a name a facts file gives that is ours. A facts
   name that is a whole identifier of the `--source` tree, a symbol of a `--symbols` file (`publish` takes them too) or an
   identifier inside a string of the image is not ours: `publish` makes it a `working-label` and records `name_source`
   (`source-identifier`, `symbol` or `image-string`, in that order of preference). The match is made in memory and
