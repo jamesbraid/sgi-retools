@@ -60,6 +60,21 @@ section is unchanged since the commit that wrote the stamp line, stale when it w
 there is no section. A repository that wants `--check` to fail a complete page without a current cold read sets
 `{"require_cold_read": true}` in `tools/config/checklist.json`.
 
+## Doing a cold read
+
+The reader is someone who did not write the page. They read it as an engineer who has to build or review an
+emulator model from this page alone, plus the pages it links. They also read the device's model and manual
+page, if there is one. For each thing they would still have to ask, they do one of four things:
+
+- Fix it on the page: a contradiction, a dead link, a missing rating, a disagreement between the README and its
+  own register files, or a fact a bounded lookup settles (a named manual, driver, firmware image or capture).
+- Leave it as `Unknown:` with what would settle it, when no held source answers it.
+- List it as a model approximation, when the model picks a value the page calls unknown, or contradicts the
+  page. That goes in the stamp's bullets, not into the page's facts.
+- Mark the read `Partial:` and name what was left, when it can't settle an item.
+
+The read lands as one commit: the fixes and the stamp line together.
+
 ## Checking
 
 ```sh
