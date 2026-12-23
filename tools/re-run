@@ -23,8 +23,8 @@
 # Needs Podman (rootless is fine) and nothing else. The image is built from
 # retools/tools/Containerfile the first time and again whenever that file changes; it
 # is tagged with a hash of the file. --ghidra uses the optional second image,
-# built from retools/tools/Containerfile.ghidra (large; fetches Ghidra from its
-# release page). It has analyzeHeadless on PATH and a JDK, but not the
+# built from retools/tools/Containerfile.ghidra (large; builds our Ghidra fork from its
+# pinned commit, which takes tens of minutes). It has analyzeHeadless on PATH and a JDK, but not the
 # toolchain: run Python tools without --ghidra. The image also carries the
 # Ghidra scripts under /opt/re-scripts, built from retools/ghidra/scripts/.
 #

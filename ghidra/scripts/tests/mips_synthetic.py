@@ -493,9 +493,11 @@ def check_budget(out):
     if odd:
         bad = 1
         print('FAIL functions failed that should not have: %s' % odd)
-    if status.get('FUN_bfc00300', [''])[0] != 'partial':
+    # The three-case jump table is recovered, so no jump-table warning and no partial result.
+    switch = {r[0]: r for r in rows}.get('FUN_bfc00300')
+    if switch is None or switch[1:3] != ['complete', 'null'] or switch[4] != '[]':
         bad = 1
-        print('FAIL the switch function should be partial (jump table not recovered): %s' % status.get('FUN_bfc00300'))
+        print('FAIL the switch function should be complete with no warnings (jump table recovered): %s' % switch)
     if not same:
         bad = 1
         print('FAIL two runs gave different statuses')
@@ -505,7 +507,7 @@ def check_budget(out):
             bad = 1
             print('FAIL %s: want respect read-only on, got %r' % (name, opts))
     if not bad:
-        print('PASS budget: the long function fails on budget, the switch is partial, two runs agree, read-only respected')
+        print('PASS budget: the long function fails on budget, the switch is recovered, two runs agree, read-only respected')
     return bad
 
 

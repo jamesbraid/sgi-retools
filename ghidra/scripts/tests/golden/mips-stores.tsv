@@ -21,10 +21,9 @@ mips.bin	FUN_bfc00410	bfc00414	w	4	window		0x1f000064	0x0	var
 mips.bin	FUN_bfc00410	bfc00418	w	4	window		0x1f000064		var
 mips.bin	FUN_bfc00520	bfc0052c	r	8	window		0x1fc00500		var
 mips.bin	FUN_bfc00600	bfc00604	r	1	window		0x1fc0060c		var
-mips.bin	FUN_bfc00600	bfc00604	r	1	window		0x1fc00610		var
-mips.bin	FUN_bfc00600	bfc00604	r	4	window		0x1f000080		var
 mips.bin	FUN_bfc00600	bfc00610	w	4	window		0x1f000080		var
 mips.bin	FUN_bfc00600	bfc00610	w	4	window		0x1f000080		var
+mips.bin	FUN_bfc00600	bfc00610	r	4	window		0x1f000080		var
 mips.bin	FUN_bfc00700	bfc0070c	r	4	window		0x1f0000a0		var
 mips.bin	FUN_bfc00700	bfc00724	r	4	window		0x1f0000b0		var
 mips.bin	FUN_bfc00700	bfc0073c	w	4	window		0x1f0000a0		var

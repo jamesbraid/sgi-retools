@@ -24,6 +24,16 @@ retools/tools/re-run --ghidra -- COMMAND                   # anything else in th
 `retools/tools/re-run python3 retools/tools/ghidra-export.py --help` lists the export options: address
 ranges, symbols, flat PROM images, ELF and PE objects.
 
+## The Ghidra build
+
+`tools/Containerfile.ghidra` builds Ghidra itself from the `sgi-origami` branch of github.com/jamesbraid/ghidra, at the one
+commit named by `GHIDRA_COMMIT` in that file. The branch is upstream Ghidra master plus our MIPS and IRIX fixes, kept as one
+commit each so they can go upstream one at a time. A bug in Ghidra is fixed there, with a test, and then the pin moves.
+
+The fork's GOT fix stops the loader walking past the end of the GOT, which is the crash `scripts/IrixGotPltFilter.java` and
+`scripts/IrixGotPltRepair.java` work around. They stay until the fixed loader has imported the large IRIX executable that
+motivated them and its thunks and external linkages have been compared with what the repair makes.
+
 ## Adding a component
 
 Add it here, under the layout above, with its README and both test scripts, even when only one repository
