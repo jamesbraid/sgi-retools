@@ -55,14 +55,18 @@ class Segment:
     checks: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
-    def to_json(self, file):
+    def to_json(self, file, linked=()):
+        """linked: regions of blocks the segment's code copies to RAM and runs there (symbols.linked_regions). A segment
+        with no regions of its own then gets one for all its bytes, so the block is a second region."""
+        regions = (self.regions or [{'name': 'rom', 'address': self.load, 'offset': 0, 'length': len(self.data), 'kind': 'unknown'}]
+                   if linked else self.regions) + list(linked)
         out = {
             'name': self.name, 'id': hexs(self.id), 'parent': self.parent, 'offset': hexs(self.offset),
             'stored_length': hexs(self.stored_length), 'compression': self.compression,
             'length': hexs(len(self.data)), 'sha256': hashlib.sha256(self.data).hexdigest(),
             'format': self.format, 'load': hexs(self.load), 'entry': hexs(self.entry),
             'regions': [dict(r, address=hexs(r['address']), offset=hexs(r.get('offset')), length=hexs(r['length']))
-                        for r in self.regions],
+                        for r in regions],
             'checks': [dict(rule=c.rule, ok=c.ok, **({'detail': c.detail} if c.detail else {})) for c in self.checks],
         }
         out.update(self.extra)
@@ -94,9 +98,10 @@ def tool_revision(here):
         return 'unknown'
 
 
-def document(an, name, files, catalog_row, revision):
+def document(an, name, files, catalog_row, revision, linked=None):
     """The sgi-prom file for one image. files maps a segment's index to its output file name; the tables, strings
-    and assets sections are defined by the schema and stay empty until promkit produces them."""
+    and assets sections are defined by the schema and stay empty until promkit produces them. linked is
+    {segment name: regions} from symbols.linked_regions, or None."""
     names = [s.name for s in an.segments]
     if len(set(names)) != len(names):
         raise ContainerError('duplicate segment names: %s' % sorted({n for n in names if names.count(n) > 1}))
@@ -106,6 +111,6 @@ def document(an, name, files, catalog_row, revision):
         'identity': {'file': name, 'sha256': an.sha256, 'size': an.size, 'catalog': catalog_row,
                      'family': catalog_row['board'] if catalog_row else None, 'byte_order': an.byte_order,
                      'transforms': [t['name'] for t in an.transforms], 'container': '>'.join(an.containers)},
-        'segments': [s.to_json(files[i]) for i, s in enumerate(an.segments)],
+        'segments': [s.to_json(files[i], (linked or {}).get(s.name, ())) for i, s in enumerate(an.segments)],
         'tables': [], 'strings': [], 'assets': [],
     }

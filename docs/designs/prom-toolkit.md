@@ -448,7 +448,10 @@ Two files per image:
   - `segments`: for each, container offset, stored and decoded length, compression, sha256, load and entry
     address, checks, and `regions`. A region is a run of the segment's bytes that loads at one address, with
     its true `offset` in the segment (the O2 firmware's chunks are each 8 bytes past their load-map record, so
-    the offset is not the address minus a base). Segment names are unique in a file and a segment's `parent`, when set, names another segment. A
+    the offset is not the address minus a base). A block the segment's code copies to RAM and runs there (the code
+    file's `linked` list, from the same detection) is a further region of its flat segment: `address` is where it runs,
+    `offset` and `length` say where its bytes are, `link_exact` and `grade` how it was found, and a segment with
+    no regions of its own then gets a first region `rom` of kind `unknown` for all its bytes. Segment names are unique in a file and a segment's `parent`, when set, names another segment. A
     segment's `offset` is where it starts in the image file; an address's `offset` is the byte offset within the segment.
   - `tables`, `strings`, `assets`: defined, and empty until promkit produces them. Table and string entries
     carry an address and a grade; asset entries add a kind and an output file.

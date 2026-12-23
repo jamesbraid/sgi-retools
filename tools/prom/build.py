@@ -12,7 +12,7 @@ from . import analyze, catalog, facts
 from .model import document
 from .publish import PublishError, forbidden_names, line_json, one, scan
 from .schema import validate, validate_pointers
-from .symbols import code_document, pointers, protos, protosrc, shipped, source
+from .symbols import code_document, linked_regions, pointers, protos, protosrc, shipped, source
 
 BANNER = '/* Generated from the image by promkit build. Fix the tool, not this file. */\n'
 
@@ -54,7 +54,7 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     Raises ContainerError, ValueError, SchemaError or PublishError."""
     an = analyze(data)
     files = {i: 'segments/%s.bin' % s.name for i, s in enumerate(an.segments)}
-    prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS} if row else None, '')
+    prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS} if row else None, '', linked_regions(an))
     prom['tables'], prom['strings'] = facts.find(an.segments)
     validate(prom)
     idx = source.build(*trees) if trees else source.Index().finish()

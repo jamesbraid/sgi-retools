@@ -13,7 +13,7 @@ import urllib.request
 from . import analyze, catalog, facts
 from .model import ContainerError, document, tool_revision
 from .schema import SchemaError, validate, validate_pointers
-from .symbols import code_document, corrections, pointers, protos, source
+from .symbols import code_document, corrections, linked_regions, pointers, protos, source
 
 ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
@@ -110,7 +110,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     an = analyze(data)
     name = os.path.basename(row['name'])
     files = {i: 'segments/%s.bin' % s.name for i, s in enumerate(an.segments)}
-    prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS}, '')
+    prom = document(an, name, files, {k: row.get(k) for k in catalog.FIELDS}, '', linked_regions(an))
     prom['tables'], prom['strings'] = facts.find(an.segments)
     validate(prom)
     parsed = (protos.load(given[0], an.sha256), protos.Header(given[1])) if given else None

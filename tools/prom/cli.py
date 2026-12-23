@@ -57,7 +57,8 @@ def unpack(args, index, assets=False, tables=False):
     files = {i: '%s.%s.bin' % (args.label, s.name) if args.label else 'segments/%s.bin' % s.name
              for i, s in enumerate(an.segments)}
     here = os.path.dirname(os.path.abspath(__file__))
-    doc = document(an, os.path.basename(args.image), files, _row(index, an), tool_revision(here))
+    from .symbols import linked_regions
+    doc = document(an, os.path.basename(args.image), files, _row(index, an), tool_revision(here), linked_regions(an))
     if assets:
         doc['assets'] = extract(an, out)
     if tables:

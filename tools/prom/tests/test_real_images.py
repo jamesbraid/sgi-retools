@@ -422,6 +422,22 @@ class RealLinked(unittest.TestCase):
         self.assertIsNone(rows['0xbfc04448'])
 
 
+class RealLinkedManifest(unittest.TestCase):
+    def regions(self, sha, segment):
+        from prom import build
+        out, _ = build.build(load(sha), 'image', None, [], None)
+        return next(s for s in json.loads(out['image.prom.json'])['segments'] if s['name'] == segment)['regions']
+
+    def test_the_o2_manifest_lists_the_second_stage_copy_as_a_region_at_its_link_address(self):
+        regions = self.regions(O2_418, 'post1')
+        self.assertEqual([(r['name'], r['address'], r['offset'], r['length']) for r in regions],
+                         [('rom', '0xbfc04400', '0x0', '0x4d44'), ('linked', '0xa0004000', '0x2bd0', '0x2150')])
+        self.assertEqual((regions[1]['link_exact'], regions[1]['grade']), (True, 'established'))
+
+    def test_an_image_with_no_block_lists_no_linked_region(self):
+        self.assertFalse([r for r in self.regions(IO6_6156, 'io6prom') if 'link_exact' in r])
+
+
 class RealFacts(unittest.TestCase):
     def tables(self, sha):
         return {t['name']: t for t in facts_of(load(sha))['tables']}

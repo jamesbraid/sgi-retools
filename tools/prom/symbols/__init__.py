@@ -88,6 +88,25 @@ def settle(imgs):
         img.links = linked.detect(img)
 
 
+def linked_regions(an):
+    """{segment name: [region]} for the blocks of an Analysis that its code copies to RAM and runs there, from the same
+    detection as the code file's linked list. A region is where the block runs (address), where its bytes are in the
+    segment (offset) and how it was found (link_exact, grade). Only a flat segment with a load address has them."""
+    ready = [(unit, prepare(unit)) for unit, _ in units(an)]
+    settle([img for _, img in ready if img])
+    flat = {s.name: s for s in an.segments if s.load is not None and not s.regions and s.format == 'flat'}
+    out = {}
+    for unit, img in ready:
+        seg = flat.get(unit.segment)
+        if img is None or seg is None or unit.data is not seg.data:
+            continue
+        for n, b in enumerate(img.links, 1):
+            out.setdefault(seg.name, []).append({'name': 'linked' if n == 1 else 'linked%d' % n, 'address': b.link, 'offset': b.rom,
+                                                 'length': b.length, 'kind': 'code', 'link_exact': b.exact,
+                                                 'grade': 'established' if b.exact else 'inferred'})
+    return out
+
+
 def board_keys(board, segment):
     """Source keys a unit may take board-specific names from: its board's and its platform's, and the same for a
     board-named segment (an IO4 image holds IP19, IP21 and IP25 payloads). None when neither names a board."""

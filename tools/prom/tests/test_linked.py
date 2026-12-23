@@ -12,8 +12,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze  # noqa: E402
+from prom.model import document  # noqa: E402
 from prom.schema import validate  # noqa: E402
-from prom.symbols import binary, code_document, linked, pointers, settle, source  # noqa: E402
+from prom.symbols import binary, code_document, linked, linked_regions, pointers, settle, source  # noqa: E402
 from test_bounds import BASE, NOP, T0, T1, addiu, lui, pop, push  # noqa: E402
 
 LINK = 0xa0004000
@@ -129,6 +130,31 @@ class Document(unittest.TestCase):
         validate(doc)
         self.assertNotIn('linked', doc)
         self.assertFalse([f for f in doc['functions'] if 'link_address' in f])
+
+
+class Manifest(unittest.TestCase):
+    def manifest(self, **kw):
+        data, block, end = build(**kw)
+        an = analyze(data)
+        an.segments[0].load = BASE
+        doc = document(an, 't.bin', {0: 's0'}, None, 'x', linked_regions(an))
+        validate(doc)
+        return doc['segments'][0]['regions'], block, len(data), document(an, 't.bin', {0: 's0'}, None, 'x')['segments'][0]
+
+    def test_a_block_is_a_second_region_where_it_runs_with_the_offset_of_its_bytes(self):
+        regions, block, size, _ = self.manifest()
+        self.assertEqual(regions, [
+            {'name': 'rom', 'address': hex(BASE), 'offset': '0x0', 'length': hex(size), 'kind': 'unknown'},
+            {'name': 'linked', 'address': hex(LINK), 'offset': hex(block), 'length': hex(OFFS[COUNT]), 'kind': 'code',
+             'link_exact': True, 'grade': 'established'}])
+
+    def test_a_block_known_only_from_its_calls_is_inferred(self):
+        regions, _, _, _ = self.manifest(constants=False)
+        self.assertEqual([(r['name'], r['link_exact'], r['grade']) for r in regions[1:]], [('linked', False, 'inferred')])
+
+    def test_an_image_with_no_block_has_the_manifest_it_had(self):
+        regions, _, _, plain = self.manifest(calls=3)
+        self.assertEqual((regions, plain['regions']), ([], []))
 
 
 if __name__ == '__main__':
