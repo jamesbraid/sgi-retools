@@ -408,7 +408,8 @@ class Matcher:
             else:
                 conf, members = cur.confidence, list(cur.members) + found
             before = self.names.get(f.start)
-            if self.assign_group(f, members, cur.method if cur else 'call-graph', conf, force=cur is not None):
+            if (self.assign(f.start, cur.rid, cur.method, conf, tuple(dict.fromkeys(members)), True) if cur      # the name stands; the rest are aliases
+                    else self.assign_group(f, members, 'call-graph', conf)):
                 done += 0 if before and before.members == self.names[f.start].members else 1
         return done
 
