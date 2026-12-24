@@ -65,6 +65,7 @@ public class ReXrefExport extends GhidraScript {
                 List<String[]> to = c[0].equals("argument") ? seeds.arguments : c[0].equals("return") ? seeds.returns : seeds.fields;
                 to.add(Arrays.copyOfRange(c, 1, c.length));
             }
+        ReAccessWalk.derive(currentProgram, seeds, monitor);
         List<ReAccessWalk.Access> accesses = new ArrayList<>();
         Map<Long, Integer> unplaced = new HashMap<>();
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {

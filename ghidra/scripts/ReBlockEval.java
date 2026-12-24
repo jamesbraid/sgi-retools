@@ -59,6 +59,8 @@ public final class ReBlockEval {
         default void use(Address site, String op, long constant, Set<Long> loads) {}
         /** A constant a register or temporary was given or a read-only word held, for finding addresses of strings. */
         default void constant(Address site, long value) {}
+        /** A RETURN, with the value register as it stands. */
+        default void returned(Val value) {}
     }
 
     /** Where pointers into named windows come from, for the flow walk. */
@@ -105,6 +107,7 @@ public final class ReBlockEval {
     private String callee;    // the name the last instruction called
     private Varnode[] kept;
     private Function current;
+    private final Map<Long, Val> first = new HashMap<>();
 
     public ReBlockEval(Program program) {
         this.program = program;
@@ -193,7 +196,9 @@ public final class ReBlockEval {
             succ.add(out);
         }
         List<Map<String, Slot>> in = new ArrayList<>(Collections.nCopies(n, (Map<String, Slot>) null));
+        List<Map<String, Slot>> early = new ArrayList<>(in);
         in.set(0, entry(f));
+        early.set(0, in.get(0));
         TreeSet<Integer> work = new TreeSet<>();
         work.add(0);
         Listener quiet = new Listener() {};
@@ -203,12 +208,28 @@ public final class ReBlockEval {
             for (int s : succ.get(k)) {
                 Map<String, Slot> old = in.get(s);
                 Map<String, Slot> merged = old == null ? new HashMap<>(state) : meet(old, state);
+                if (old == null) early.set(s, merged);
                 if (old == null || !same(old, merged)) {
                     in.set(s, merged);
                     work.add(s);
                 }
             }
         }
+        // A loop's first iteration has offsets the converged state forgets.
+        first.clear();
+        for (block = 0; block < n; block++)
+            if (early.get(block) != null && !same(early.get(block), in.get(block)))
+                run(f, code, starts, block, early.get(block), new Listener() {
+                    @Override
+                    public void load(Address site, Val address, int size) {
+                        first.put(site.getOffset(), address);
+                    }
+
+                    @Override
+                    public void store(Address site, Val address, Val value, int size, int b) {
+                        first.put(site.getOffset(), address);
+                    }
+                });
         // A block no path reaches (an unresolved switch case) starts from nothing.
         for (block = 0; block < n; block++) run(f, code, starts, block, in.get(block), l);
         this.seeds = null;
@@ -257,6 +278,24 @@ public final class ReBlockEval {
         write(v, val, false);
     }
 
+    /** What is known of a register at this point of the walk. */
+    public Val register(String name) {
+        Register r = program.getRegister(name);
+        return r == null ? UNKNOWN : read(new Varnode(r.getAddress(), r.getMinimumByteSize()));
+    }
+
+    /** The address a site had on the first pass into its block, when a later pass lost it; else null. */
+    public Val firstAddress(long site) {
+        return first.get(site);
+    }
+
+    // A spilled register or a returned pointer kept in the frame: the flow walk follows it by its sp offset.
+    private Varnode stackSlot(Val address, int size) {
+        if (seeds == null || !STACK.equals(address.window)) return null;
+        AddressSpace stack = program.getAddressFactory().getStackSpace();
+        return new Varnode(stack.getAddress(address.value), size);
+    }
+
     private void afterCall() {
         state.values().removeIf(s -> !preserved(s));
         seedGp(current);
@@ -266,6 +305,7 @@ public final class ReBlockEval {
     }
 
     private boolean preserved(Slot s) {
+        if (s.space.equals("stack")) return true;
         if (!s.space.equals("register")) return false;
         if (kept == null) kept = program.getCompilerSpec().getDefaultCallingConvention().getUnaffectedList();
         for (Varnode v : kept)
@@ -607,10 +647,16 @@ public final class ReBlockEval {
                 l.call(site, null, t);
                 continue;
             }
+            if (opc == PcodeOp.RETURN) {
+                l.returned(register("v0"));
+                continue;
+            }
             if (opc == PcodeOp.STORE) {
                 Val a = address(read(op.getInput(1)), space(op));
                 Val v = read(op.getInput(2));
                 l.store(site, a, v, op.getInput(2).getSize(), block);
+                Varnode slot = stackSlot(a, op.getInput(2).getSize());
+                if (slot != null) write(slot, v, guarded);
                 continue;
             }
             if (opc == PcodeOp.LOAD) {
@@ -640,6 +686,9 @@ public final class ReBlockEval {
                             v = new Val(false, false, 0, -1, false, loads);
                             v.window = field[2];
                         }
+                Varnode slot = stackSlot(a, size);
+                Slot saved = slot == null ? null : state.get(key(slot));
+                if (saved != null) v = saved.val;
                 if (v.known) l.constant(site, v.value);
                 write(out, v, guarded);
                 continue;

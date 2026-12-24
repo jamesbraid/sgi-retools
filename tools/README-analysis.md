@@ -252,8 +252,12 @@ With no OBJECT it walks the inventory's ELF files and writes `generated/inventor
 shows software reaching it. The row format is at the top of `tools/regaccess.py`.
 
 It is the `ReXrefExport.java` walk, so `--ghidra-export --xref` gives the same accesses as tables. Values are
-carried across a routine's blocks but not across calls: an address or value that arrives in an argument is
-unplaced or `?` unless the config's `bases` name the window.
+carried across a routine's blocks and its stack frame. Between routines only window pointers travel: an argument
+every direct call fills alike, and a value every return agrees on. Anything else that arrives in an argument is
+unplaced or `?`. A loop whose offset is forgotten is placed by its first iteration.
+
+The config's `bases` (constant, argument, return and field rules) and `gp_literals` apply. `inventory.py`'s own
+replay also has `accessors`, `decoders`, `packets`, `chain` and `global` rules, which this walk does not.
 
 ## Where the tools look
 
