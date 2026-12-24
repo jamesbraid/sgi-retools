@@ -48,13 +48,14 @@ def unit_regions(img, spans, slots, at):
     return [{'kind': k, 'address': img.base + a, 'offset': at + a, 'length': b - a} for k, a, b in out]
 
 
-def apply(prom, parts):
+def apply(prom, parts, defaults=()):
     """Give the segments of the prom file regions by kind. parts is {segment name: [region of unit_regions]}. A segment
-    that has regions of its own from its container keeps them; one without gets these, with the blocks it copies to RAM
+    that has regions of its own from its container keeps them (those named in defaults are only the head's reading, which
+    these replace); one without gets these, with the blocks it copies to RAM
     (regions with link_exact) kept after them."""
     for seg in prom['segments']:
         got = parts.get(seg['name'])
-        if not got or any('link_exact' not in r and r['kind'] != 'unknown' for r in seg['regions']):
+        if not got or seg['name'] not in defaults and any('link_exact' not in r and r['kind'] != 'unknown' for r in seg['regions']):
             continue
         blocks = [r for r in seg['regions'] if 'link_exact' in r]
         count = {}

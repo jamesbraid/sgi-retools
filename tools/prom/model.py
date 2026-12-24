@@ -54,12 +54,14 @@ class Segment:
     regions: list = field(default_factory=list)
     checks: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
+    default_regions: list = field(default_factory=list)    # regions read off the head; the analysis may refine them
 
     def to_json(self, file, linked=()):
         """linked: regions of blocks the segment's code copies to RAM and runs there (symbols.linked_regions). A segment
         with no regions of its own then gets one for all its bytes, so the block is a second region."""
-        regions = (self.regions or [{'name': 'rom', 'address': self.load, 'offset': 0, 'length': len(self.data), 'kind': 'unknown'}]
-                   if linked else self.regions) + list(linked)
+        own = self.regions or self.default_regions
+        regions = (own or [{'name': 'rom', 'address': self.load, 'offset': 0, 'length': len(self.data), 'kind': 'unknown'}]
+                   if linked else own) + list(linked)
         out = {
             'name': self.name, 'id': hexs(self.id), 'parent': self.parent, 'offset': hexs(self.offset),
             'stored_length': hexs(self.stored_length), 'compression': self.compression,

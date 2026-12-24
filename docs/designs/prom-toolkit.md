@@ -335,6 +335,9 @@ retools/tools/re-run --ghidra-export IMAGE --sgi-prom MANIFEST [--program NAME] 
 - A promgen64 segment that holds a gzip stream inflating to one ELF file (IP35 from 6.142, IP27 6.156) unpacks it as a segment of its
   own, `<segment>-elf`, at the file's load address with its entry point, so its routines are found like those of the earlier
   images, which hold the file uncompressed.
+- A flat image that opens with a vector table (a reset slot that jumps just past it, every slot a `j` and `nop` into the boot ROM:
+  IP5, IP6, IP12, IP17, IP20, IP22/IP24 and IP30 PROMs) unpacks with load and entry `0xbfc00000` and two regions, the
+  table and everything after it. The analysis of `publish` and `build` replaces those two with finer ones.
 - `build` takes an image to the files `publish` writes (`.prom.json`, `.code.json`, `.heldout.json`, `.pointers.json`, `.types.h`) with
   no per-image input: routines found and their boundaries corrected with the checker's own findings until it has
   none, prototypes and data regions derived from the instructions, and a routine nobody names called `fn_<address>`.

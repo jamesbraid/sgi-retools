@@ -53,7 +53,7 @@ def build(data, name, row=None, trees=(), board=None, elfs=()):
     idx = source.build(*trees) if trees else source.Index().finish()
     board = board or (row['board'] if row else None)
     code, stats = code_document(an, name, idx, '', None, board, (), ({}, []), alone=True)
-    layout.apply(prom, kinds_by_segment(stats))
+    layout.apply(prom, kinds_by_segment(stats), {s.name for s in an.segments if s.default_regions})
     validate(prom)
     named = shipped.apply(an, code, elfs) if elfs else 0
     protos.name_unnamed(code)

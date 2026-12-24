@@ -22,9 +22,26 @@
    "length": "0x40000",
    "sha256": "3d1abc6a2f82bea43948b62d0b7c9b38834a1c1b2c0869e60f47f50e40bda294",
    "format": "flat",
-   "load": null,
-   "entry": null,
-   "regions": [],
+   "load": "0xbfc00000",
+   "entry": "0xbfc00000",
+   "regions": [
+    {
+     "name": "vectors",
+     "address": "0xbfc00000",
+     "offset": "0x0",
+     "length": "0x200",
+     "kind": "vectors",
+     "grade": "inferred"
+    },
+    {
+     "name": "code",
+     "address": "0xbfc00200",
+     "offset": "0x200",
+     "length": "0x3fe00",
+     "kind": "code",
+     "grade": "inferred"
+    }
+   ],
    "checks": [],
    "file": "segments/image.bin"
   }

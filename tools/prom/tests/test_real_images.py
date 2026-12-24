@@ -381,6 +381,7 @@ class RealPointers(unittest.TestCase):
             self.assertEqual(counts, want, prefix)
 
 
+IP24_53 = '333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae'
 O2_418 = '11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c'
 IP35_6104 = '044a1205d655d6859f8876e6140ce932c37fd2399ac199ee58d09afd395faaaf'
 IP35_637 = '306f5e0a5a61ec4925f28fc68cfc2df5d264b3a0eb1743eeab390d5af5f41c1c'
@@ -483,6 +484,18 @@ class RealCompressedElf(unittest.TestCase):
             self.assertGreater(len(funcs), floor)
             self.assertIn(seg[0].entry, funcs)
             self.assertFalse([f for f in funcs if not at <= f < at + len(seg[0].data)])
+
+
+class RealBootHead(unittest.TestCase):
+    def test_the_indy_prom_unpacks_to_the_load_address_and_regions_of_the_published_manifest(self):
+        from prom import analyze
+        from prom.model import document
+        an = analyze(load(IP24_53))
+        doc = document(an, 'ip24prom-5.3revb10.bin', {0: 'segments/image.bin'}, None, '')
+        seg, = doc['segments']
+        self.assertEqual(seg['load'], '0xbfc00000')
+        self.assertEqual([(r['name'], r['kind'], r['address'], r['offset'], r['length']) for r in seg['regions']],
+                         [('vectors', 'vectors', '0xbfc00000', '0x0', '0x3c0'), ('code', 'code', '0xbfc003c0', '0x3c0', '0x7fc40')])
 
 
 class RealLinkedManifest(unittest.TestCase):

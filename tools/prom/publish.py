@@ -115,7 +115,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     validate(prom)
     parsed = (protos.load(given[0], an.sha256), protos.Header(given[1])) if given else None
     code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed and parsed[0])
-    layout.apply(prom, kinds_by_segment(stats))
+    layout.apply(prom, kinds_by_segment(stats), {s.name for s in an.segments if s.default_regions})
     validate(prom)
     held = report = None
     if parsed:
