@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Find where two descriptions of the same registers disagree.
+
+    regdiff compare A.json B.json
+    regdiff qemu --qemu TREE --re NAME=DIR ... [--map FILE] [--jsonl FILE] [--report FILE]
+
+`compare` takes two tables in the flat JSON defs-gen writes. `qemu` compares the RE repositories' generated
+tables with the register and bit tables of QEMU's SGI manual pages, paired by the map file. It loads
+QEMU's page readers from TREE, so TREE's scripts run: use a checkout you trust.
+"""
+import argparse
+import collections
+import json
+import os
+import sys
+import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import diff  # noqa: E402
+import qemu_pages  # noqa: E402
+import regtable  # noqa: E402
+
+
+def rule_for(entry, heading, line):
+    """The first [[page.section]] rule whose `match` is in the heading path (and `line`, when given)."""
+    for rule in entry.get("section", []):
+        if rule.get("match", "") in heading and rule.get("line") in (None, line):
+            return rule
+    return {}
+
+
+def as_list(v):
+    return v if isinstance(v, list) else [v]
+
+
+def relocate(rows, base, indexed=()):
+    """Rows at `base` in the page's address space. A unit with one register space drops the name, as
+    pages do; a unit with several is paired only where the map's section rule names the space."""
+    rows = [r for r in rows if r.get("space") not in indexed or r["kind"] != "register"]
+    spaces = {r.get("space") for r in rows if r["kind"] == "register"}
+    for r in rows:
+        if r["kind"] == "register":
+            r["offset"] += base
+            if len(spaces) == 1:
+                r["space"] = None
+    return rows
+
+
+def run_page(qemu, roots, page, entry):
+    """[(group, findings)], and the coverage notes for one page."""
+    groups = collections.OrderedDict()     # units tuple -> {"regs": [], "fields": []}
+    notes, bit_tables = [], []
+    for heading, options, table in qemu.tables(page):
+        header = [h.strip().lower() for h in table.header]
+        is_regs = any(c in header for c in qemu_pages.OFFSET_COLUMNS)
+        is_bits = "bits" in header or "bit" in header
+        if not (is_regs or is_bits):
+            continue
+        rule = rule_for(entry, heading, table.line)
+        where = "%s:%d (%s)" % (page, table.line, heading)
+        units = tuple(rule.get("units", entry.get("units", [])))
+        if rule.get("skip"):
+            notes.append(("skipped", where, rule["skip"]))
+            continue
+        if not units:
+            notes.append(("unmapped", where, ""))
+            continue
+        rule = dict(rule, base=as_list(rule.get("base", 0)))
+        if is_regs:
+            named = any(c in header for c in qemu_pages.NAME_COLUMNS + ("access", "reset"))
+            if "value" in header or not (named or rule.get("include")):
+                notes.append(("skipped", where, "no register name, access or reset column"))
+                continue
+            rows, unread = qemu.rows(page, table, options, rule)
+            groups.setdefault(units, {"regs": [], "fields": []})["regs"] += rows
+        else:
+            if "register" not in header and not rule.get("register"):
+                notes.append(("unmapped", where, "bit table names no register"))
+                continue
+            rows, unread = qemu.bit_rows(page, table, rule.get("register"))
+            bit_tables.append((units, rows, where))
+        notes += [("unread", "%s line %d" % (page, line), why) for line, why in unread]
+    for units, rows, where in bit_tables:
+        groups.setdefault(units, {"regs": [], "fields": []})["fields"] += rows
+    out, paired = [], set()
+    for units, got in groups.items():
+        a = {"rows": []}
+        for spec in units:
+            repo, unit = spec.split(":", 1)
+            if repo not in roots:
+                notes.append(("skipped", page, "no --re %s" % repo))
+                continue
+            unit, _, base = unit.partition("@")
+            table = regtable.load_unit(roots[repo], repo, unit)
+            if table["indexed"]:
+                notes.append(("skipped", "%s %s" % (page, spec), "register-numbered space %s has no byte address"
+                              % ", ".join(table["indexed"])))
+            a["rows"] += relocate(table["rows"], int(base or "0", 0), table["indexed"])
+        if not diff.registers(a):
+            continue
+        regs = got["regs"]
+        # A field table that names its register, not its offset, takes the offset from the RE side.
+        known = {diff.norm(r["name"]): r["name"] for r in regs}
+        for field in got["fields"]:
+            reg, name = field["name"].split(".", 1)
+            key = diff.norm(reg)
+            if key not in known:
+                mine = [r for r in a["rows"] if r["kind"] == "register" and diff.norm(r["name"]) == key]
+                if not mine:
+                    notes.append(("unread", field["at"], "no register called %s" % reg))
+                    continue
+                known[key] = reg
+                regs.append({"kind": "register", "name": reg, "offset": mine[0]["offset"], "count": 1,
+                             "space": mine[0].get("space"), "at": field["at"]})
+            field["name"] = "%s.%s" % (known[key], name)
+        findings = diff.compare(a, {"rows": regs + got["fields"]})
+        if not any(r["kind"] == "register" and "offset" in r and "end" not in r for r in got["regs"]):
+            findings = [f for f in findings if f["kind"] != "a-only"]     # only field tables: nothing is missing
+        missed = {f["a"]["at"] for f in findings if f["kind"] == "a-only"}
+        paired.update(r["at"] for r in a["rows"] if r["kind"] == "register" and r["at"] not in missed)
+        out.append((units, findings, len(regs), len(got["fields"])))
+    # A register one group of tables lacks may be listed by another; report each missing one once.
+    for _, findings, _, _ in out:
+        findings[:] = [f for f in findings if f["kind"] != "a-only" or f["a"]["at"] not in paired]
+        paired.update(f["a"]["at"] for f in findings if f["kind"] == "a-only")
+    return out, notes
+
+
+def report(results, notes, roots, mapped):
+    lines = ["# Register disagreements: RE repositories against QEMU manual pages", "",
+             "a = RE repository, b = QEMU page. a-only and b-only include pages that summarise and",
+             "RE censuses that stop short, so read them as coverage, not error.", "",
+             "| page | RE units | rows b | fields b | " + " | ".join(diff.KINDS) + " |",
+             "|---" * (4 + len(diff.KINDS)) + "|"]
+    for page, units, findings, nregs, nfields in results:
+        count = collections.Counter(f["kind"] for f in findings)
+        lines.append("| %s | %s | %d | %d | %s |" % (page, " ".join(units), nregs, nfields,
+                                                  " | ".join(str(count[k]) for k in diff.KINDS)))
+    by = collections.defaultdict(list)
+    for kind, where, why in notes:
+        by[kind].append("%s%s" % (where, ": " + why if why else ""))
+    for kind in ("unmapped", "skipped", "unread"):
+        lines += ["", "## %s (%d)" % (kind, len(by[kind])), ""] + ["- " + x for x in by[kind]]
+    idle = []
+    for name, root in sorted(roots.items()):
+        folder = os.path.join(root, "generated", "json")
+        for f in sorted(os.listdir(folder)):
+            spec = "%s:%s" % (name, f[:-5])
+            if spec not in mapped and diff.registers(regtable.load(os.path.join(folder, f))):
+                idle.append(spec)
+    lines += ["", "## RE units with registers that no page is paired with (%d)" % len(idle), "", " ".join(idle)]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_qemu(args):
+    with open(args.map, "rb") as f:
+        pages = tomllib.load(f)["page"]
+    roots = dict(r.split("=", 1) for r in args.re)
+    qemu = qemu_pages.Qemu(args.qemu)
+    results, notes, records, mapped = [], [], [], set()
+    present = set(qemu.pages())
+    for page in sorted(set(pages) - present):
+        notes.append(("skipped", page, "the map names a page the tree does not have"))
+    for page in sorted(present):
+        out, more = run_page(qemu, roots, page, pages.get(page, {}))
+        notes += more
+        for units, findings, nregs, nfields in out:
+            mapped.update(u.partition("@")[0] for u in units)
+            results.append((page, units, findings, nregs, nfields))
+            records += [dict(f, page=page, units=list(units)) for f in findings]
+    if args.jsonl:
+        with open(args.jsonl, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r) + "\n" for r in records)
+    text = report(results, notes, roots, mapped)
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    two = sub.add_parser("compare")
+    two.add_argument("a")
+    two.add_argument("b")
+    q = sub.add_parser("qemu")
+    q.add_argument("--qemu", required=True, help="a QEMU sgi-origami tree")
+    q.add_argument("--re", action="append", required=True, metavar="NAME=DIR")
+    q.add_argument("--map", default=os.path.join(HERE, "qemu-pages.toml"))
+    q.add_argument("--jsonl")
+    q.add_argument("--report")
+    args = ap.parse_args(argv)
+    if args.cmd == "compare":
+        a, b = regtable.load(args.a), regtable.load(args.b)
+        for table in (a, b):
+            for row in table["rows"]:
+                row.setdefault("at", table.get("source", "?"))
+        for finding in diff.compare(a, b):
+            print(json.dumps(finding))
+        return 0
+    cmd_qemu(args)
+    return 0
+
+
+sys.exit(main())

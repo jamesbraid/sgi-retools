@@ -1,0 +1,209 @@
+# Which RE units each QEMU manual page's tables describe. Paths are under docs/system/mips/sgi.
+#
+# units = ["repo:unit[@base]"]   the RE units, placed `base` bytes into the page's address space
+# [[page."P".section]]          the first rule whose `match` is in a table's heading (and `line`) wins:
+#   units, base (number or list, added to the page's offsets), space (RE register space),
+#   register (the register a bit table with no Register column describes), relative (bases for "+0x.." rows),
+#   count (the n of "0x310 + 0x1c*n"), include, skip = "why"
+
+[page."hardware/ioc3.rst"]
+units = ["chips:ioc3", "chips:ioc3_extra"]
+[[page."hardware/ioc3.rst".section]]
+match = "Configuration space"
+# the RE unit puts configuration space at 0x200000 of the window
+base = 0x200000
+[[page."hardware/ioc3.rst".section]]
+match = "The window"
+skip = "block summary"
+[[page."hardware/ioc3.rst".section]]
+match = "Registers"
+relative = [0xb8, 0xd4]
+
+[page."hardware/hub.rst"]
+units = ["chips:hub", "chips:hub_extra", "chips:hub_md_extra", "chips:hub_ni_extra", "chips:hub_pi_extra"]
+[[page."hardware/hub.rst".section]]
+match = "Block transfer engines"
+base = [0x410000, 0x420000]
+
+[page."hardware/bedrock.rst"]
+units = ["chips:bedrock", "chips:bedrock_pi", "chips:bedrock_md", "chips:bedrock_ii", "chips:bedrock_ni", "chips:bedrock_lb", "chips:bedrock_xb"]
+
+[page."hardware/heart.rst"]
+units = ["chips:heart", "chips:heart_extra"]
+
+[page."hardware/mace.rst"]
+[[page."hardware/mace.rst".section]]
+match = "Control register"
+register = "control"
+units = ["chips:mace_pci@0x80000"]
+[[page."hardware/mace.rst".section]]
+match = "Miscellaneous control"
+register = "misc"
+units = ["chips:mace_isa@0x310000"]
+[[page."hardware/mace.rst".section]]
+match = "Interrupt status and mask"
+register = "int_status"
+units = ["chips:mace_isa@0x310000"]
+[[page."hardware/mace.rst".section]]
+match = "I2C bus interface"
+register = "control"
+units = ["chips:mace_i2c"]
+[[page."hardware/mace.rst".section]]
+match = "Identity and placement"
+skip = "block summary"
+[[page."hardware/mace.rst".section]]
+match = "PCI host bridge"
+units = ["chips:mace_pci@0x80000"]
+[[page."hardware/mace.rst".section]]
+match = "Peripheral controller"
+units = ["chips:mace_isa@0x310000"]
+[[page."hardware/mace.rst".section]]
+match = "Timers and UST"
+units = ["chips:mace_timer@0x340000"]
+[[page."hardware/mace.rst".section]]
+match = "Serial DMA"
+units = ["chips:mace_serial_dma"]
+[[page."hardware/mace.rst".section]]
+match = "PS/2 ports"
+units = ["chips:mace_ps2"]
+[[page."hardware/mace.rst".section]]
+match = "Audio interface"
+units = ["chips:mace_audio"]
+
+[page."hardware/mace-ethernet.rst"]
+units = ["chips:mace_ethernet"]
+[[page."hardware/mace-ethernet.rst".section]]
+match = "Interrupt status"
+register = "int_status"
+
+[page."hardware/crime.rst"]
+units = ["crime:crime"]
+[[page."hardware/crime.rst".section]]
+match = "Rendering engine"
+skip = "block summary"
+[[page."hardware/crime.rst".section]]
+match = "Processor interface"
+register = "control"
+[[page."hardware/crime.rst".section]]
+match = "Memory error registers"
+register = "mem_error_stat"
+
+[page."hardware/gbe.rst"]
+units = ["crime:gbe"]
+
+[page."hardware/vice.rst"]
+units = ["crime:vice"]
+[[page."hardware/vice.rst".section]]
+match = "Local memories"
+skip = "memories, not registers"
+[[page."hardware/vice.rst".section]]
+match = "Address translation"
+skip = "address windows"
+
+[page."hardware/mc.rst"]
+units = ["chips:mc"]
+
+[page."hardware/bridge.rst"]
+units = ["chips:bridge"]
+[[page."hardware/bridge.rst".section]]
+match = "Widget address map"
+skip = "block summary"
+
+[page."hardware/pic.rst"]
+units = ["chips:pic", "chips:pic_extra"]
+
+[page."hardware/pic1.rst"]
+units = ["chips:pic1"]
+
+[page."hardware/xbridge.rst"]
+units = ["chips:xbridge"]
+
+[page."hardware/xbow.rst"]
+units = ["chips:xbow", "chips:xbow_extra"]
+[[page."hardware/xbow.rst".section]]
+match = "Per-link registers"
+base = [0x100, 0x140, 0x180, 0x1c0, 0x200, 0x240, 0x280, 0x2c0]
+include = true
+
+[page."hardware/hpc1.rst"]
+units = ["chips:hpc1"]
+
+[page."hardware/int2.rst"]
+units = ["chips:int2"]
+
+[page."hardware/ioc4.rst"]
+units = ["chips:ioc4", "chips:ioc4_extra"]
+[[page."hardware/ioc4.rst".section]]
+match = "Port registers"
+count = 4
+
+[page."hardware/gr2.rst"]
+units = ["gr2:hq2", "gr2:clock", "gr2:vc1_express", "gr2:ge7", "gr2:re3", "gr2:xmap5@0x6c100"]
+[[page."hardware/gr2.rst".section]]
+match = "HQ2 registers"
+units = ["gr2:hq2"]
+base = 0x6a000
+
+[page."hardware/qlogic-isp.rst"]
+units = ["chips:isp1040", "chips:isp12160"]
+[[page."hardware/qlogic-isp.rst".section]]
+match = "Status entries"
+skip = "memory structure"
+[[page."hardware/qlogic-isp.rst".section]]
+match = "Measurements"
+skip = "configuration space readings"
+
+[page."hardware/tigon.rst"]
+units = ["chips:tigon"]
+
+[page."hardware/tsb12lv22.rst"]
+units = ["chips:tsb12lv22"]
+
+[page."hardware/lucent-ohci.rst"]
+units = ["chips:lucent_ohci"]
+
+[page."hardware/aic7880.rst"]
+units = ["chips:aic7880"]
+
+[page."hardware/ds1685.rst"]
+units = ["chips:ds1685"]
+[[page."hardware/ds1685.rst".section]]
+match = "Register map"
+space = "common"
+[[page."hardware/ds1685.rst".section]]
+match = "Clock store"
+skip = "memory layout"
+
+[page."hardware/lg1.rst"]
+units = ["newport:rex1"]
+
+[page."hardware/kona.rst"]
+units = ["kona:xg"]
+
+[page."hardware/odyssey.rst"]
+units = ["odsy:pbj", "odsy:display"]
+
+[page."hardware/mgras.rst"]
+units = ["gr4:hq3", "gr4:re4", "gr4:te1", "gr4:pp1"]
+
+[page."hardware/psitech-rad1.rst"]
+units = ["psitech:rad1"]
+[[page."hardware/psitech-rad1.rst".section]]
+space = "rz"
+
+[page."hardware/psitech-rad4.rst"]
+[[page."hardware/psitech-rad4.rst".section]]
+match = "BAR0"
+units = ["psitech:rad4"]
+space = "bar0"
+[[page."hardware/psitech-rad4.rst".section]]
+match = "BAR2"
+units = ["psitech:rad4"]
+space = "bar2"
+[[page."hardware/psitech-rad4.rst".section]]
+match = "Expansion ROM"
+units = ["psitech:rad4"]
+space = "rom"
+
+[page."hardware/dm3.rst"]
+units = ["chips:dm3"]
