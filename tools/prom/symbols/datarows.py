@@ -1,6 +1,7 @@
 """Data rows beyond the ones the routines' constants lead to: a row at the target of each pointer the image stores to its own
 data, an element type for a byte array that holds words, pointers or text, a typed row for each table facts decodes, and
-a string row for each NUL-terminated string in a gap. Everything comes from the image's bytes and the routines'
+a string row for each NUL-terminated string in a gap. Sure stored pointers and long zero runs no row covers get rows
+too; the report counts what a size limit leaves out. Everything comes from the image's bytes and the routines'
 accesses; names stay placeholders."""
 import struct
 from bisect import bisect
@@ -90,10 +91,47 @@ def _strings(img, lo, hi, taken):
     return out
 
 
+MIN_ZEROS = 16          # bytes of zeros in a gap before they are a row of their own
+
+
+def _gaps(rows, lo, hi):
+    """[(low, high)] of [lo, hi) that no row covers, given the (low, high) of each row."""
+    out, at = [], lo
+    for x, y in sorted(rows):
+        if x > at:
+            out.append((at, min(x, hi)))
+        at = max(at, y)
+    return out + ([(at, hi)] if at < hi else [])
+
+
+def _zeros(img, lo, hi):
+    """[(address, size)] of the runs of zero bytes of at least MIN_ZEROS in [lo, hi), from a word boundary to one."""
+    out, i, end = [], max(lo - img.base, 0) + 3 & ~3, min(hi - img.base, img.size) & ~3
+    while i < end:
+        j = i
+        while j < end and img.data[j:j + 4] == b'\0\0\0\0':
+            j += 4
+        if j - i >= MIN_ZEROS:
+            out.append((img.base + i, j - i))
+        i = max(j, i + 4)
+    return out
+
+
+def _runs(slots, width):
+    """[(first, count)] of the maximal runs of consecutive pointer slots (addresses, sorted)."""
+    out = []
+    for a in slots:
+        if out and out[-1][0] + out[-1][1] * width == a:
+            out[-1][1] += 1
+        else:
+            out.append([a, 1])
+    return [tuple(x) for x in out]
+
+
 MAX_TABLE = 4 * CAP     # bytes a table the code loads as words may span before it is left to the pointers
 
 
-def word_tables(img, rows, access, bases, limit):
+def word_tables(img, rows, access, bases, limit, over=None):
     """[(address, size, width)] of the tables the code loads as words. A table runs from an address the code takes (or a
     pointer targets) to the next such address or row. It is a word table when it holds no text, every load the code
     makes in it resolves to a constant address and is the same width (4 or 8), aligned, and there are at least two. A
@@ -109,6 +147,8 @@ def word_tables(img, rows, access, bases, limit):
         loads = {k: w for k, w in access.items() if a <= k < e}
         widths = {x for w in loads.values() for x in w}
         body = img.data[off:off + e - a]
+        if over is not None and loads and e - a > MAX_TABLE:
+            over.append(e - a)
         ok = (not any(x < e and a < y and r['name_kind'] != 'placeholder' for r in rows for x, y in [spans(r)]) and 0 < e - a <= MAX_TABLE
               and not a % 4 and not (e - a) % 4 and len(body) == e - a and not _text(body))
         if not ok:
@@ -224,6 +264,7 @@ def complete(an, doc, stats, tables, alone=False):
     for r in first:
         if r['sure']:
             sure[r['segment']].add(int(r['address'], 16))
+    cut, over = [], []         # what a size limit leaves without a row, for the report
     ready = [(unit, prepare(unit, None, alone)) for unit, _ in units(an, alone)]
     settle([img for _, img in ready if img])
     refs = {}
@@ -270,7 +311,7 @@ def complete(an, doc, stats, tables, alone=False):
             put(a, n, typ, t['name'].replace('.', '_'), 'working-label')
         limit = min(hi, img.base + img.size)
         bases = sorted({a for s_, a in fresh if s_ == seg and lo <= a < limit} | {a for a in taken[seg] if lo <= a < limit})
-        for a, n, w in word_tables(img, mine, access[seg], bases, limit):
+        for a, n, w in word_tables(img, mine, access[seg], bases, limit, over):
             for r in [r for r in mine if a <= span(r)[0] < a + n and span(r)[1] <= a + n]:
                 mine.remove(r)
             typ = 'unsigned int' if w == 4 else 'unsigned long long'
@@ -299,8 +340,19 @@ def complete(an, doc, stats, tables, alone=False):
             end = next((e for e in edges if e > a), hi)
             have = img.base + img.size - a        # bytes the image holds there; none for zero-filled data past them
             size = min(end - a, CAP, have if have > 0 else max(access[seg].get(a) or {4}))
+            if size == CAP and min(end - a, have) > CAP:
+                cut.append(min(end - a, have) - CAP)
             put(a, size, 'unsigned char[%d]' % size, 'data_%08x' % a, 'placeholder')
             covered = sorted(span(r) for r in mine)
+        width = 8 if wide else 4
+        rowed = [span(r) for r in mine]
+        slots = sorted({int(r['address'], 16) for r in first if r['sure'] and r['segment'] == seg and lo <= int(r['address'], 16) < limit
+                        and not any(x <= int(r['address'], 16) < y for x, y in rowed)})
+        for a, n in _runs(slots, width):         # stored pointers no row covers: an array of them
+            put(a, n * width, 'void *' if n == 1 else 'void *[%d]' % n, 'data_%08x' % a, 'placeholder')
+        for x, y in _gaps([span(r) for r in mine], lo, limit):         # zeros no row covers: nothing is known of them but their value
+            for a, z in _zeros(img, x, y):
+                put(a, z, 'unsigned char[%d]' % z, 'data_%08x' % a, 'placeholder')
         for r in mine:         # byte arrays that hold something wider, and rows the table pass or the pointers just made
             a, z = span(r)
             z -= a
@@ -313,4 +365,9 @@ def complete(an, doc, stats, tables, alone=False):
     rows, final = pointers.find(an, doc, alone)
     while refit(doc, ready, refs, rows):
         rows, final = pointers.find(an, doc, alone)
-    return rows, dict(final, **{k: v for k, v in left.items() if k == 'at no data row'})
+    final = dict(final, **{k: v for k, v in left.items() if k == 'at no data row'})
+    if cut:
+        final.update({'rows cut at %d bytes' % CAP: len(cut), 'bytes past a cut row': sum(cut)})
+    if over:
+        final.update({'loaded tables over %d bytes left to the pointers' % MAX_TABLE: len(over), 'bytes in them': sum(over)})
+    return rows, final

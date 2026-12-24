@@ -35,6 +35,17 @@ def image():
     return data, at
 
 
+def long_target():
+    """A pointer pair at data with more bytes after the second target than one row takes."""
+    items = [*main_calling('a', 'b', 'c', 'd'),
+             *[x for n, f in enumerate('abcd') for x in (('label', f), *push(), addiu(T0, T0, n), *pop())],
+             *[NOP] * 8,
+             ('label', 'ptrs'), ('word', 'short'), ('word', 'long'), ('word', 'short'), 0,
+             ('label', 'short'), 1, 2,
+             ('label', 'long'), *[0x01010101] * (datarows.CAP // 4 + 8)]
+    return assemble(items)
+
+
 def run():
     data, at = image()
     out, rep = build.build(data, 'blob.img', None, [], None)
@@ -66,6 +77,10 @@ class Rows(unittest.TestCase):
         self.assertNotIn(BASE + self.at['orphan'], self.rows)
         self.assertEqual(self.rep['pointers_left'].get('at no data row'), 1)
 
+    def test_zeros_nothing_points_at_get_a_byte_row_of_their_own(self):
+        pad = BASE + self.at['ptrs'] - 32
+        self.assertEqual((self.rows[pad]['type'], self.rows[pad]['size']), ('unsigned char[32]', '0x20'))
+
     def test_a_string_in_a_gap_gets_a_row(self):
         r = self.rows[BASE + self.at['pool']]
         self.assertEqual((r['type'], r['size']), ('char[7]', '0x7'))
@@ -93,6 +108,22 @@ class Types(unittest.TestCase):
         img = self.img([0x61626364, 0x65000000, 0x00686900, 0x12345678, 0x6f6b6179, 0x00000000])
         self.assertEqual(datarows._strings(img, img.base, img.base + 24, ()),
                          [(img.base, 6), (img.base + 16, 5)])
+
+
+class Gaps(unittest.TestCase):
+    def img(self, words, base=0x80100000):
+        return binary.Image(binary.Unit('seg', base, struct.pack('>%dI' % len(words), *words), None))
+
+    def test_a_run_of_zero_words_is_a_row_only_from_sixteen_bytes_and_on_word_boundaries(self):
+        img = self.img([1, 0, 0, 0, 0, 2, 0, 0, 0, 3])
+        self.assertEqual(datarows._zeros(img, img.base, img.base + 40), [(img.base + 4, 16)])
+        self.assertEqual(datarows._zeros(img, img.base + 2, img.base + 40), [(img.base + 4, 16)])
+
+    def test_consecutive_pointer_slots_make_one_array_and_a_gap_starts_another(self):
+        self.assertEqual(datarows._runs([8, 12, 16, 32], 4), [(8, 3), (32, 1)])
+
+    def test_the_gaps_are_what_no_row_covers(self):
+        self.assertEqual(datarows._gaps([(8, 12), (4, 10)], 0, 20), [(0, 4), (12, 20)])
 
 
 def tables_image():
@@ -130,6 +161,19 @@ class WordTables(unittest.TestCase):
 
     def test_bytes_that_read_as_text_are_not_a_string_inside_a_word_table(self):
         self.assertFalse([a for a, r in self.rows.items() if r['type'].startswith('char[') and BASE + self.at['one'] <= a < BASE + self.at['mixed']])
+
+
+class Limits(unittest.TestCase):
+    def test_a_row_cut_at_the_limit_is_reported_with_the_bytes_past_it(self):
+        _, rep = build.build(long_target()[0], 'blob.img', None, [], None)
+        self.assertEqual((rep['pointers_left']['rows cut at 256 bytes'], rep['pointers_left']['bytes past a cut row']), (1, 32))
+
+    def test_a_loaded_table_over_the_limit_is_reported_and_not_made_words(self):
+        base, n = 0x80100000, datarows.MAX_TABLE + 16
+        img = binary.Image(binary.Unit('seg', base, b'\1' * n, None))
+        over = []
+        self.assertEqual(datarows.word_tables(img, [], {base: {4}, base + 4: {4}}, [base], base + n, over), [])
+        self.assertEqual(over, [n])
 
 
 class Refit(unittest.TestCase):
