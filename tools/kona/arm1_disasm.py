@@ -38,8 +38,10 @@ masked, equal the words at a tport.bin branch-and-link target lends its
 name there; other call targets print as fn_<address>.
 """
 import os
+import re
 import struct
 import sys
+import tomllib
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _layout import sw  # noqa: E402
 
@@ -172,6 +174,22 @@ def load(path, hoff=0):
     return mem, syms, base, ro, dbase, rw
 
 
+def is_pointer(i, base, ro, symbols):
+    """A word that is an address, not an instruction. Into the code at 0x0c000000 it would
+    otherwise print as a coprocessor access, which this core never runs."""
+    return (base <= i < base + ro and not i & 3) or i in symbols
+
+
+def window_note(text, window):
+    """'  ; name' for a load or store in the host-interface window the formats name, else ''."""
+    m = window and re.search(r'\[%s(?:, #(0x[0-9a-f]+|\d+))?\]' % window['base_register'], text)
+    if not m:
+        return ''
+    off = int(m.group(1) or '0', 0)
+    hit = [r['name'] for r in window['range'] if r['first'] <= off <= r['last']]
+    return '  ; %s' % hit[0] if hit else ''
+
+
 def mask(i):
     """An instruction word with its position-dependent offsets cleared."""
     if (i >> 25) & 7 == 5:                       # b, bl
@@ -277,7 +295,7 @@ def tport(path, out, arm1):
                 t = strs[pc].decode().replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
                 fh.write('%08x: %08x  .asciz "%s"\n' % (pc, i, t))
                 continue
-            if pc in pool:
+            if pc in pool or is_pointer(i, base, ro, ()):
                 fh.write('%08x: %08x  .word 0x%08x%s\n' % (pc, i, i, (' <%s>' % names[i]) if i in names else ''))
                 continue
             text, ref = dis(i, pc)
@@ -342,9 +360,14 @@ def main():
     for a, raw in strs.items():
         inside.update(range(a + 4, a + len(raw) + 1, 4))
 
+    window = None
+    formats = sw('ucode/formats.toml')
+    if os.path.exists(formats):
+        with open(formats, 'rb') as fh:
+            window = tomllib.load(fh).get('window')
     with open(os.path.join(out, 'arm1.s'), 'w') as fh:
         fh.write('# arm1.u read-only image, base 0x%08x, %d bytes (IRIX 6.5.30m)\n' % (base, ro))
-        fh.write('# Words an ldr reads pc-relative print as .word; strings an add or sub\n')
+        fh.write('# Words an ldr reads pc-relative, and addresses, print as .word; strings an add or sub\n')
         fh.write('# forms from pc print as .asciz (the words they cover are not repeated).\n')
         for pc in range(base, base + ro, 4):
             if pc in inside and pc not in byaddr and pc not in pool:
@@ -356,11 +379,11 @@ def main():
                 t = strs[pc].decode().replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\t', '\\t')
                 fh.write('%08x: %08x  .asciz "%s"\n' % (pc, i, t))
                 continue
-            if pc in pool:
+            if pc in pool or is_pointer(i, base, ro, byaddr):
                 fh.write('%08x: %08x  .word 0x%08x%s\n' % (pc, i, i, (' <%s>' % byaddr[i][0]) if i in byaddr else ''))
                 continue
             text, ref = dis(i, pc)
-            fh.write('%08x: %08x  %s%s\n' % (pc, i, text, note(text, ref)))
+            fh.write('%08x: %08x  %s%s%s\n' % (pc, i, text, note(text, ref), window_note(text, window)))
 
     # init_hip walks this table: a word with bit 0 set is a complete entry;
     # an even word is followed by a second word that is ORed in shifted
