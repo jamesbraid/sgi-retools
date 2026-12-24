@@ -208,7 +208,7 @@ public final class ReAccessWalk {
                     if (!places.isEmpty() || early == null || !early.known) return places;
                 }
                 List<String[]> places = places(early);
-                for (String[] place : places) if (!place[1].equals("mapping")) place[1] = "indexed";
+                for (String[] place : places) if (!place[1].equals("mapping")) place[1] = "loop";
                 return places;
             }
 

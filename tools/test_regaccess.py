@@ -72,11 +72,12 @@ class Rows(unittest.TestCase):
                         ('0x30000010', 'absolute'),            # a memory window
                         ('0xa0380004', 'absolute'),            # memory through its uncached alias
                         ('0x12345678', 'absolute'),            # plain memory
-                        ('', 'mapping ge+0x40')])
+                        ('', 'mapping ge+0x40'),
+                        ('0x14000010', 'indexed')])            # a structure field that looks like a window
             rows, counts = regaccess.rows_of(root, 'IP27/unix', 'ab' * 32, regaccess.Names(root, CFG))
         self.assertEqual([(r.get('window'), r.get('offset'), r['registers']) for r in rows],
                          [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', [])])
-        self.assertEqual((counts['memory'], counts['unplaced']), (3, 2))
+        self.assertEqual((counts['memory'], counts['unplaced']), (4, 2))
 
 
 class Seeds(unittest.TestCase):

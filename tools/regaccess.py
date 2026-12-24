@@ -15,6 +15,7 @@ One JSON object per access, after a meta row with the counts:
     how       absolute      built from constants in the function
               base+offset   a base loaded from a word of the image, plus a displacement
               indexed       a constant base plus an index that is not known: the address is the base
+              loop          the first iteration's address of a loop whose offset is then forgotten
               mapping       a pointer traced to a window: the config's `bases` argument, return and field rules
     grade     established   the block walk alone finds it; inferred: it needs values carried across blocks
     value     on a store: 0xN, 0xN|0xM (the constants paths give), load@SITE, or ? (not constant)
@@ -25,7 +26,8 @@ One JSON object per access, after a meta row with the counts:
 
 A constant address counts as a device access when it is in a config window, a register region of the address map,
 or an uncached segment (KSEG1, XKPHYS uncached) outside the map's RAM, flash and ROM regions for the binary's
-platform. Others are memory and are only counted. `unplaced` in the meta row
+platform. An indexed address counts only when uncached or in a config rule marked `computed`.
+Others are memory and are only counted. `unplaced` in the meta row
 counts loads and stores whose address the walk could not tell at all; stack accesses are not in it.
 """
 import argparse
@@ -73,11 +75,11 @@ class Names:
         for w in cfg.get('windows', []):
             if 'physical' in w and not w.get('memory'):
                 lo = num(w['physical'])
-                self.windows.append((lo, lo + num(w.get('size', 1)), w['name'], 0, True, None))
+                self.windows.append((lo, lo + num(w.get('size', 1)), w['name'], 0, True, None, False))
         for b in cfg.get('bases', []):
             if b['type'] == 'constant':
                 self.windows.append((num(b['lo']), num(b['hi']), b['window'], num(b.get('offset', 0)),
-                                     bool(b.get('translate')), b.get('binaries')))
+                                     bool(b.get('translate')), b.get('binaries'), bool(b.get('computed'))))
         self.memory = {w['name'] for w in cfg.get('windows', []) if w.get('memory')}
         if root:
             self.load_map(root)
@@ -117,9 +119,12 @@ class Names:
                     end = start + max((x['offset'] + x['width'] // 8 for x in units[unit]), default=0)
                 self.regions.append((base, end, start, unit, r['platform'], units[unit]))
 
-    def config_window(self, address, label):
+    def config_window(self, address, label, indexed=False):
         # rules scoped to the binary first: one address is the Hub on IP27 and the Bedrock on IP35
-        for lo, hi, name, offset, translate, binaries in sorted(self.windows, key=lambda w: w[5] is None):
+        for lo, hi, name, offset, translate, binaries, computed in sorted(self.windows, key=lambda w: w[5] is None):
+            # a constant plus an unknown index is often a structure field: only rules that say otherwise take it
+            if indexed and not computed:
+                continue
             if binaries and not any(fnmatch.fnmatch(label, g) for g in binaries):
                 continue
             a = physical_of(address) if translate else address
@@ -165,8 +170,11 @@ class Names:
             row.update(how='mapping', window=window, offset=hex(off), registers=sorted(set(self.spec.get((window, off), []))))
             return base not in self.memory
         address = num(row['address'])
-        hit = self.config_window(address, row['binary'])
+        indexed = row['how'] == 'indexed'
+        uncached = any(lo <= address < hi for lo, hi in UNCACHED)
+        hit = self.config_window(address, row['binary'], indexed)
         device, names = self.registers(address, row['width'], platform)
+        device = device and (uncached or not indexed)
         if hit:
             window, offset = self.row_key(*hit)
             row['window'], row['offset'] = window, hex(offset)
@@ -175,7 +183,7 @@ class Names:
         # the uncached alias of memory is not a device, such as a PROM's variables
         if not hit and not device and any(lo <= physical_of(address) < hi for lo, hi, plat in self.ram if plat == platform):
             return False
-        return bool(hit) or device or any(lo <= address < hi for lo, hi in UNCACHED)
+        return bool(hit) or device or uncached
 
 
 def platform_of(label):
