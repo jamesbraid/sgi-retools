@@ -38,6 +38,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 import tomllib
 
@@ -47,6 +48,11 @@ import inventory_io  # noqa: E402
 UNCACHED = ((0xffffffffa0000000, 0xffffffffc0000000), (0xa0000000, 0xc0000000), (0x9000000000000000, 0x9800000000000000))
 WORK = '.cache/regaccess'
 SEG_RULE = {'translate': True}
+
+
+def matches(globs, ids):
+    """Whether a rule's `binaries` names this binary, by its label or its path, as the inventory reads it."""
+    return not globs or any(fnmatch.fnmatch(x, g) for g in globs for x in ids)
 
 
 def num(v):
@@ -72,6 +78,10 @@ class Names:
         self.parts = {w['name']: [(num(r['lo']), num(r['hi']), r['name']) for r in w.get('regions', [])]
                       for w in cfg.get('windows', [])}
         self.aliases = [(a['window'], num(a['lo']), num(a['hi']), num(a['bit'])) for a in cfg.get('aliases', [])]
+        self.decoders = cfg.get('decoders', [])
+        self.packets = cfg.get('packets', [])
+        self.sizes = {w['name']: num(w['size']) for w in cfg.get('windows', []) if 'size' in w}
+        self.cfg = cfg
         for w in cfg.get('windows', []):
             if 'physical' in w and not w.get('memory'):
                 lo = num(w['physical'])
@@ -119,24 +129,28 @@ class Names:
                     end = start + max((x['offset'] + x['width'] // 8 for x in units[unit]), default=0)
                 self.regions.append((base, end, start, unit, r['platform'], units[unit]))
 
-    def config_window(self, address, label, indexed=False):
+    def config_window(self, address, ids, indexed=False):
         # rules scoped to the binary first: one address is the Hub on IP27 and the Bedrock on IP35
         for lo, hi, name, offset, translate, binaries, computed in sorted(self.windows, key=lambda w: w[5] is None):
             # a constant plus an unknown index is often a structure field: only rules that say otherwise take it
             if indexed and not computed:
                 continue
-            if binaries and not any(fnmatch.fnmatch(label, g) for g in binaries):
+            if not matches(binaries, ids):
                 continue
             a = physical_of(address) if translate else address
             if lo <= a < hi:
                 return name, a - lo + offset
         return None
 
-    def row_key(self, window, offset):
-        """A window and offset as the inventory's mmio rows name them: its aliases folded, then its block."""
+    def unalias(self, window, offset):
         for win, lo, hi, bit in self.aliases:
             if win == window and lo <= offset < hi:
                 offset &= ~bit
+        return offset
+
+    def row_key(self, window, offset):
+        """A window and offset as the inventory's mmio rows name them: its aliases folded, then its block."""
+        offset = self.unalias(window, offset)
         for lo, hi, name in self.parts.get(window, []):
             if lo <= offset < hi:
                 return name, offset
@@ -162,28 +176,106 @@ class Names:
         mine = [f for f in found if f[0] == platform] or found
         return bool(mine), sorted({n for _, _, names in mine for n in names})
 
-    def classify(self, row, platform):
-        """Fill window, offset and registers of a row; False when the address is memory, not a device."""
+    def decode(self, row, window, offset):
+        """The row under the config's decoders: a strided port's offset is another window's register, and a
+        header word stored to a port names one more."""
+        for d in self.decoders:
+            if d['window'] != window:
+                continue
+            if d['type'] == 'stride' and num(d['lo']) <= offset < num(d['hi']):
+                return [(row, d['to_window'], (offset - num(d['lo'])) // num(d['stride']))]
+            if d['type'] == 'port-field' and offset == num(d['offset']) and row['access'] == 'w':
+                import inventory as inv
+                out, f = [(row, window, offset)], d['field']
+                for v in row['value'].split('|'):
+                    if not v.startswith('0x'):
+                        continue
+                    word = int(v, 16) >> 32 if row['width'] == 8 else int(v, 16) & 0xffffffff
+                    if all(inv.cond_ok(c, word) for c in d['when']):
+                        out.append((dict(row, decoder=d.get('label', 'port field')), d['to_window'],
+                                    (word >> f.get('shift', 0)) & num(f['mask'])))
+                return out
+        return [(row, window, offset)]
+
+    def place(self, row, window, offset):
+        """The row once per register it reaches, with window, offset and registers filled."""
+        offset = self.unalias(window, offset)
+        if window in self.sizes and not 0 <= offset < self.sizes[window]:
+            return []
+        out = []
+        for r, win, off in self.decode(row, window, offset):
+            win, off = self.row_key(win, off)
+            names = set(r.get('registers', [])) | set(self.spec.get((win, off), []))
+            out.append(dict(r, window=win, offset=hex(off), registers=sorted(names)))
+        return out
+
+    def classify(self, row, platform, ids=None):
+        """The rows of one access; none when the address is memory, not a device."""
         if row['how'].startswith('mapping '):
             base, offset = row['how'].split()[1].rsplit('+', 1)
-            window, off = self.row_key(base, num(offset))
-            row.update(how='mapping', window=window, offset=hex(off), registers=sorted(set(self.spec.get((window, off), []))))
-            return base not in self.memory
+            row['how'] = 'mapping'
+            return [] if base in self.memory else self.place(row, base, num(offset))
         address = num(row['address'])
         indexed = row['how'] == 'indexed'
         uncached = any(lo <= address < hi for lo, hi in UNCACHED)
-        hit = self.config_window(address, row['binary'], indexed)
+        hit = self.config_window(address, ids or (row['binary'],), indexed)
         device, names = self.registers(address, row['width'], platform)
         device = device and (uncached or not indexed)
-        if hit:
-            window, offset = self.row_key(*hit)
-            row['window'], row['offset'] = window, hex(offset)
-            names = sorted(set(names) | set(self.spec.get((window, offset), [])))
         row['registers'] = names
+        if hit:
+            return self.place(row, *hit)
         # the uncached alias of memory is not a device, such as a PROM's variables
-        if not hit and not device and any(lo <= physical_of(address) < hi for lo, hi, plat in self.ram if plat == platform):
-            return False
-        return bool(hit) or device or uncached
+        if not device and any(lo <= physical_of(address) < hi for lo, hi, plat in self.ram if plat == platform):
+            return []
+        return [row] if device or uncached else []
+
+    def packet_rows(self, cursors, label, sha, functions, ids):
+        """Register rows from the command-packet headers of the walk's stored-through pointers, judged by the
+        inventory's own stream rules."""
+        import inventory as inv
+
+        class Stream(inv.Unit):
+            def __init__(self):
+                self.img, self.sites, self.found = {'label': label}, collections.Counter(), []
+                self.pk_cands, self.pk_pos, self.pk_end = [], collections.defaultdict(set), {}
+                self.pk_const = collections.defaultdict(dict)
+
+            def record(self, win, off, acc, width, ev, addr, alias, note=''):
+                self.found.append((win, off, addr))
+
+        unit, headers = Stream(), {}
+        rules = [r for r in (inv.packet_rule(r, self.cfg) for r in self.packets)
+                 if matches(r['binaries'], ids)]
+        for s in cursors:
+            name = functions.get(s['function'], {}).get('name', '')
+            key, width = (s['function'], s['address']), int(s['width'])
+            pos, end, disp = (((int(x) & 0xffffffff) ^ 0x80000000) - 0x80000000 for x in s['how'].split())
+            if width in (4, 8):
+                unit.pk_pos[key].update(range(pos, pos + width, 4))
+            unit.pk_end[key] = max(unit.pk_end.get(key, end), end)
+            if width != 4 or not s['value'].startswith('0x') or '|' in s['value']:
+                continue
+            word = int(s['value'], 16) & 0xffffffff
+            unit.pk_const[key][pos] = word
+            for rule in rules:
+                if rule['functions'] and not any(re.fullmatch(f, name) for f in rule['functions']) or \
+                        any(re.fullmatch(f, name) for f in rule['exclude']) or \
+                        rule['max_disp'] is not None and abs(disp) > rule['max_disp']:
+                    continue
+                header = inv.packet_header(rule, word)
+                if header is not None:
+                    site = int(s['site'], 16)
+                    headers[site] = (s['function'], name, s['site'], hex(word), rule['label'])
+                    unit.pk_cands.append((rule, key, pos, header, site, word))
+        unit.packets_flush()
+        out = []
+        for win, off, site in unit.found:
+            function, name, at, word, rule_label = headers[site]
+            row = {'binary': label, 'sha256': sha[:16], 'function': function, 'name': name, 'site': at,
+                   'access': 'packet', 'width': 4, 'address': '', 'physical': '', 'how': 'packet',
+                   'grade': 'inferred', 'value': word, 'uses': '', 'decoder': rule_label}
+            out += self.place(row, win, off)
+        return out
 
 
 def platform_of(label):
@@ -198,26 +290,31 @@ def tsv(path):
         return list(csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE))
 
 
-def rows_of(directory, label, sha, names):
+def rows_of(directory, label, sha, names, path=None):
     """(device access rows, counts) of one binary's xref tables."""
     counts = collections.Counter()
     functions = {f['entry']: f for f in tsv(os.path.join(directory, 'functions.tsv'))}
     counts['unplaced'] = sum(int(f['unplaced']) for f in functions.values())
-    out = []
+    out, cursors, ids = [], [], (label, path or label)
     for s in tsv(os.path.join(directory, 'sites.tsv')):
-        if s['kind'] == 'call':
+        if s['kind'] in ('call', 'cursor'):
+            if s['kind'] == 'cursor':
+                cursors.append(s)
             continue
         row = {'binary': label, 'sha256': sha[:16], 'function': s['function'],
                'name': functions.get(s['function'], {}).get('name', ''), 'site': s['site'],
                'access': {'load': 'r', 'store': 'w', 'rmw': 'rw'}[s['kind']], 'width': int(s['width']),
                'address': s['address'], 'physical': s['physical'], 'how': s['how'], 'grade': s['grade'],
                'value': s['value'], 'uses': s['uses']}
-        if names.classify(row, platform_of(label)):
-            out.append(row)
-            counts['device'] += 1
-            counts['how ' + row['how']] += 1
-        else:
-            counts['memory'] += 1
+        found = names.classify(row, platform_of(label), ids)
+        out += found
+        counts['device' if found else 'memory'] += 1
+        if found:
+            counts['how ' + found[0]['how']] += 1
+    if cursors:
+        found = names.packet_rows(cursors, label, sha, functions, ids)
+        out += found
+        counts['packet registers'] += len(found)
     return out, counts
 
 
@@ -255,7 +352,8 @@ def plan(a, root):
     for path, label in entries:
         with open(os.path.join(root, path), 'rb') as obj:
             data = obj.read()
-        write_seeds(root, label, hashlib.sha256(data).hexdigest(), linked_gp(data))
+        write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path,
+                    hashlib.sha256(data).hexdigest(), linked_gp(data))
     return 0
 
 
@@ -273,7 +371,7 @@ def linked_gp(data):
     return info.gp0 & ((1 << 64) - 1) if info.gp0 else None
 
 
-def write_seeds(root, label, sha, gp=None):
+def write_seeds(root, label, path, sha, gp=None):
     """The config's base and literal-pool rules for one binary, in the form ReXrefExport reads."""
     cfg = {}
     path = os.path.join(root, 'tools', 'config', 'inventory-config.json')
@@ -281,20 +379,35 @@ def write_seeds(root, label, sha, gp=None):
         cfg = inventory_io.read_json(path)
     lines = []
     def applies(rule):
-        return not rule.get('binaries') or any(fnmatch.fnmatch(label, g) for g in rule['binaries'])
+        return matches(rule.get('binaries'), (label, path))
+
+    def names_of(rule):
+        return '|'.join('(?:%s)' % f for f in rule.get('functions') or ['.*'])
 
     if gp is not None:
         lines.append(('gp', str(gp)))
     for r in filter(applies, cfg.get('gp_literals', [])):
         lines.extend(('literal', s) for s in r['sections'])
-    for b in filter(applies, cfg.get('bases', [])):
-        if b['type'] == 'argument' and 4 <= int(b['reg']) <= 7:
-            lines.append(('argument', b['function'], 'a%d' % (int(b['reg']) - 4), b['window'], str(num(b.get('offset', 0)))))
-        elif b['type'] == 'return' and b.get('offset', 0) is not None:
-            lines.append(('return', b['function'], b['window'], str(num(b.get('offset', 0)))))
-        elif b['type'] == 'field':
-            for load in b['loads']:
-                lines.append(('field', str(num(b['disp'])), '8' if load == 'ld' else '4', b['window']))
+    for i, b in enumerate(filter(applies, cfg.get('bases', []))):
+        kind, offset = b['type'], b.get('offset', 0)
+        sizes = '|'.join('8' if load == 'ld' else '4' for load in b.get('loads', []))
+        if kind == 'argument' and 4 <= int(b['reg']) <= 7:
+            lines.append(('argument', b['function'], 'a%d' % (int(b['reg']) - 4), b['window'], str(num(offset))))
+        elif kind == 'return' and offset is not None:
+            lines.append(('return', b['function'], b['window'], str(num(offset))))
+        elif kind == 'field':
+            for size in sizes.split('|'):
+                lines.append(('field', names_of(b), str(num(b['disp'])), size, b['window'], str(num(offset))))
+        elif kind == 'global':
+            lines.append(('global', b['symbol'], str(num(b.get('disp', 0))), sizes, b['window'], str(num(offset))))
+        elif kind == 'chain':
+            fields = ','.join('%d:%s:%d' % (num(f['disp']), f['window'], num(f.get('offset', 0))) for f in b['fields'])
+            lines.append(('chain', str(i), sizes or '4', str(num(b['index_disp'])), str(num(b['array_disp'])), fields))
+    for a in filter(applies, cfg.get('accessors', [])):
+        lines.append(('accessor', a['function'], str(int(a['address_reg']) - 4),
+                      str(int(a['value_reg']) - 4) if 'value_reg' in a else '-', a['access'], str(a.get('width', 4))))
+    if any(map(applies, cfg.get('packets', []))):
+        lines.append(('streams',))
     os.makedirs(os.path.join(root, WORK, 'seeds'), exist_ok=True)
     with open(os.path.join(root, WORK, 'seeds', sha + '.tsv'), 'w', encoding='utf-8') as f:
         f.writelines('\t'.join(x) + '\n' for x in lines)
@@ -313,7 +426,7 @@ def merge(a, root):
         if not os.path.isfile(os.path.join(d, 'sites.tsv')):
             failed.append(label)
             continue
-        got, c = rows_of(d, label, sha, names)
+        got, c = rows_of(d, label, sha, names, path[len('root/'):] if path.startswith('root/') else path)
         rows += got
         counts.update(c)
     rows.sort(key=lambda r: (r['binary'], int(r['function'], 16), int(r['site'], 16), r.get('window', ''),

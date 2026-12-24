@@ -80,6 +80,32 @@ class Rows(unittest.TestCase):
         self.assertEqual((counts['memory'], counts['unplaced']), (4, 2))
 
 
+class Rules(unittest.TestCase):
+    def test_decoders_and_packet_headers_name_more_registers(self):
+        cfg = {'windows': [{'name': 'board', 'size': '0x500000'}, {'name': 'display', 'size': '0x4000'}],
+               'decoders': [{'type': 'stride', 'window': 'board', 'lo': '0x1000', 'hi': '0x2000', 'stride': 8,
+                             'to_window': 'display'},
+                            {'type': 'port-field', 'window': 'board', 'offset': '0x10', 'to_window': 'display',
+                             'when': [{'shift': 28, 'mask': '0xf', 'in': [3]}], 'field': {'shift': 14, 'mask': '0x3fff'}}],
+               'packets': [{'window': 'board', 'type': {'shift': 30, 'mask': 3, 'eq': 0}, 'count': {'shift': 16, 'mask': '0x3fff'},
+                            'index': {'mask': '0x1fff'}}]}
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, 'functions.tsv'), 'w') as f:
+                f.write('entry\tname\tunplaced\n0x100\tf\t0\n')
+            with open(os.path.join(root, 'sites.tsv'), 'w') as f:
+                f.write('function\tsite\tkind\taddress\tphysical\twidth\tvalue\tuses\tgrade\thow\n')
+                f.write('0x100\t0x104\tload\t\t\t4\t\t\tinferred\tmapping board+0x1010\n')
+                f.write('0x100\t0x108\tstore\t\t\t4\t0x30014000\t\tinferred\tmapping board+0x10\n')
+                # two data words, and the pointer is stepped past them
+                f.write('0x100\t0x10c\tcursor\t0x10c\t\t4\t0x10010\t\tinferred\t0 12 0\n')
+                f.write('0x100\t0x110\tcursor\t0x10c\t\t4\t0xffffffff\t\tinferred\t4 12 4\n')
+                f.write('0x100\t0x114\tcursor\t0x10c\t\t4\t0xffffffff\t\tinferred\t8 12 8\n')
+            rows, counts = regaccess.rows_of(root, 'unix.IP30', 'ab' * 32, regaccess.Names(root, cfg))
+        self.assertEqual([(r['access'], r['window'], r['offset']) for r in rows],
+                         [('r', 'display', '0x2'), ('w', 'board', '0x10'), ('w', 'display', '0x5'),
+                          ('packet', 'board', '0x40'), ('packet', 'board', '0x44')])
+
+
 class Seeds(unittest.TestCase):
     def test_a_binary_gets_the_rules_that_name_it(self):
         cfg = {'gp_literals': [{'binaries': ['*IP27'], 'sections': ['.sdata']}],
@@ -89,8 +115,8 @@ class Seeds(unittest.TestCase):
             os.makedirs(os.path.join(root, 'tools', 'config'))
             with open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), 'w') as f:
                 json.dump(cfg, f)
-            regaccess.write_seeds(root, 'unix.IP27', 'a', 5)
-            regaccess.write_seeds(root, 'unix.IP30', 'b')
+            regaccess.write_seeds(root, 'unix.IP27', 'unix.IP27', 'a', 5)
+            regaccess.write_seeds(root, 'unix.IP30', 'unix.IP30', 'b')
             seeds = os.path.join(root, regaccess.WORK, 'seeds')
             with open(os.path.join(seeds, 'a.tsv')) as f, open(os.path.join(seeds, 'b.tsv')) as g:
                 self.assertEqual(f.read(), 'gp\t5\nliteral\t.sdata\nargument\tf\ta0\tHUB\t0\nreturn\tg\tIOC3\t0\n')

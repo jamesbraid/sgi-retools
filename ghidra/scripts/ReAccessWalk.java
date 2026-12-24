@@ -95,7 +95,8 @@ public final class ReAccessWalk {
     /** Adds to seeds the window pointers that functions pass and return: an argument register every direct call
      *  site of a callee fills with the same window and offset, and a v0 every return of a function agrees on. */
     public static void derive(Program program, ReBlockEval.Seeds seeds, TaskMonitor monitor) throws Exception {
-        if (seeds.arguments.isEmpty() && seeds.returns.isEmpty() && seeds.fields.isEmpty()) return;
+        if (seeds.arguments.isEmpty() && seeds.returns.isEmpty() && seeds.fields.isEmpty() && seeds.globals.isEmpty()
+            && seeds.chains.isEmpty()) return;
         List<String[]> arguments = new ArrayList<>(seeds.arguments), returns = new ArrayList<>(seeds.returns);
         Map<Function, Map<String, List<String>>> passed = new HashMap<>();  // caller to "callee reg" to window+offset
         Map<String, String> returned = new HashMap<>();                     // function to window+offset
@@ -160,7 +161,7 @@ public final class ReAccessWalk {
     }
 
     private static String pointer(ReBlockEval.Val v) {
-        return v.window == null || v.window.equals(ReBlockEval.STACK) ? "" : v.window + " " + v.value;
+        return v.window == null || ReBlockEval.internal(v.window) ? "" : v.window + " " + v.value;
     }
 
     private static List<Access> walk(Program program, Function f, ReBlockEval.Seeds seeds, int[] unplaced) {
@@ -180,7 +181,7 @@ public final class ReAccessWalk {
                 } else if (a.choices != null) {
                     for (long c : a.choices)
                         if (!eval.inImage(c, space)) places.add(new String[] {Long.toString(c), "absolute", ""});
-                } else if (flow && a.window != null && !a.window.equals(ReBlockEval.STACK)) {
+                } else if (flow && a.window != null && !ReBlockEval.internal(a.window)) {
                     places.add(new String[] {Long.toString(a.value), "mapping", a.window});
                 } else if (flow && a.partial && Long.compareUnsigned(a.value, MIN_INDEXED) >= 0 && !eval.inImage(a.value, space)) {
                     places.add(new String[] {Long.toString(a.value), "indexed", ""});
@@ -202,7 +203,7 @@ public final class ReAccessWalk {
             private List<String[]> placesAt(Address site, ReBlockEval.Val a) {
                 ReBlockEval.Val early = flow ? eval.firstAddress(site.getOffset()) : null;
                 // A constant plus a lost index is a worse answer than the window pointer the first pass had.
-                boolean lost = !a.known && a.choices == null && a.window == null;
+                boolean lost = !a.known && a.choices == null && (a.window == null || a.window.startsWith(ReBlockEval.STREAM));
                 if (early == null || !(lost && early.window != null)) {
                     List<String[]> places = places(a);
                     if (!places.isEmpty() || early == null || !early.known) return places;
@@ -213,7 +214,8 @@ public final class ReAccessWalk {
             }
 
             private void count(ReBlockEval.Val a) {
-                if (unplaced != null && !a.known && a.choices == null && a.window == null
+                if (unplaced != null && !a.known && a.choices == null && (a.window == null
+                    || ReBlockEval.internal(a.window) && !a.window.equals(ReBlockEval.STACK))
                     && !(a.partial && Long.compareUnsigned(a.value, MIN_INDEXED) >= 0)) unplaced[0]++;
             }
 
@@ -229,6 +231,24 @@ public final class ReAccessWalk {
                 }
             }
 
+            // A configured accessor routine reads or writes the register its argument names.
+            @Override
+            public void call(Address site, Address direct, ReBlockEval.Val target) {
+                if (!flow || eval.callee() == null) return;
+                for (String[] rule : seeds.accessors) {
+                    if (!eval.callee().matches(rule[0])) continue;
+                    String op = rule[3].equals("r") ? "load" : "store";
+                    ReBlockEval.Val at = eval.register("a" + rule[1]);
+                    String stored = rule[2].equals("-") || op.equals("load") ? "" : value(eval.register("a" + rule[2]));
+                    boolean narrow = program.getAddressFactory().getDefaultAddressSpace().getSize() == 32;
+                    for (String[] place : places(at)) {
+                        // a register holds a kernel address sign-extended; a load's address does not
+                        if (narrow && !place[1].startsWith("mapping")) place[0] = Long.toString(Long.parseLong(place[0]) & 0xffffffffL);
+                        out.add(record(site, at, place, Integer.parseInt(rule[4]), op, null, stored, new ArrayList<>()));
+                    }
+                }
+            }
+
             @Override
             public void use(Address site, String op, long constant, java.util.Set<Long> from) {
                 String u = op + " 0x" + Long.toHexString(constant);
@@ -239,6 +259,11 @@ public final class ReAccessWalk {
 
             @Override
             public void store(Address site, ReBlockEval.Val a, ReBlockEval.Val v, int size, int block) {
+                if (a.window != null && a.window.startsWith(ReBlockEval.STREAM)) {
+                    long key = Long.parseUnsignedLong(a.window.substring(ReBlockEval.STREAM.length()), 16);
+                    out.add(new Access(site, f.getEntryPoint(), key, 0, size, "cursor",
+                        a.value + " " + eval.streamEnd(a.window) + " " + eval.displacement(site), null, null, v.known ? value(v) : "", new ArrayList<>()));
+                }
                 List<String[]> places = placesAt(site, a);
                 if (places.isEmpty()) count(a);
                 for (String[] place : places) {

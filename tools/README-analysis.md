@@ -256,8 +256,10 @@ carried across a routine's blocks and its stack frame. Between routines only win
 every direct call fills alike, and a value every return agrees on. Anything else that arrives in an argument is
 unplaced or `?`. A loop whose offset is forgotten is placed by its first iteration.
 
-The config's `bases` (constant, argument, return and field rules) and `gp_literals` apply. `inventory.py`'s own
-replay also has `accessors`, `decoders`, `packets`, `chain` and `global` rules, which this walk does not.
+The inventory config's `bases`, `gp_literals`, `aliases`, `accessors`, `decoders` and `packets` rules apply, read
+the same way as `inventory.py`'s own replay reads them. A `packets` row has access `packet`: a register named by a
+command header the software stores into a buffer. `global` rules match a symbol or section name; `chain` follows
+one array of records indexed by a word loaded from a fixed gp offset.
 
 ## Where the tools look
 

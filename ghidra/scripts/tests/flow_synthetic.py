@@ -13,6 +13,7 @@ from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T1, T2, T3, Image, he
 S0, GP, SP = 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 CALLER, SINK = BASE + 0x180, BASE + 0x240
+RULES, STREAM, ACCESS = BASE + 0x400, BASE + 0x500, BASE + 0x580
 
 
 def build():
@@ -60,9 +61,37 @@ def build():
     im.function(SINK)
     im.sw(ZERO, A0, 8, None, rec=False)                    # the argument its only caller passes
     im.ret()
+    im.function(RULES)                                     # one pointer per configured rule
+    im.lw(T0, A0, 656)                                     # field
+    im.sw(ZERO, T0, 0x10, None, rec=False)
+    im.lui(T0, POOL >> 16)
+    im.lw(T0, T0, (POOL + 8) & 0xffff)                     # global
+    im.sw(ZERO, T0, 0x14, None, rec=False)
+    im.lw(T0, A0, 0x1b4)                                   # chain: array, index, slot, record, field
+    im.lw(T1, GP, 0x40)
+    im.sll(T1, T1, 2)
+    im.addu(T0, T0, T1)
+    im.lw(T0, T0, 0)
+    im.lw(T0, T0, 8)
+    im.sw(ZERO, T0, 0x18, None, rec=False)
+    im.lui(A0, DEVICE >> 16)
+    im.addiu(A1, ZERO, 7)
+    im.jal(ACCESS)                                         # accessor
+    im.ret()
+    im.function(STREAM)                                    # a packet of two data words through a stepped pointer
+    im.lui(T0, 1)
+    im.addiu(T0, T0, 0x10)
+    im.sw(T0, A0, 0, None, rec=False)
+    im.sw(ZERO, A0, 4, None, rec=False)
+    im.sw(ZERO, A0, 8, None, rec=False)
+    im.addiu(A0, A0, 12)
+    im.ret()
+    im.function(ACCESS)
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
+    im.word(0)
     return im
 
 
@@ -75,7 +104,13 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x60'),     # the loop's first iteration
         (None, 4, '0x0', 'inferred', 'mapping regs+0x48'),     # the derived argument
         (DEVICE + 0x200, 4, '0x0', 'established', 'base+offset'),
-        (DEVICE + 0x204, 4, '0x0', 'inferred', 'base+offset')]
+        (DEVICE + 0x204, 4, '0x0', 'inferred', 'base+offset'),
+        (None, 4, '0x0', 'inferred', 'mapping field+0x10'),
+        (None, 4, '0x0', 'inferred', 'mapping global+0x14'),
+        (None, 4, '0x0', 'inferred', 'mapping chain+0x18'),
+        (DEVICE, 4, '0x7', 'inferred', 'absolute')]
+# the stream's stores: value, then position, the pointer's furthest step and the displacement
+CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
 
 
 def write(out):
@@ -83,12 +118,17 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write('%s\n%s\n%s\n%s\n%s\nliterals %s\n'
-                % (hexa(MAIN), hexa(CALLER), hexa(LEAF), hexa(SINK), hexa(POOLED), hexa(POOL)))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS))
+                + 'literals %s\n' % hexa(POOL))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
         f.write('argument\tFUN_%x\ta1\tregs\t64\n' % CALLER)
         f.write('gp\t%d\n' % (POOL | 0xffffffff00000000))
+        f.write('field\t(?:FUN_%x)\t656\t4\tfield\t0\n' % RULES)
+        f.write('global\t.lit8\t8\t\tglobal\t0\n')
+        f.write('chain\t0\t4\t64\t436\t8:chain:0\n')
+        f.write('accessor\tFUN_%x\t0\t1\tw\t4\n' % ACCESS)
+        f.write('streams\n')
 
 
 def check(out):
@@ -98,11 +138,13 @@ def check(out):
     got = [(r['address'], r['width'], r['value'], r['grade'], r['how']) for r in rows('xref-sites.jsonl')
            if r['kind'] == 'store']
     want = [('' if a is None else hexa(a), w, v, g, h) for a, w, v, g, h in WANT]
+    cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
+               r['function'] == hexa(STREAM)]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
-    if got != want or unplaced != {hexa(MAIN): 2}:
-        print('FAIL flow\n  got  %s %s\n  want %s' % (got, unplaced, want))
+    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 3}:
+        print('FAIL flow\n  got  %s %s %s\n  want %s %s' % (got, cursors, unplaced, want, CURSORS))
         return 1
-    print('PASS flow: %d stores, 2 unplaced' % len(got))
+    print('PASS flow: %d stores, 9 unplaced' % len(got))
     return 0
 
 
