@@ -9,7 +9,7 @@
 // moves them to the published address space.
 // Accesses come from the flow walk: grade established when the block walk alone finds the record, else inferred.
 // Args: DIRECTORY [SEEDS]   SEEDS: tab-separated window pointer sources, "argument REGEX REG WINDOW OFFSET",
-//                           "return REGEX WINDOW OFFSET" or "field DISPLACEMENT SIZE WINDOW"
+//                           "return REGEX WINDOW OFFSET", "field DISPLACEMENT SIZE WINDOW", "literal BLOCK" or "gp DECIMAL"
 // @category RE
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -54,6 +54,14 @@ public class ReXrefExport extends GhidraScript {
         if (getScriptArgs().length > 1)
             for (String line : Files.readAllLines(Paths.get(getScriptArgs()[1]))) {
                 String[] c = line.split("\t");
+                if (c[0].equals("gp")) {
+                    seeds.gp = new java.math.BigInteger(c[1]);
+                    continue;
+                }
+                if (c[0].equals("literal")) {
+                    seeds.literals.add(c[1]);
+                    continue;
+                }
                 List<String[]> to = c[0].equals("argument") ? seeds.arguments : c[0].equals("return") ? seeds.returns : seeds.fields;
                 to.add(Arrays.copyOfRange(c, 1, c.length));
             }

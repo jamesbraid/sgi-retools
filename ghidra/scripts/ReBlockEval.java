@@ -5,6 +5,8 @@
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.lang.RegisterValue;
+import java.math.BigInteger;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -67,6 +69,10 @@ public final class ReBlockEval {
         public final List<String[]> returns = new ArrayList<>();
         /** displacement, size, window: a load of that size at that displacement from an untraced pointer yields one. */
         public final List<String[]> fields = new ArrayList<>();
+        /** Blocks flagged writable that hold the compiler's constants, such as a kernel's .sdata. */
+        public final Set<String> literals = new HashSet<>();
+        /** The one global pointer of a linked image, when its header states it. */
+        public BigInteger gp;
     }
 
     public static final String STACK = "$sp";
@@ -98,6 +104,7 @@ public final class ReBlockEval {
     private Seeds seeds;      // non-null during a flow walk
     private String callee;    // the name the last instruction called
     private Varnode[] kept;
+    private Function current;
 
     public ReBlockEval(Program program) {
         this.program = program;
@@ -214,6 +221,7 @@ public final class ReBlockEval {
         for (int i = starts.get(k); i < end; i++) {
             Instruction in = code.get(i);
             callee = null;
+            current = f;
             step(f, in, l);
             if (in.getFlowType().isCall()) afterCall();
         }
@@ -222,9 +230,22 @@ public final class ReBlockEval {
     private Map<String, Slot> entry(Function f) {
         state.clear();
         seed("sp", STACK, 0);
+        seedGp(f);
         for (String[] a : seeds.arguments)
             if (f.getName().matches(a[0])) seed(a[1], a[2], Long.decode(a[3]));
         return new HashMap<>(state);
+    }
+
+    // gp is fixed: Ghidra's context is set for some functions of a linked image only, so the header's value wins.
+    private void seedGp(Function f) {
+        Register gp = program.getRegister("gp");
+        if (gp == null) return;
+        BigInteger value = seeds.gp;
+        RegisterValue set = program.getProgramContext().getRegisterValue(gp, f.getEntryPoint());
+        if (value == null && set != null && set.hasValue()) value = set.getUnsignedValue();
+        if (value != null)
+            write(new Varnode(gp.getAddress(), gp.getMinimumByteSize()),
+                new Val(true, false, mask(value.longValue(), gp.getMinimumByteSize()), -1, false, NONE), false);
     }
 
     private void seed(String register, String window, long offset) {
@@ -238,6 +259,7 @@ public final class ReBlockEval {
 
     private void afterCall() {
         state.values().removeIf(s -> !preserved(s));
+        seedGp(current);
         if (callee == null) return;
         for (String[] r : seeds.returns)
             if (callee.matches(r[0])) seed("v0", r[1], Long.decode(r[2]));
@@ -461,7 +483,8 @@ public final class ReBlockEval {
     private boolean readOnly(Address a) {
         MemoryBlock b = memory.getBlock(a);
         // .lit4/.lit8 are the compiler's literal pools: flagged writable, never written.
-        return b != null && b.isInitialized() && (!b.isWrite() || b.getName().startsWith(".lit"));
+        return b != null && b.isInitialized() && (!b.isWrite() || b.getName().startsWith(".lit")
+            || seeds != null && seeds.literals.contains(b.getName()));
     }
 
     private long word(Address a, int size) throws Exception {

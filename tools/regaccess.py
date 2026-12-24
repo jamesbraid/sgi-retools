@@ -33,6 +33,7 @@ import collections
 import csv
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import sys
@@ -243,18 +244,42 @@ def plan(a, root):
         for path, label in entries:
             with open(os.path.join(root, path), 'rb') as obj:
                 f.write('%s\t%s\t%s\n' % (path, label, hashlib.sha256(obj.read()).hexdigest()))
-    write_seeds(root)
+    for path, label in entries:
+        with open(os.path.join(root, path), 'rb') as obj:
+            data = obj.read()
+        write_seeds(root, label, hashlib.sha256(data).hexdigest(), linked_gp(data))
     return 0
 
 
-def write_seeds(root):
-    """The config's argument, return and field base rules in the form ReXrefExport reads."""
+def linked_gp(data):
+    """The gp value of a non-PIC executable, from its register-information record; None for anything else."""
+    if data[:4] != b'\x7fELF':
+        return None
+    from elftools.elf.elffile import ELFFile
+    import inventory as inv
+    elf = ELFFile(io.BytesIO(data))
+    if elf['e_type'] != 'ET_EXEC' or elf.get_section_by_name('.dynamic') is not None:
+        return None
+    info = inv.ImageInfo(elf)
+    info.load_gp()
+    return info.gp0 & ((1 << 64) - 1) if info.gp0 else None
+
+
+def write_seeds(root, label, sha, gp=None):
+    """The config's base and literal-pool rules for one binary, in the form ReXrefExport reads."""
     cfg = {}
     path = os.path.join(root, 'tools', 'config', 'inventory-config.json')
     if os.path.isfile(path):
         cfg = inventory_io.read_json(path)
     lines = []
-    for b in cfg.get('bases', []):
+    def applies(rule):
+        return not rule.get('binaries') or any(fnmatch.fnmatch(label, g) for g in rule['binaries'])
+
+    if gp is not None:
+        lines.append(('gp', str(gp)))
+    for r in filter(applies, cfg.get('gp_literals', [])):
+        lines.extend(('literal', s) for s in r['sections'])
+    for b in filter(applies, cfg.get('bases', [])):
         if b['type'] == 'argument' and 4 <= int(b['reg']) <= 7:
             lines.append(('argument', b['function'], 'a%d' % (int(b['reg']) - 4), b['window'], str(num(b.get('offset', 0)))))
         elif b['type'] == 'return' and b.get('offset', 0) is not None:
@@ -262,7 +287,8 @@ def write_seeds(root):
         elif b['type'] == 'field':
             for load in b['loads']:
                 lines.append(('field', str(num(b['disp'])), '8' if load == 'ld' else '4', b['window']))
-    with open(os.path.join(root, WORK, 'seeds.tsv'), 'w', encoding='utf-8') as f:
+    os.makedirs(os.path.join(root, WORK, 'seeds'), exist_ok=True)
+    with open(os.path.join(root, WORK, 'seeds', sha + '.tsv'), 'w', encoding='utf-8') as f:
         f.writelines('\t'.join(x) + '\n' for x in lines)
 
 

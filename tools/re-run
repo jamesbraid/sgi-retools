@@ -129,7 +129,7 @@ if [ -n "$regaccess" ]; then
         rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
         # a binary Ghidra cannot read is listed as failed by the merge
         "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
-            --seeds .cache/regaccess/seeds.tsv "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
+            --seeds ".cache/regaccess/seeds/$sha.tsv" "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
             tail -5 "$workspace/.cache/regaccess/last.log" >&2
     done < "$workspace/.cache/regaccess/plan.tsv"
     # shellcheck disable=SC2086

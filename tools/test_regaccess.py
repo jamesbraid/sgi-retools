@@ -4,6 +4,7 @@ The walk itself is tested by ghidra/scripts/tests/flow_synthetic.py.
 
 Run: tools/re-run python3 retools/tools/test_regaccess.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -76,6 +77,23 @@ class Rows(unittest.TestCase):
         self.assertEqual([(r.get('window'), r.get('offset'), r['registers']) for r in rows],
                          [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', [])])
         self.assertEqual((counts['memory'], counts['unplaced']), (3, 2))
+
+
+class Seeds(unittest.TestCase):
+    def test_a_binary_gets_the_rules_that_name_it(self):
+        cfg = {'gp_literals': [{'binaries': ['*IP27'], 'sections': ['.sdata']}],
+               'bases': [{'type': 'argument', 'function': 'f', 'reg': 4, 'window': 'HUB', 'binaries': ['*IP27']},
+                         {'type': 'return', 'function': 'g', 'window': 'IOC3'}]}
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, 'tools', 'config'))
+            with open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), 'w') as f:
+                json.dump(cfg, f)
+            regaccess.write_seeds(root, 'unix.IP27', 'a', 5)
+            regaccess.write_seeds(root, 'unix.IP30', 'b')
+            seeds = os.path.join(root, regaccess.WORK, 'seeds')
+            with open(os.path.join(seeds, 'a.tsv')) as f, open(os.path.join(seeds, 'b.tsv')) as g:
+                self.assertEqual(f.read(), 'gp\t5\nliteral\t.sdata\nargument\tf\ta0\tHUB\t0\nreturn\tg\tIOC3\t0\n')
+                self.assertEqual(g.read(), 'return\tg\tIOC3\t0\n')
 
 
 @unittest.skipUnless(grade, 'no pyelftools here')
