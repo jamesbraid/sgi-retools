@@ -77,6 +77,20 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(files, self.tree(a))
 
+    def test_a_family_that_asks_for_derived_prototypes_types_the_routines_of_an_image_with_no_facts(self):
+        t = self.target('a')
+        with open(os.path.join(t, 'software', 'firmware', 'ip32', 'promkit.toml'), 'w') as f:
+            f.write('prototypes = "derived"\n')
+        r = self.publish(t)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        fw = os.path.join(t, 'software', 'firmware')
+        with open(os.path.join(fw, 'ip32', 'generated', 'blob.img.code.json')) as f:
+            funcs = json.load(f)['functions']
+        self.assertTrue(all('prototype' in x for x in funcs if x['kind'] == 'function'), funcs)
+        with open(os.path.join(fw, 'generated-index.json')) as f:
+            self.assertEqual(json.load(f)['images'][0]['steps'][-1], 'prototypes')
+        self.assertFalse([n for n in os.listdir(os.path.join(fw, 'ip32', 'generated')) if n.endswith(('.types.h', '.heldout.json'))])
+
     def test_index_names_the_steps_and_outputs_validate(self):
         t = self.target('a')
         self.assertEqual(self.publish(t).returncode, 0)

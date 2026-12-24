@@ -498,6 +498,24 @@ class RealBootHead(unittest.TestCase):
                          [('vectors', 'vectors', '0xbfc00000', '0x0', '0x3c0'), ('code', 'code', '0xbfc003c0', '0x3c0', '0x7fc40')])
 
 
+class RealDerivedPublish(unittest.TestCase):
+    def test_the_indy_prom_published_from_the_image_alone_has_data_apart_from_code_prototypes_and_read_only_rows(self):
+        from prom import publish
+        from prom.symbols import source
+        row = {'name': 'prom/ip24prom-5.3revb10.bin', 'board': 'ip24', 'version': '5.3', 'rev': 'B10'}
+        _, out = publish.process(row, load(IP24_53), source.Index().finish(), '', set(), set(), 'ip22', derived=True)
+        code = json.loads(out['ip24prom-5.3revb10.bin.code.json'])
+        regions = [(r['kind'], int(r['address'], 16), int(r['length'], 16))
+                   for r in json.loads(out['ip24prom-5.3revb10.bin.prom.json'])['segments'][0]['regions']]
+        table = 0xbfc4a8a0      # the head of a run of tables that a map with no data split took for one routine
+        self.assertEqual([k for k, a, n in regions if a <= table < a + n], ['data'])
+        funcs = code['functions']
+        self.assertFalse([f for f in funcs if int(f['address']['address'], 16) <= table < int(f['address']['address'], 16) + int(f['size'], 16)])
+        self.assertGreater(sum('prototype' in f for f in funcs), len(funcs) * 9 // 10)
+        self.assertFalse([f['prototype'] for f in funcs if 'long' in f.get('prototype', '')])       # a 32-bit PROM
+        self.assertGreater(len(code['data']), 2000)
+
+
 class RealLinkedManifest(unittest.TestCase):
     def regions(self, sha, segment):
         from prom import build

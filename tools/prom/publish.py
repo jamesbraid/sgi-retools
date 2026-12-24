@@ -7,6 +7,7 @@ that carries a path or a source file's name."""
 import hashlib
 import json
 import os
+import tomllib
 import sys
 import urllib.request
 
@@ -19,6 +20,7 @@ ROOT = os.path.join('software', 'firmware')
 INDEX = 'generated-index.json'
 CORRECTIONS = 'corrections'     # <family>/corrections/<image>.toml: boundary corrections the map takes (symbols/corrections.py)
 # <family>/corrections/<image>.facts.toml and <image>.types.h: names, prototypes and data the code file takes (symbols/protos.py)
+SETTINGS = 'promkit.toml'        # <family>/promkit.toml: prototypes = "derived" gives an image with no facts what build gives it
 # Catalogue board -> the chips family directory its pages live in. Boards that share a monitor or a carrier
 # share a directory (ip12 and ip6 with ip20, ip19 with io4, l1 and l2 as l1-sysco); the reasons are in the commits.
 FAMILY = {'io4': 'io4', 'ip19': 'io4', 'ip17': 'ip17', 'ip12': 'ip20', 'ip20': 'ip20', 'ip22': 'ip22', 'ip24': 'ip22', 'ip26': 'ip22',
@@ -105,7 +107,7 @@ def scan(text, paths, names, label):
             raise PublishError('%s: carries a source file name' % label)
 
 
-def process(row, data, idx, revision, paths, names, family, fixes=(), given=None, elfs=()):
+def process(row, data, idx, revision, paths, names, family, fixes=(), given=None, elfs=(), derived=False):
     """(entry, {file name: text}) for one image. Raises ContainerError, ValueError or SchemaError on a bad one."""
     an = analyze(data)
     name = os.path.basename(row['name'])
@@ -114,13 +116,18 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     prom['tables'], prom['strings'] = facts.find(an.segments)
     validate(prom)
     parsed = (protos.load(given[0], an.sha256), protos.Header(given[1])) if given else None
-    code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed and parsed[0])
+    alone = derived and not parsed      # map as build does: text and tables are not code, data rows are completed
+    code, stats = code_document(an, name, idx, '', None, row['board'], fixes, parsed[0] if parsed else ({}, []) if alone else None, alone)
     layout.apply(prom, kinds_by_segment(stats), {s.name for s in an.segments if s.default_regions})
     validate(prom)
     held = report = None
     if parsed:
         held, report = protos.finish(code, stats, *parsed)
         provenance.demote(code, an, idx, elfs)
+    elif alone:
+        protos.name_unnamed(code)
+        _, report = protos.finish(code, stats, ({}, []), protos.Header(''), guess=True)
+    if report:
         bad = ['%s: %s' % (a, m) for a, sev, m in report['findings'] if sev == 'error']
         if bad:
             raise PublishError('%s: prototypes the instructions contradict: %s' % (name, '; '.join(bad[:8])))
@@ -128,7 +135,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     protos.name_unnamed(code)
     validate_routines(code)
     validate(code)
-    ptrs, _ = datarows.complete(an, code, stats, prom['tables']) if parsed else pointers.find(an, code)
+    ptrs, _ = datarows.complete(an, code, stats, prom['tables'], alone) if parsed or alone else pointers.find(an, code)
     promote_pointed_tails(code, ptrs)
     validate_pointers(ptrs)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
@@ -143,7 +150,7 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     entry = {'image': name, 'family': family, 'board': row['board'], 'version': row['version'], 'rev': row['rev'],
              'sha256': an.sha256, 'size': an.size, 'container': '>'.join(an.containers), 'byte_order': an.byte_order,
              'checks_ok': an.ok, 'steps': ['identify', 'unpack', 'facts', 'symbols', 'pointers'] + (['corrections'] if fixes else []) +
-             (['prototypes'] if given else []),
+             (['prototypes'] if given or alone else []),
              'tool': revision}
     return entry, out
 
@@ -159,6 +166,20 @@ def load_facts(fw, family, name):
             return f.read(), h.read()
     except FileNotFoundError:
         return None
+
+
+def load_settings(fw, family):
+    """The family's settings, {} when it has no file."""
+    try:
+        with open(os.path.join(fw, family, SETTINGS), 'rb') as f:
+            got = tomllib.load(f)
+    except FileNotFoundError:
+        return {}
+    except tomllib.TOMLDecodeError as e:
+        raise PublishError('%s/%s: %s' % (family, SETTINGS, e))
+    if set(got) - {'prototypes'} or got.get('prototypes', 'derived') != 'derived':
+        raise PublishError('%s/%s: the only setting is prototypes = "derived"' % (family, SETTINGS))
+    return got
 
 
 def load_fixes(fw, family, name, sha256):
@@ -228,7 +249,8 @@ def command(args, rows, warn=lambda m: print('promkit: ' + m, file=sys.stderr)):
             if data is None:
                 entries[key] = dict(base, skipped='not held: unpublished and not found under --images or --held')
                 continue
-            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']), load_facts(fw, family, name), elfs)
+            entry, out = process(row, data, idx, revision, paths, names, family, load_fixes(fw, family, name, row['sha256']), load_facts(fw, family, name), elfs,
+                                 bool(load_settings(fw, family)))
         except (ContainerError, ValueError, SchemaError, PublishError, OSError, protos.FactsError) as e:
             entries[key] = dict(base, failed=str(e))
             warn('%s: %s' % (name, e))
