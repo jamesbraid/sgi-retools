@@ -65,6 +65,9 @@ jobs:
         run: python3 ghidra/scripts/tests/mips_synthetic.py
       - name: Run the fact check tests
         run: python3 tools/test_fact_check.py
+      - name: Run the description-driven decoder tests
+        run: |
+          python3 tools/ucode/test_ucodedis.py
       - name: Run the i960 disassembler tests
         run: python3 tools/hdsp/test_i960dis.py
       - name: Run the DSP56300 disassembler tests
