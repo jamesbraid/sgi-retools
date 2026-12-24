@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# SGI InfiniteReality distributor program (ged1b.u); see kona's software/ucode/ged.md. Mnemonics are labels.
+word_bits = 32
+# addresses count words
+step = 1
+listing = "{address:03x}  {word}  {text}"
+
+[tables]
+fetch = ["", " +fetch"]
+# the registers ops 5 and 7 name by one bit
+onehot = { 1 = "r53", 2 = "r54", 4 = "r55", 8 = "r56", 16 = "r57", 32 = "r58", 64 = "r59", 128 = "r60" }
+
+[fields]
+type = [31, 30]
+fe = { bits = [26, 26], names = "fetch" }
+fetch = [26, 26]
+op = [29, 27]
+
+# control
+[layout.control]
+# every bit a control word prints
+body = [[29, 27], [25, 15], [13, 0]]
+sub = [29, 27]
+x = [25, 24]
+y = [23, 23]
+r = [22, 17]
+a = [16, 16]
+b = [15, 15]
+c = [13, 13]
+release = [12, 12]
+z = [11, 10]
+n = [9, 0]
+
+[layout.transfer]
+p = [25, 25]
+q = [24, 24]
+r = [23, 16]
+onehot = { bits = [23, 16], names = "onehot" }
+v = [15, 10]
+target = { bits = [9, 0], address = true }
+
+[layout.load]
+x = [25, 24]
+y = [23, 23]
+reg = [22, 16]
+imm = [15, 0]
+state = [15, 10]
+offset = [9, 0]
+
+[[insn]]
+name = "nop"
+layout = "control"
+match = { type = 0, fetch = 0, body = 0 }
+
+[[insn]]
+name = "ctl{fe}"
+layout = "control"
+match = { type = 0 }
+operands = [["x", " x={x:#x}"], ["y", " y={y:#x}"], ["r", " r={r:#x}"], ["a", " a={a:#x}"], ["b", " b={b:#x}"],
+            ["c", " c={c:#x}"], ["z", " z={z:#x}"], ["n", " n={n:#x}"], ["release", " release"],
+            ["sub", " sub={sub}"]]
+
+[[insn]]
+name = "xfer{op}{fe}"
+layout = "transfer"
+match = { type = 1, op = [1, 2, 3] }
+operands = [["p", " p={p}"], ["q", " q={q}"], " r{r} v={v} -> {target:03x}"]
+
+[[insn]]
+name = "xfer{op}{fe}"
+layout = "transfer"
+match = { type = 1, op = [5, 7], r = [1, 2, 4, 8, 16, 32, 64, 128] }
+operands = [["p", " p={p}"], ["q", " q={q}"], " {onehot} -> {target:03x}"]
+
+[[insn]]
+name = "xfer{op}{fe}"
+layout = "transfer"
+match = { type = 1 }
+operands = [["p", " p={p}"], ["q", " q={q}"], " r{r} -> {target:03x}"]
+
+[[insn]]
+name = "move{fe}"
+layout = "load"
+match = { type = 2, op = 2 }
+operands = [["x", " x={x}"], ["y", " y"], " r{reg} <- r{imm}"]
+
+# register 49 also shows its immediate split into a state and a word
+[[insn]]
+name = "load{op}{fe}"
+layout = "load"
+match = { type = 2, reg = 49 }
+operands = [["x", " x={x}"], ["y", " y"], " r{reg}, {imm:#x}  (state {state}, word {offset:03x})"]
+
+[[insn]]
+name = "load{op}{fe}"
+layout = "load"
+match = { type = 2 }
+operands = [["x", " x={x}"], ["y", " y"], " r{reg}, {imm:#x}"]
+
+[[insn]]
+name = "type3"
+operands = "{word:#010x}"

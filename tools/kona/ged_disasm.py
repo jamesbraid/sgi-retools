@@ -1,5 +1,6 @@
 """Disassemble the distributor program (ged1b.u) with the field layout the
-IR diagnostic uses to build distributor instructions.
+IR diagnostic uses to build distributor instructions, described in
+tools/ucode/isa/kona-ged.toml.
 
 Usage: ged_disasm.py [GED1B_U] [OUT]
        defaults: ucode/KONA/ged1b.u ucode/ged_listing.txt
@@ -29,6 +30,9 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from _layout import sw  # noqa: E402
+_UCODE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'ucode')
+sys.path.insert(0, _UCODE)
+import ucodedis  # noqa: E402
 
 ged = sys.argv[1] if len(sys.argv) > 1 else sw('ucode/KONA/ged1b.u')
 out = sys.argv[2] if len(sys.argv) > 2 else sw('ucode/ged_listing.txt')
@@ -56,52 +60,15 @@ try:
 except OSError:
     pass
 
-ONEHOT = {1 << i: 53 + i for i in range(8)}
-
-
-def f(w, lo, n):
-    return (w >> lo) & ((1 << n) - 1)
+ISA = ucodedis.load(os.path.join(_UCODE, 'isa', 'kona-ged.toml'))
 
 
 def dis(i, w):
-    t = w >> 30
-    fe = ' +fetch' if f(w, 26, 1) else ''
-    if t == 0:
-        parts = []
-        for name, lo, n in (('x', 24, 2), ('y', 23, 1), ('r', 17, 6), ('a', 16, 1),
-                            ('b', 15, 1), ('c', 13, 1), ('z', 10, 2), ('n', 0, 10)):
-            if f(w, lo, n):
-                parts.append(f'{name}={f(w, lo, n):#x}')
-        if f(w, 12, 1):
-            parts.append('release')
-        if f(w, 27, 3):
-            parts.append(f'sub={f(w, 27, 3)}')
-        if not parts and not fe:
-            return 'nop'
-        return ('ctl' + fe + ' ' + ' '.join(parts)).rstrip()
-    if t == 1:
-        op = f(w, 27, 3)
-        r = f(w, 16, 8)
-        reg = f'r{ONEHOT[r]}' if op in (5, 7) and r in ONEHOT else f'r{r}'
-        extra = f' p={f(w, 25, 1)}' if f(w, 25, 1) else ''
-        extra += f' q={f(w, 24, 1)}' if f(w, 24, 1) else ''
-        val = f' v={f(w, 10, 6)}' if op in (1, 2, 3) else ''
-        return f'xfer{op}{fe}{extra} {reg}{val} -> {f(w, 0, 10):03x}'
-    if t == 2:
-        op = f(w, 27, 3)
-        extra = f' x={f(w, 24, 2)}' if f(w, 24, 2) else ''
-        extra += ' y' if f(w, 23, 1) else ''
-        reg = f(w, 16, 7)
-        imm = f(w, 0, 16)
-        if op == 2:
-            return f'move{fe}{extra} r{reg} <- r{imm}'
-        s = f'load{op}{fe}{extra} r{reg}, {imm:#x}'
-        if reg == 49:
-            s += f'  (state {imm >> 10}, word {imm & 0x3ff:03x})'
-        if i in handler:
-            s += f'  (slot {imm}: {handler[i]})'
-        return s
-    return f'type3 {w:#010x}'
+    insn = ISA.decode(w, i)
+    s = insn.text
+    if insn.mnemonic.startswith('load') and i in handler:
+        s += f'  (slot {insn.fields["imm"]}: {handler[i]})'
+    return s
 
 
 starts = {}

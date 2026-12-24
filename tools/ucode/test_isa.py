@@ -49,6 +49,14 @@ class Words(unittest.TestCase):
         self.assertEqual(isa.decode(1).text[-5:], '  end')
         self.assertEqual(isa.hex(1 << 19), '0000 0000 0000 0000 0008 0000')
 
+    def test_kona_ged(self):
+        self.check(load('kona-ged'), [
+            (0x00000000, 'nop'),
+            (0x04000000, 'ctl +fetch'),
+            (0x68020001, 'xfer5 r54 -> 001'),
+            (0x8031406d, 'load0 r49, 0x406d  (state 16, word 06d)'),
+        ])
+
 
 # gr4-hq is tested through its caller, tools/gr4/test_hq_ucode_disasm.py.
 if __name__ == '__main__':
