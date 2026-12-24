@@ -22,7 +22,7 @@ Line record: u32 microcode address, u16 source line, u16 index into the names.
 
 Image (".bin"): one 32-bit big-endian word per instruction, 24 bits used.
 
-Instruction forms. Only forms with direct evidence are named; the rest print
+Instruction forms, described in tools/ucode/isa/gr4-hq.toml. Only forms with direct evidence are named; the rest print
 as raw fields. "inferred" forms are consistent with the data but no document
 states them.
   0x80-0xBF  jump (inferred): target = low 13 bits; the bits between are a
@@ -38,8 +38,15 @@ states them.
 """
 import argparse
 import struct
+import os
 import sys
 from collections import namedtuple
+
+_UCODE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'ucode')
+sys.path.insert(0, _UCODE)
+import ucodedis  # noqa: E402
+
+ISA = ucodedis.load(os.path.join(_UCODE, 'isa', 'gr4-hq.toml'))
 
 Ucode = namedtuple('Ucode', 'banner dispatch names lines')
 
@@ -73,19 +80,7 @@ def parse_bin(data):
 
 
 def disasm(word, addr=0):
-    op, b1, b2 = word >> 16, (word >> 8) & 0xFF, word & 0xFF
-    if word == 0:
-        return 'nop'
-    if 0x80 <= op <= 0xBF:
-        tgt = word & 0x1FFF
-        if op == 0x83 and b1 == 0xA0:
-            return 'ret?'
-        return 'jmp?   0x%03x  cond=%02x.%x' % (tgt, op, b1 >> 4)
-    if 0x44 <= op <= 0x4F:
-        return 'imm    r%x, 0x%04x' % (op & 0xF, word & 0xFFFF)
-    if 0xC0 <= op <= 0xDF:
-        return 'mov?   r%d -> d%d.%d  low=%02x' % (op & 0x1F, b1 >> 3, b1 & 7, b2)
-    return 'op%02x   0x%04x' % (op, word & 0xFFFF)
+    return ISA.decode(word, addr).text
 
 
 def imm_writes(words, reg, lo, hi):

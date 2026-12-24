@@ -44,5 +44,6 @@ class Words(unittest.TestCase):
         ])
 
 
+# gr4-hq is tested through its caller, tools/gr4/test_hq_ucode_disasm.py.
 if __name__ == '__main__':
     unittest.main()
