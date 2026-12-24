@@ -1761,22 +1761,29 @@ def hydrate(cl_rows):
 
 
 DECODED = 'software/ucode/decoded.tsv'
+FORMATS = 'software/ucode/formats.toml'
 FORMATS_PAGE = 'software/ucode/formats.md'
 
 
 def credit_decoded(repo, rows):
     """A microcode row whose word or record decodes with no gap under a documented format is Done, as a
     family's byte check is: the decode reads every bit, so no sentence per row is needed. The labels it
-    points at must be Done themselves. DECODED is written by a decoder, one line per row."""
+    points at must be Done themselves. DECODED is written by a decoder, one line per row, after a line
+    with the hash of the FORMATS it applied."""
     path = os.path.join(repo, DECODED)
     if not os.path.exists(path):
         return
     with open(path, encoding='utf-8') as fh:
+        stamp = fh.readline()
         lines = [ln.rstrip('\n').split('\t') for ln in fh]
+    with open(os.path.join(repo, FORMATS), 'rb') as fh:
+        if stamp.split()[-1:] != [hashlib.sha256(fh.read()).hexdigest()]:
+            sys.exit('inventory: %s was not decoded from the present %s: run the decoder again' % (DECODED, FORMATS))
     decoded = {(p, kind, addr, name): (fmt, needs.split()) for p, kind, addr, name, fmt, gaps, needs in lines[1:]
                if not gaps}
     done = ('understood', 'no-software-dependency')
-    labels = {n for r in rows if r['kind'] == 'label' and r['status'] in done for n in r.get('_names', [])}
+    labels = {'%s:%s' % (r['program'], n) for r in rows if r['kind'] == 'label' and r['status'] in done
+              for n in r.get('_names', [])}
     for r in rows:
         hit = decoded.get((r['program'], r['kind'], r['address'], r['name']))
         if hit and r['status'] not in done and labels.issuperset(hit[1]):

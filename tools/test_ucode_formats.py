@@ -16,6 +16,12 @@ class Decode(unittest.TestCase):
         self.assertEqual(decode([WORD], [0x112]), ['mode'])
         self.assertEqual(decode([WORD], [0x212]), ['uncovered bits 0x200'])
 
+    def test_a_field_that_must_repeat_another(self):
+        word = {'type': 'fields', 'fields': [{'name': 'w', 'bits': [15, 8]},
+                                             {'name': 'low', 'bits': [7, 0], 'same_as': 'w'}]}
+        self.assertEqual(decode([word], [0x0808]) + decode([word], [0x0800]), [])
+        self.assertEqual(decode([word], [0x0010]), ['low differs from w'])
+
     def test_pointer_branch_and_size(self):
         ptr = {'type': 'ptr', 'name': 'p', 'format': 'list'}
         self.assertEqual(decode([ptr], [0x200]), [])

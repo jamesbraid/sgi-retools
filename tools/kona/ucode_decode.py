@@ -9,6 +9,7 @@ software/ucode/arm1_data.txt, the decoded read-write records of arm1.u. --check 
 and exits 1 when a committed file differs.
 """
 import bisect
+import hashlib
 import json
 import os
 import re
@@ -74,17 +75,26 @@ class Arm:
         names = self.names[a]                       # a linker region mark can share the address
         return next((n for n in names if '$$' not in n), names[0]), self.format.get(a)
 
-    def decode(self, v):
-        """(format, lines, gaps, needs) for the record at v, or None when no format applies."""
+    def decode(self, v, above=()):
+        """(format, lines, gaps, needs) for the record at v, or None when no format applies. A record
+        is no better than the records it points at."""
         f = next((f for f in self.formats if f['name'] == self.format.get(v)), None)
         if f is None:
             return None
         words = self.words(v)
         lines, gaps = decode_record(f, words, self.resolve, pc=v)
         needs = []
-        for k, w in enumerate(f['words']):
-            if w['name' if 'name' in w else 'type'] in f.get('slots', ()):
-                needs.append(('slot', words[k]))
+        n = len(f['words'])
+        for i, word in enumerate(words):
+            w = f['words'][i % n]
+            if w.get('name') in f.get('slots', ()):
+                needs.append(word)
+            if w.get('type') in ('ptr', 'ptr0') and word in self.format and word not in above:
+                _, _, sub, more = self.decode(word, above + (v,))
+                needs += more
+                if sub:
+                    gaps.append('%s points at a record with gaps' % w['name'])
+        gaps = list(dict.fromkeys(gaps))
         return f['name'], lines, gaps, needs
 
 
@@ -111,7 +121,7 @@ class Ge:
         if not i & 1:
             return ([] if v == 0 else ['upper half of the command word 0x%04x' % v]), []
         name = self.labels.get(v)
-        return ([], [name]) if name else (['address 0x%04x has no label' % v], [])
+        return ([], ['ge.u:%s' % name]) if name else (['address 0x%04x has no label' % v], [])
 
 
 class Ged:
@@ -129,24 +139,28 @@ class Ged:
         """(gaps, slots) of the program from pc until it closes on itself. A jump takes effect
         after one delay slot; anything but a closed loop of decoded words is a gap."""
         seen, gaps, slots, target = set(), [], [], None
-        while pc not in seen:
+        while (pc, target) not in seen:
             if pc >= len(self.prog):
-                return gaps + ['runs off the program'], slots
-            seen.add(pc)
+                gaps.append('runs off the program')
+                break
+            seen.add((pc, target))
             w = self.prog[pc]
             f = self.formats.get(w >> 30)
             if f is None:
-                return gaps + ['word type %d' % (w >> 30)], slots
+                gaps.append('word type %d' % (w >> 30))
+                break
             gaps += ['%s %s' % (f['name'], g) for g in fields_of(f['fields'], w & 0x3fffffff)[1]]
-            if f['name'] == 'load' and bits(w, 29, 27) == 0 and bits(w, 22, 16) in self.slot_registers:
-                slots.append(bits(w, 15, 0))
+            v = {x['name']: bits(w, *x['bits']) for x in f['fields']}
+            if f['name'] == 'load' and v['op'] == 0 and v['reg'] in self.slot_registers:
+                slots.append(v['imm'])
             here, pc = target, pc + 1
             if here is not None:
                 pc, target = here, None
             elif f['name'] == 'transfer':
-                if bits(w, 29, 27):
-                    return gaps + ['transfer op %d' % bits(w, 29, 27)], slots
-                target = bits(w, 9, 0)
+                if v['op']:
+                    gaps.append('transfer op %d' % v['op'])
+                    break
+                target = v['target']
         return list(dict.fromkeys(gaps)), slots
 
 
@@ -157,7 +171,9 @@ def rows(path):
 
 def main():
     check = sys.argv[1:] == ['--check']
-    spec = tomllib.load(open(sw('ucode/formats.toml'), 'rb'))
+    with open(sw('ucode/formats.toml'), 'rb') as fh:
+        raw = fh.read()
+    spec = tomllib.loads(raw.decode())
     ucode = sw('ucode/KONA')
     arm = Arm(os.path.join(ucode, 'arm1.u'), spec['format'])
     ge = Ge(ucode)
@@ -171,7 +187,7 @@ def main():
             if name is None:
                 gaps.append('slot %d has no handler label' % k)
             else:
-                out.append(name)
+                out.append('ge.u:%s' % name)
         return list(dict.fromkeys(out))
 
     out = []
@@ -191,11 +207,12 @@ def main():
             got = None if v is None else arm.decode(v)
             if got:
                 gaps = list(got[2])
-                hit = got[0], gaps, labels([k for _, k in got[3]], gaps)
+                hit = got[0], gaps, labels(got[3], gaps)
         if hit:
             out.append((program, r['kind'], address, r['name'], hit[0], '; '.join(hit[1]), ' '.join(hit[2])))
 
-    table = ''.join('%s\n' % '\t'.join(x) for x in
+    table = '# formats.toml sha256 %s\n' % hashlib.sha256(raw).hexdigest()
+    table += ''.join('%s\n' % '\t'.join(x) for x in
                     [('program', 'kind', 'address', 'name', 'format', 'gaps', 'needs')] + out)
     listing = ['# arm1.u read-write records (IRIX 6.5.30m) decoded by software/ucode/formats.toml.\n']
     for v in sorted(arm.format):

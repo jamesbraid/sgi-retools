@@ -22,7 +22,7 @@ jobs:
       - name: Run the microcode decoder tests
         run: |
           cd tools
-          python3 -m unittest test_ucode_formats test_credit_decoded test_arm1_disasm
+          python3 -m unittest test_ucode_formats test_ucode_decode test_credit_decoded test_arm1_disasm
       - name: Run the layout tool tests
         run: python3 tools/test_layout_tools.py
       - name: Run the reading round tests

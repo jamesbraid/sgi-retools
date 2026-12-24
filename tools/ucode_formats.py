@@ -11,10 +11,10 @@ def bits(value, hi, lo):
 
 def fields_of(spec, word):
     """(text, gaps) for one word split into the bit fields of spec."""
-    text, gaps, covered = [], [], 0
+    text, gaps, covered, seen = [], [], 0, {}
     for f in spec:
         hi, lo = f['bits']
-        v = bits(word, hi, lo)
+        v = seen[f['name']] = bits(word, hi, lo)
         covered |= ((1 << (hi - lo + 1)) - 1) << lo
         names = f.get('values')
         if names is not None:
@@ -27,6 +27,9 @@ def fields_of(spec, word):
             text.append('%s=0x%x' % (f['name'], v))
         if v and f.get('unknown'):
             gaps.append(f['name'])
+        same = f.get('same_as')         # nothing reads any other value of the field
+        if same and v and v != seen[same]:
+            gaps.append('%s differs from %s' % (f['name'], same))
     if word & ~covered:
         gaps.append('uncovered bits 0x%x' % (word & ~covered))
     return text, gaps
