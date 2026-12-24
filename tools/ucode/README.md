@@ -73,3 +73,17 @@ attribute of the table entry. An entry whose table lacks the value does not matc
 
 A file that describes several processors puts each under `[variant.NAME]`, with its own keys and a
 `suffix`; the tables are shared. `--variant` or the file's suffix picks one.
+
+## The hand-written decoders
+
+| Decoder | Here? |
+|---|---|
+| crime `software/ucode/vice_dis.py` | `isa/vice.toml`. Its JPEG table check is not a disassembler and stays there |
+| `gr4/hq_ucode_disasm.py` | `isa/gr4-hq.toml`; the script keeps the `.u` container |
+| `odsy/buzz_ucode_disasm.py` | `isa/odsy-buzz.toml`; the script keeps entry labels and section comments |
+| `kona/ged_disasm.py` | `isa/kona-ged.toml`; the script keeps the container, line table and relocations |
+| `kona/ge_disasm.py` | no: it derives the field wiring by comparing two files and prints what differs from a no-op |
+| `kona/ucode_decode.py` | no: it decodes data records and follows pointers between symbols |
+| `kona/arm1_disasm.py` | no: a full ARMv4 processor with literal pools and symbol tables |
+| `hdsp/dsp56300dis.py`, `hdsp/i960dis.py` | no: full processors with variable-length instructions |
+| `crime/crm_exec/crmdis.py` | no: MIPS code through capstone, with names for call targets |
