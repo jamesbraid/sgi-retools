@@ -46,6 +46,9 @@
 # It builds both images. Decompiler and BSim output is navigation, not evidence.
 # retools/tools/ghidra-export.py has the full list.
 #
+# --regaccess [OBJECT...] [--only GLOB]... [--out FILE] [-- GHIDRA-EXPORT OPTIONS] lists every device register
+# access of the objects, or of the workspace's ELF files in scope, with Ghidra: see tools/regaccess.py.
+#
 # --syscalls KERNEL... runs retools' syscall_table.py: the system call table of each linked
 # kernel as TSV on stdout. --syssgi KERNEL... runs syssgi_selectors.py: the syssgi()
 # selector dispatch. Both take --out FILE, --cross-check DIR (a directory of public lists) and
@@ -87,6 +90,7 @@ siblings=
 ghidra=
 prune=1
 export=
+regaccess=
 tool=
 while [ $# -gt 0 ]; do
     case $1 in
@@ -95,6 +99,7 @@ while [ $# -gt 0 ]; do
         --ghidra) ghidra=1; shift ;;
         --no-prune-images) prune=; shift ;;
         --ghidra-export) export=${2:?--ghidra-export needs an object}; shift 2; break ;;
+        --regaccess) regaccess=1; shift; break ;;
         --syscalls) tool=syscall_table.py; shift; break ;;
         --syssgi) tool=syssgi_selectors.py; shift; break ;;
         --) shift; break ;;
@@ -110,6 +115,26 @@ if [ ! -d "$workspace" ]; then
     exit 2
 fi
 workspace=$(cd "$workspace" && pwd -P)
+
+if [ -n "$regaccess" ]; then
+    planargs=
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do planargs="$planargs $1"; shift; done
+    [ $# -eq 0 ] || shift
+    export RE_NOTTY=1
+    # shellcheck disable=SC2086
+    "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py plan $planargs || exit $?
+    total=$(wc -l < "$workspace/.cache/regaccess/plan.tsv"); n=0
+    while IFS="$(printf '\t')" read -r path label sha; do
+        n=$((n + 1)); printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
+        rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
+        # a binary Ghidra cannot read is listed as failed by the merge
+        "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
+            --seeds .cache/regaccess/seeds.tsv "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
+            tail -5 "$workspace/.cache/regaccess/last.log" >&2
+    done < "$workspace/.cache/regaccess/plan.tsv"
+    # shellcheck disable=SC2086
+    exec "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py merge $planargs
+fi
 
 if [ -n "$export" ]; then
     case $export in "$workspace"/*) export=${export#"$workspace"/} ;; /*)

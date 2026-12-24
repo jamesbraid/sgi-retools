@@ -54,7 +54,7 @@ jobs:
       - name: Register comparison tests
         run: python3 tools/regdiff/test_regdiff.py
       - name: Run the hardware reach tests (the verdict tests skip without MIPS binutils)
-        run: python3 tools/test_reach.py
+        run: python3 tools/test_reach.py && python3 tools/test_regaccess.py
       - name: Run the environment variable scanner tests
         run: python3 tools/test_envscan.py
       - name: Run the Ghidra export planner tests

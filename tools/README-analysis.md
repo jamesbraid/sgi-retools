@@ -240,6 +240,21 @@ value are not listed. Tests for the walker and the list parsers: `tools/test_sys
 and why. With no FILE it reads the workspace's inventory config and writes the file `inventory.py status` grades
 from: see [Not hardware](../docs/inventory-status-design.md#not-hardware).
 
+## Register accesses
+
+    tools/re-run --regaccess [OBJECT...] [--only GLOB]... [--out FILE] [-- GHIDRA-EXPORT OPTIONS]
+
+lists every device register access of a binary: routine, site, read or write, width, the constants stored or the
+tests made on a value read, how the address is known, and the register's name from `devices/address-map.toml` and
+the generated register maps. Any ELF works; `-- --flat --load ADDR` or `-- --sgi-prom MANIFEST` reads a PROM.
+With no OBJECT it walks the inventory's ELF files and writes `generated/inventory/access.jsonl`;
+`inventory.py status` then grades an mmio or spec-register row no document mentions as located when the file
+shows software reaching it. The row format is at the top of `tools/regaccess.py`.
+
+It is the `ReXrefExport.java` walk, so `--ghidra-export --xref` gives the same accesses as tables. Values are
+carried across a routine's blocks but not across calls: an address or value that arrives in an argument is
+unplaced or `?` unless the config's `bases` name the window.
+
 ## Where the tools look
 
 Every tool that names a workspace path asks `tools/_layout.py`.

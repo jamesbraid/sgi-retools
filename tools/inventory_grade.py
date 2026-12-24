@@ -2065,6 +2065,43 @@ def apply_reach(path, functions, binaries, key, problems):
             put_status(r, ('not-hardware', 'generated/inventory/reach.jsonl', '', '', False))
 
 
+def apply_access(path, out, problems):
+    """An mmio or spec-register row the documents say nothing about, whose register access.jsonl sees software
+    reach, is located: the widths and stored values are its evidence. A repository with no access.jsonl is
+    unchanged."""
+    if not os.path.isfile(path):
+        return
+    meta, *rows = inventory_io.read_jsonl(path)
+    if meta.get('access_schema') != 1:
+        problems.append('access.jsonl has an unknown schema: rebuild it with `re-run --regaccess`')
+        return
+    seen = collections.defaultdict(list)
+    for r in rows:
+        if 'window' in r:
+            seen[(r['window'], num(r['offset']))].append(r)
+    for table in ('mmio', 'spec-registers'):
+        for row in out[table]:
+            if RANK[row['status']] >= RANK['located']:
+                continue
+            start = num(row['offset'])
+            span = spec_span(row) if table == 'spec-registers' else 1
+            hits = [r for (w, o), rs in seen.items() if w == row['window'] and start <= o < start + span for r in rs]
+            if hits:
+                put_status(row, ('located', 'generated/inventory/access.jsonl', access_summary(hits), '', False))
+
+
+def access_summary(hits):
+    """Widths seen and the constants stored, such as `r4 w4=0x0|0x1, 3 sites`."""
+    kinds, values = set(), collections.defaultdict(set)
+    for r in hits:
+        kind = '%s%d' % (r['access'], r['width'])
+        kinds.add(kind)
+        values[kind].update(v for v in r['value'].split('|') if v.startswith('0x'))
+    text = ' '.join(k + ('=' + '|'.join(sorted(values[k], key=lambda v: int(v, 16))[:8]) if values[k] else '')
+                    for k in sorted(kinds))
+    return '%s, %d sites' % (text, len({(r['binary'], r['site']) for r in hits}))
+
+
 def cmd_rank(a):
     """`status --rank-families`: print the open routine groups from the committed files; write nothing."""
     import inventory_rank
@@ -2116,6 +2153,7 @@ def cmd_status(repo, a):
     if fam_problems:
         sys.exit('inventory: refusing to write status, a family entry is wrong:\n  ' + '\n  '.join(fam_problems))
     apply_reach(os.path.join(a.out, 'reach.jsonl'), out['functions'], out['binaries'], meta['key'], problems)
+    apply_access(os.path.join(a.out, 'access.jsonl'), out, problems)
     if problems:
         sys.exit('inventory: refusing to write status:\n  ' + '\n  '.join(problems))
     srows, bin_rows = summarise(a, out, meta)
