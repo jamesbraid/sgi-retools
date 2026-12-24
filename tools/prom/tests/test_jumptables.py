@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import build  # noqa: E402
 from prom.schema import validate_pointers  # noqa: E402
+from prom.symbols import binary, jumptables  # noqa: E402
 from test_bounds import A0, BASE, JR_RA, NOP, T0, T1, addiu, assemble, daddu, i_type, jr, main_calling, pop, push, sltiu  # noqa: E402
 
 SLL2 = lambda rd, rt: rt << 16 | rd << 11 | 2 << 6        # noqa: E731
@@ -36,6 +37,28 @@ def run(**kw):
     data, at = image(**kw)
     out, rep = build.build(data, 'blob.img', None, [], None)
     return json.loads(out['blob.img.pointers.json']), json.loads(out['blob.img.code.json']), at, rep
+
+
+def limits(items):
+    """The entry counts dispatches() finds in the words of items, all of them taken as executed."""
+    data, _ = assemble(items)
+    img = binary.Image(binary.Unit('seg', BASE, data, None))
+    n = len(data) // 4
+    return [t[1] for t in jumptables.dispatches(img, 0, n, set(range(n)), True)]
+
+
+def dsll(rd, rt, k): return rt << 16 | rd << 11 | k << 6 | 0x38
+
+
+LD = lambda rt, base: i_type(0x37, base, rt, 0)        # noqa: E731
+
+
+class Dispatch(unittest.TestCase):
+    def test_a_case_that_loops_back_to_the_head_does_not_lose_the_limit_below_it(self):
+        items = [addiu(A0, 0, 0), ('label', 'head'), addiu(2, A0, 0), sltiu(T1, 2, 3), ('b0', T1, 'head'), dsll(2, 2, 3), ('la', T0, 'tab'),
+                 *daddu(T0, T0, 2), LD(T0, T0), jr(T0), NOP,
+                 addiu(A0, A0, 1), ('b0', 0, 'head'), NOP, ('label', 'tab'), 0]
+        self.assertEqual(limits(items), [3])
 
 
 class Switch(unittest.TestCase):
