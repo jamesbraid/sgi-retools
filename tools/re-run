@@ -128,8 +128,12 @@ if [ -n "$regaccess" ]; then
         n=$((n + 1)); printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
         rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
         # a binary Ghidra cannot read is listed as failed by the merge
+        # Ghidra takes cmn_err for noreturn and drops the code after each call; IRIX objects and DSOs state no gp
+        irix="--returning cmn_err,icmn_err"
+        case $path in *.o | *.so | *.so.*) irix="$irix --pre-script /opt/retools/ghidra/scripts/IrixGp.java" ;; esac
+        # shellcheck disable=SC2086
         "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
-            --seeds ".cache/regaccess/seeds/$sha.tsv" "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
+            --seeds ".cache/regaccess/seeds/$sha.tsv" $irix "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
             tail -5 "$workspace/.cache/regaccess/last.log" >&2
     done < "$workspace/.cache/regaccess/plan.tsv"
     # shellcheck disable=SC2086
