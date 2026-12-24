@@ -58,6 +58,12 @@ class Starts(unittest.TestCase):
         self.assertIn(at['late'], got)
         self.assertIn(at['leaf'], got)
 
+    def test_a_table_after_a_return_starts_no_routine(self):
+        items = [*main_calling('a'), ('label', 'a'), *push(), *pop(), ('label', 'table'), *[0x9fc01ec0, 0x74000155] * 40]
+        got, at = self.starts(items)
+        self.assertIn(at['a'], got)
+        self.assertNotIn(at['table'], got)
+
     def test_zero_padding_names_no_routine(self):
         items = [*main_calling('a'), ('label', 'a'), *push(), *pop(), *[NOP] * 20, JR_RA, NOP]
         got, at = self.starts(items)

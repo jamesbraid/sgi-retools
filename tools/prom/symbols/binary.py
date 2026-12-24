@@ -234,7 +234,7 @@ def find_functions(img, extra_starts=()):
         starts = {x for x in starts if any(words[x // 4:x // 4 + MAX_NOPS])}         # a call into padding names nothing
     # flow sweep: the word after a function's end starts the next one, up to the last function something calls
     zone = max((o for o in starts), default=0)
-    done = set()
+    done, swept = set(), set()
     todo = sorted(starts)
     while todo:
         s = todo.pop()
@@ -246,8 +246,11 @@ def find_functions(img, extra_starts=()):
             e += 1
         if e * 4 <= zone + 0x400 and e < len(words) and e * 4 not in starts and in_code(e * 4):
             starts.add(e * 4)
+            swept.add(e * 4)
             todo.append(e * 4)
     if img.alone:
+        index = {x // 4 for x in starts}      # a table after the last routine's return is no routine: it holds words that are no instruction
+        starts -= {x for x in swept if not all(is_insn(w) for w in words[x // 4:_end_of(img, x // 4, len(words), index)])}
         starts |= _unreached(img, starts, in_code)
     return sorted(starts)
 
