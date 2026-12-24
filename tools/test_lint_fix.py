@@ -86,8 +86,8 @@ class LintFixTest(unittest.TestCase):
                          'Labels follow [AGENTS.md](../AGENTS.md): established, inferred, unknown. Next.\n\n'
                          'Grades: **established** (read), **inferred**, **unknown** (route).\n\n'
                          '| Register | Grade |\n|---|---|\n| a | established (access), inferred (meaning) |\n'
-                         '| b | **Established** |\n| c | inferred; observed on hardware |\n\n'
-                         'Offsets were observed on hardware, an approximation of X (established), is established.\n'
+                         '| b | **Established** |\n| c | approximation; observed on hardware |\n\n'
+                         'Offsets were observed on hardware, an approximation of X (established), is inferred from software.\n'
                          'Rating: established. Established; inferred.\n')
 
     def test_labels_read_a_model_run_in_a_grade_cell_as_inferred_and_leave_a_qemu_column(self):
@@ -101,7 +101,7 @@ class LintFixTest(unittest.TestCase):
         self.write('a/bridge.md', 'This is a software expectation. Grades are **established**, **inferred** and '
                    '**software expectation** (see [AGENTS.md](../AGENTS.md)): next.\n')
         self.fix('labels')
-        self.assertEqual(self.read('a/bridge.md'), 'This is established. Grades are **established** and **inferred** '
+        self.assertEqual(self.read('a/bridge.md'), 'This is inferred from software. Grades are **established** and **inferred** '
                          '(see [AGENTS.md](../AGENTS.md)): next.\n')
 
     def test_labels_keep_a_model_run_and_the_code_and_the_generated_page(self):
@@ -116,14 +116,26 @@ class LintFixTest(unittest.TestCase):
         self.write('a/bridge.md', '## The window (software expectation)\n\nSee [it](#the-window-software-expectation).\n')
         self.write('b/other.md', 'See [it](../a/bridge.md#the-window-software-expectation).\n')
         self.fix('labels')
-        self.assertEqual(self.read('a/bridge.md'), '## The window (established)\n\nSee [it](#the-window-established).\n')
-        self.assertEqual(self.read('b/other.md'), 'See [it](../a/bridge.md#the-window-established).\n')
+        self.assertEqual(self.read('a/bridge.md'), '## The window (inferred from software)\n\nSee [it](#the-window-inferred-from-software).\n')
+        self.assertEqual(self.read('b/other.md'), 'See [it](../a/bridge.md#the-window-inferred-from-software).\n')
 
     def test_labels_drop_the_article_of_a_bold_name_and_hedge_toward_inferred(self):
         self.write('a/bridge.md', 'Labels follow [AGENTS.md](../AGENTS.md): %s.\n\nIt is an **observed**: a capture. For the chip it is at best an **software expectation**.\n' % SIX)
         self.fix('labels')
         self.assertEqual(self.read('a/bridge.md'), 'Labels follow [AGENTS.md](../AGENTS.md): established, inferred, unknown.\n\n'
-                         'It is **established**: a capture. For the chip it is at best **inferred**.\n')
+                         'It is **established**: a capture. For the chip it is at best **inferred from software**.\n')
+
+    def test_software_expectation_pairs_and_prose_never_double_a_label(self):
+        self.write('a/bridge.md', 'Bridge is established as software expectation. Rated Established (software expectation). '
+                   'It is a software expectation. Read inferred (from software expectation, OpenBSD\'s).\n')
+        self.fix('labels')
+        self.assertEqual(self.read('a/bridge.md'), 'Bridge is established from software. Rated Established from software. '
+                         'It is inferred from software. Read inferred (from software expectation, OpenBSD\'s).\n')
+
+    def test_observed_beside_the_same_label_and_approximation_in_prose_are_kept(self):
+        self.write('a/bridge.md', 'Rated established (observed). That is an approximation.\nGrade: observed.\n')
+        self.fix('labels')
+        self.assertEqual(self.read('a/bridge.md'), 'Rated established (observed). That is an approximation.\nGrade: established.\n')
 
     def test_labels_recount_the_scale_unless_the_line_speaks_of_qemu(self):
         self.write('a/bridge.md', 'Each fact carries one of six ratings.\n\nThe six ratings of the QEMU manual page.\n')

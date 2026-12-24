@@ -22,6 +22,9 @@ import sys
 DEFAULT = ('established', 'inferred', 'unknown')
 CONFIG = os.path.join('tools', 'config', 'labels.json')
 FINER = {'observed': 'established', 'software expectation': 'established', 'approximation': 'inferred'}
+# Prose and table cells: a software expectation is not a hardware fact, so it is inferred from software.
+# Grade fields and list items keep FINER, because they must name one of the three.
+PROSE = dict(FINER, **{'software expectation': 'inferred from software'})
 
 
 class Labels:
@@ -90,6 +93,11 @@ CLOSED_AFTER = re.compile(r'(?:\*\*|\*|`)?(?:\s*[)\]|:;.]|,\s)')
 NOUN_BEFORE = re.compile(r'\b(?:the|this|that|these|those|of|any|no|each|every|such|its|their|our|per)\s+(?:\*\*|\*|`|")?\Z', re.I)
 ARTICLE_BEFORE = re.compile(r'\b(?:an?)\s+\Z', re.I)
 ARTICLE_MARK = re.compile(r'\b(an?)\s+((?:\*\*|\*|`)?)\Z', re.I)
+# "from software expectation" names a source, not a label: writing "from established" would invent one.
+FROM_BEFORE = re.compile(r'\bfrom\s+(?:an?\s+|the\s+)?(?:\*\*|`)?\Z', re.I)
+# "established as software expectation" and "Established (software expectation)" are one label: established from software.
+SW_PAIR = re.compile(r'(?P<o>\*\*|`)?\b(?P<w>established)(?:\*\*|`)?'
+                     r'(?:\s+as\s+(?:\*\*|`)?software\s+expectation(?:\*\*|`)?|\s*\((?:\*\*|`)?software\s+expectation(?:\*\*|`)?\))', re.I)
 HEDGE_BEFORE = re.compile(r'\b(?:at\s+(?:best|most)|only|merely|just|no\s+more\s+than)\s+(?:an?\s+)?(?:\*\*|\*|`)?\Z', re.I)
 # A sentence that defines a finer label (the page needs it deleted, not moved to a label it does not define).
 DEFINES = re.compile(r'(?:%s)["*`]*\s+(?:means|names|is what|is the|are what|stands for)\b' % FINER_WORD, re.I)
@@ -113,6 +121,9 @@ def label_span(text, m):
     before, after = text[max(0, m.start() - 200):m.start()], text[m.end():m.end() + 200]
     if m.start() > 200:
         before = '\x01' + before
+    # "approximation" is a judgement for a person; "from X" names a source.
+    if w == 'approximation' or FROM_BEFORE.search(before):
+        return None
     if w == 'observed' and MODEL_RUN.search(re.split(r'[.;|]', after[:80])[0]):
         return None
     span = (m.start(), m.end())
@@ -263,12 +274,20 @@ def rewrite_list(s, counts, before=''):
     return base.join(out[:-1]) + word + out[-1] + pointer
 
 
+def doubles(before, label):
+    """True when the word just before a finer label already says the label it would become ("established (observed)")."""
+    return re.search(r'\b%s\b[ \t*`(,]{0,8}(?:as[ \t*`(]{1,8})?\Z' % label, before[-60:], re.I) is not None
+
+
 def rewrite(text):
     """(new text, Counter of finer words moved) with finer labels in lists and label positions moved onto the three."""
     counts = collections.Counter()
     text = model_cells(text, counts)
     edits = []
     seen = mask(text)
+    for m in SW_PAIR.finditer(seen):
+        o = m.group('o') or ''
+        edits.append((m.start(), m.end(), o + m.group('w') + ' from software' + o))
     for m in LIST.finditer(seen):
         new = rewrite_list(m.group(0), counts, seen[:m.start()])
         if new != m.group(0):
@@ -278,10 +297,13 @@ def rewrite(text):
         span = label_span(seen, m)
         if span and not any(a <= m.start() < b for a, b in covered) and not DEFINES.match(seen, m.start()):
             word = norm(m.group(0))
-            counts[word] += 1
-            new, a = FINER[word], span[0]
+            new, a = PROSE[word], span[0]
             if HEDGE_BEFORE.search(seen[:a]):
-                new = 'inferred'        # "at best a software expectation" says the claim is not about the hardware
+                # "at best a software expectation" says the claim is not about the hardware
+                new = 'inferred from software' if word == 'software expectation' else 'inferred'
+            if doubles(seen[:a], new.split()[0]):
+                continue
+            counts[word] += 1
             art = ARTICLE_MARK.search(seen[:a])
             if art:
                 new, a = art.group(2) + new, art.start()    # the label is a name here, so "an **observed**" loses its article

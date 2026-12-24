@@ -8,9 +8,11 @@ RULE is one or more of:
                 label line), "Added from X" becomes "From X", and a trailing "(read 2026-11-25)"
                 is dropped; links to a renamed heading, in the page and in any other page, are rewritten to match.
                 A heading is left alone when the new name would repeat another heading of the page.
-  labels        the finer labels of the six-label scheme move onto the three: observed and software expectation become
-                established (a real-hardware capture, or shipped code read in full), approximation becomes inferred. A list
-                of labels loses the repeats ("established, observed, inferred" reads "established, inferred"), a legend
+  labels        the finer labels of the six-label scheme move onto the three: observed becomes established (a real-hardware
+                capture, or shipped code read in full), software expectation in prose becomes "inferred from software"
+                ("established as software expectation" reads "established from software"), and approximation in a label
+                position is left for a person. A list of labels (where software expectation still reads established)
+                loses the repeats ("established, observed, inferred" reads "established, inferred"), a legend
                 that listed all six names the three, and "Ratings follow [AGENTS.md]" reads "Labels follow [AGENTS.md]".
                 Only a word in a label position moves (see _labels.py); "observed on hardware" and "an approximation of
                 X" stay. Covers the hand-written pages and the grades and prose in register maps (devices/*/registers*.toml,
