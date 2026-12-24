@@ -1,0 +1,423 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# SGI O2 VICE, both processors; evidence, and what "used" and "order" mean, in crime's devices/vice/microcode.md.
+
+[tables]
+gpr = ["zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+        "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "s8", "ra"]
+shift_imm = { 0 = "sll", 2 = "srl", 3 = "sra" }
+shift_reg = { 4 = "sllv", 6 = "srlv", 7 = "srav" }
+special = { 32 = "add", 33 = "addu", 34 = "sub", 35 = "subu", 36 = "and", 37 = "or", 38 = "xor", 39 = "nor", 42 = "slt", 43 = "sltu" }
+regimm = { 0 = "bltz", 1 = "bgez", 16 = "bltzal", 17 = "bgezal" }
+immediate = { 8 = "addi", 9 = "addiu", 10 = "slti", 11 = "sltiu", 12 = "andi", 13 = "ori", 14 = "xori" }
+memory = { 32 = "lb", 33 = "lh", 35 = "lw", 36 = "lbu", 37 = "lhu", 40 = "sb", 41 = "sh", 43 = "sw" }
+move = { 0 = "mfc", 2 = "cfc", 4 = "mtc", 6 = "ctc" }
+bsp_a = ["LoadH", "LoadBl", "LoadBh", "StoreH", "StoreBl", "StoreBh", "LDI_l", "LDI_h"]
+bsp_b = ["NOP", "CMPI", "ANDI", "B", "BREAK", "ADDI", "JR", "RESUME"]
+condition = ["eq", "ne", "ge", "lt", "ext0", "ext1", "ext2", "true"]
+bsp_c = ["ADD", "SUB", "CMP", "AND", "OR", "LSHIFT", "ARSHIFT", "MULT", "XLATE", "XOR", "ABS", "NEG",
+        "COPYTO", "COPYFROM", "LLOADH", "LSTOREH"]
+alternate = ["rPage", "alpha_h", "alpha_l", "beta_h", "beta_l", "cmp_h", "cmp_l", "mask_h", "mask_l",
+        "root_tbl_ptr", "tbl_res", "block_data", "block_address", "block_ptr", "acc_run", "status_cntl"]
+bsp_d = { 0 = "getBits", 1 = "probeBits", 2 = "ShiftStream", 3 = "getBitsR", 4 = "generic_lookup_pack", 5 = "leaf_run_level_parse", 6 = "block_run_level_parse", 7 = "load_code_pack_H261", 8 = "generic_leaf_parse", 9 = "block_run_size_parse", 10 = "code_search", 12 = "pack_bitstream", 13 = "load_code_pack", 14 = "byte_align" }
+
+[tables.load_store]
+0 = { load = "LBV", store = "SBV", scale = 1, evidence = "order" }
+1 = { load = "LSV", store = "SSV", scale = 2, evidence = "order" }
+2 = { load = "LLV", store = "SLV", scale = 4, evidence = "order" }
+3 = { load = "LDV", store = "SDV", scale = 8, evidence = "used" }
+4 = { load = "LQV", store = "SQV", scale = 16, evidence = "used" }
+5 = { load = "LRV", store = "SRV", scale = 16, evidence = "used" }
+6 = { load = "LPV", store = "SPV", scale = 8, evidence = "order" }
+7 = { load = "LUV", store = "SUV", scale = 8, evidence = "used" }
+8 = { load = "LXV", store = "SXV", scale = 8, evidence = "order" }
+9 = { load = "LZV", store = "SZV", scale = 8, evidence = "used" }
+10 = { load = "LHV", store = "SHV", scale = 16, evidence = "used" }
+11 = { load = "LFV", store = "SFV", scale = 16, evidence = "used" }
+12 = { load = "LAV", store = "SAV", scale = 16, evidence = "used" }
+13 = { load = "LTV", store = "STV", scale = 16, evidence = "used" }
+14 = { load = "LTWV", store = "SWV", scale = 16, evidence = "used" }
+
+[tables.compute]
+0 = { name = "VMULF", evidence = "used" }
+1 = { name = "VMULU", evidence = "order" }
+2 = { name = "VRNDP", evidence = "used" }
+3 = { name = "VMULQ", evidence = "used" }
+4 = { name = "VMUDL", evidence = "order" }
+5 = { name = "VMUDM", evidence = "order" }
+6 = { name = "VMUDN", evidence = "order" }
+7 = { name = "VMUDH", evidence = "used" }
+8 = { name = "VMACF", evidence = "used" }
+9 = { name = "VMACU", evidence = "order" }
+10 = { name = "VRNDN", evidence = "used" }
+11 = { name = "VMACQ", evidence = "used" }
+12 = { name = "VMADL", evidence = "order" }
+13 = { name = "VMADM", evidence = "order" }
+14 = { name = "VMADN", evidence = "order" }
+15 = { name = "VMADH", evidence = "used" }
+16 = { name = "VADD", evidence = "used" }
+17 = { name = "VSUB", evidence = "used" }
+18 = { name = "VSUT", evidence = "order" }
+19 = { name = "VABS", evidence = "used" }
+20 = { name = "VADDC", evidence = "order" }
+21 = { name = "VSUBC", evidence = "order" }
+22 = { name = "VADDB", evidence = "used" }
+23 = { name = "VSUBB", evidence = "order" }
+24 = { name = "VACCB", evidence = "used" }
+25 = { name = "VSUCB", evidence = "order" }
+26 = { name = "VSAD", evidence = "used" }
+27 = { name = "VSAC", evidence = "used" }
+28 = { name = "VSUM", evidence = "used" }
+29 = { name = "VSAW", evidence = "used" }
+30 = { name = "VACC", evidence = "used" }
+31 = { name = "VSUC", evidence = "used" }
+32 = { name = "VLT", evidence = "used" }
+33 = { name = "VEQ", evidence = "order" }
+34 = { name = "VNE", evidence = "order" }
+35 = { name = "VGE", evidence = "used" }
+36 = { name = "VCL", evidence = "order" }
+37 = { name = "VCH", evidence = "used" }
+38 = { name = "VCR", evidence = "order" }
+39 = { name = "VMRG", evidence = "order" }
+40 = { name = "VAND", evidence = "used" }
+41 = { name = "VNAND", evidence = "order" }
+42 = { name = "VOR", evidence = "order" }
+43 = { name = "VNOR", evidence = "order" }
+44 = { name = "VXOR", evidence = "used" }
+45 = { name = "VXNOR", evidence = "order" }
+50 = { name = "VMULB", evidence = "used" }
+51 = { name = "VMULBN", evidence = "order" }
+52 = { name = "VMACB", evidence = "used" }
+53 = { name = "VMSUCB", evidence = "order" }
+# 37 may be VCH, VCR or VCL. Codes 46-49 and 54-63 are unplaced, as are VSUMB, VSACB, VRND and VRNDB.
+
+[tables.vector_control]
+0 = { name = "VCC", evidence = "used" }
+1 = { name = "VCO", evidence = "order" }
+2 = { name = "VCE", evidence = "order" }
+
+# ---- media signal processor: .mex files ----
+[variant.msp]
+suffix = ".mex"
+word_bits = 32
+# load address, second address (entry point, inferred), instruction words, data size in 16-byte units
+header = { bytes = 16, base = { at = 0 }, count = { at = 8 }, skip = { at = 12, scale = 16 } }
+
+[variant.msp.fields]
+op = [31, 26]
+rs = { bits = [25, 21], names = "gpr" }
+rt = { bits = [20, 16], names = "gpr" }
+rd = { bits = [15, 11], names = "gpr" }
+rsn = [25, 21]
+rtn = [20, 16]
+rdn = [15, 11]
+sa = [10, 6]
+funct = [5, 0]
+imm = [15, 0]
+simm = { bits = [15, 0], signed = true }
+target = { bits = [15, 0], signed = true, scale = 4, pcrel = 4 }
+jtarget = { bits = [25, 0], scale = 4, address = true }
+shift_imm = { bits = [5, 0], names = "shift_imm" }
+shift_reg = { bits = [5, 0], names = "shift_reg" }
+special = { bits = [5, 0], names = "special" }
+regimm = { bits = [20, 16], names = "regimm" }
+immediate = { bits = [31, 26], names = "immediate" }
+memory = { bits = [31, 26], names = "memory" }
+move = { bits = [25, 21], names = "move" }
+# coprocessor number of a move to or from a chip register
+cop = [27, 26]
+# Vector compute: op 0x12 with bit 25 set. Moves: bit 25 clear, rs = 0/2/4/6.
+co = [25, 25]
+element = [24, 21]
+vt = [20, 16]
+vs = [15, 11]
+vd = [10, 6]
+compute = { bits = [5, 0], names = "compute" }
+low11 = [10, 0]
+low7 = [6, 0]
+# element of a move is a byte offset: halfword index is element/2.
+move_element = [10, 7]
+ctl = { bits = [15, 11], names = "vector_control" }
+# Vector load (op 0x32) and store (op 0x3a). offset is signed and scaled by the type.
+type = { bits = [15, 11], names = "load_store" }
+offset = { bits = [6, 0], signed = true, scale = "type.scale" }
+
+[[variant.msp.insn]]
+match = { word = 0 }
+name = "nop"
+
+[[variant.msp.insn]]
+match = { op = 0 }
+name = "{shift_imm}"
+operands = "{rd},{rt},{sa}"
+
+[[variant.msp.insn]]
+match = { op = 0 }
+name = "{shift_reg}"
+operands = "{rd},{rt},{rs}"
+
+[[variant.msp.insn]]
+match = { op = 0, funct = 8 }
+name = "jr"
+operands = "{rs}"
+
+[[variant.msp.insn]]
+match = { op = 0, funct = 9 }
+name = "jalr"
+operands = "{rd},{rs}"
+
+[[variant.msp.insn]]
+match = { op = 0, funct = 13 }
+name = "break"
+
+[[variant.msp.insn]]
+match = { op = 0 }
+name = "{special}"
+operands = "{rd},{rs},{rt}"
+
+[[variant.msp.insn]]
+match = { op = 1 }
+name = "{regimm}"
+operands = "{rs},{target:x}"
+
+[[variant.msp.insn]]
+match = { op = 2 }
+name = "j"
+operands = "{jtarget:x}"
+
+[[variant.msp.insn]]
+match = { op = 3 }
+name = "jal"
+operands = "{jtarget:x}"
+
+[[variant.msp.insn]]
+match = { op = 4 }
+name = "beq"
+operands = "{rs},{rt},{target:x}"
+
+[[variant.msp.insn]]
+match = { op = 5 }
+name = "bne"
+operands = "{rs},{rt},{target:x}"
+
+[[variant.msp.insn]]
+match = { op = 6, rtn = 0 }
+name = "blez"
+operands = "{rs},{target:x}"
+
+[[variant.msp.insn]]
+match = { op = 7, rtn = 0 }
+name = "bgtz"
+operands = "{rs},{target:x}"
+
+[[variant.msp.insn]]
+match = { op = { min = 32, max = 43 } }
+name = "{memory}"
+operands = "{rt},{simm}({rs})"
+
+[[variant.msp.insn]]
+match = { op = 15 }
+name = "lui"
+operands = "{rt},{imm:#x}"
+
+[[variant.msp.insn]]
+match = { op = { min = 8, max = 14 } }
+name = "{immediate}"
+operands = "{rt},{rs},{imm:#x}"
+
+[[variant.msp.insn]]
+match = { op = [0x11, 0x13], low11 = 0 }
+name = "{move}{cop}"
+operands = "{rt},${rdn}"
+
+[[variant.msp.insn]]
+match = { op = 0x12, co = 1 }
+name = "{compute}"
+operands = "$v{vd},$v{vs},$v{vt}[{element}]"
+
+[[variant.msp.insn]]
+match = { op = 0x12, rsn = [0, 4], low7 = 0 }
+name = "{move}2"
+operands = "{rt},$v{vs}[{move_element}]"
+
+[[variant.msp.insn]]
+match = { op = 0x12, rsn = [2, 6], low7 = 0 }
+name = "{move}2"
+operands = "{rt},{ctl}"
+
+[[variant.msp.insn]]
+match = { op = 0x32 }
+name = "{type.load}"
+operands = "$v{vt}[{move_element}],{offset}({rs})"
+
+[[variant.msp.insn]]
+match = { op = 0x3a }
+name = "{type.store}"
+operands = "$v{vt}[{move_element}],{offset}({rs})"
+
+# ---- bitstream processor: .bex files ----
+[variant.bsp]
+suffix = ".bex"
+word_bits = 16
+
+# Bits 15:14 pick the format: A is 10, B 00, C 01, D 11.
+[variant.bsp.fields]
+format = [15, 14]
+
+# Loads, stores and immediates. LoadH and StoreH scale the offset by 2.
+[variant.bsp.layout.a]
+op = { bits = [13, 11], names = "bsp_a" }
+rd = [10, 8]
+imm = [7, 0]
+
+# Compare and branch. Branch offsets count instructions from the delay slot.
+[variant.bsp.layout.b]
+op = [13, 11]
+name = { bits = [13, 11], names = "bsp_b" }
+rd = [10, 8]
+cond = { bits = [10, 8], names = "condition" }
+imm = [7, 0]
+target = { bits = [7, 0], signed = true, scale = 2, pcrel = 2 }
+rt = [2, 0]
+low11 = [10, 0]
+jr_zero = [7, 3]
+
+# Arithmetic and copies. ADD with x set is ADDC.
+[variant.bsp.layout.c]
+op = [13, 10]
+name = { bits = [13, 10], names = "bsp_c" }
+x = [9, 9]
+rd = [8, 6]
+rs = [5, 3]
+rt = [2, 0]
+to_alternate = { bits = [9, 6], names = "alternate" }
+from_alternate = { bits = [[9, 9], [5, 3]], names = "alternate" }
+
+# Bitstream. The opcode names; code 0xb is unused.
+[variant.bsp.layout.d]
+op = [13, 10]
+name = { bits = [13, 10], names = "bsp_d" }
+q = [9, 9]
+p = [8, 8]
+rd = [8, 6]
+rt = [2, 0]
+count = { bits = [3, 0], bias = 1 }
+length = { bits = [7, 4], bias = 1 }
+imm = [7, 0]
+
+[[variant.bsp.insn]]
+layout = "a"
+match = { format = 2 }
+name = "{op}"
+operands = "r{rd},{imm:#x}"
+
+[[variant.bsp.insn]]
+match = { format = 0, word = 0 }
+name = "NOP"
+
+[[variant.bsp.insn]]
+layout = "b"
+match = { format = 0, op = 3 }
+name = "B.{cond}"
+operands = "{target:x}"
+
+[[variant.bsp.insn]]
+layout = "b"
+match = { format = 0, op = [4, 7], low11 = 0 }
+name = "{name}"
+
+[[variant.bsp.insn]]
+layout = "b"
+match = { format = 0, op = 6, jr_zero = 0 }
+name = "JR.{cond}"
+operands = "r{rt}"
+
+[[variant.bsp.insn]]
+layout = "b"
+match = { format = 0, op = [1, 2, 5] }
+name = "{name}"
+operands = "r{rd},{imm:#x}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 12, rt = 0 }
+name = "COPYTO"
+operands = "{to_alternate},r{rs}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 13, rt = 0 }
+name = "COPYFROM"
+operands = "r{rd},{from_alternate}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 0, x = 1 }
+name = "ADDC"
+operands = "r{rd},r{rs},r{rt}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 14, x = 0, rs = 0 }
+name = "LLOADH"
+operands = "r{rd},[r{rt}]"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 15, x = 0, rd = 0 }
+name = "LSTOREH"
+operands = "[r{rt}],r{rs}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = 6, x = 0, rt = 0 }
+name = "ARSHIFT"
+operands = "r{rd},r{rs}"
+
+[[variant.bsp.insn]]
+layout = "c"
+match = { format = 1, op = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11], x = 0 }
+name = "{name}"
+operands = "r{rd},r{rs},r{rt}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = [0, 1] }
+name = "{name}"
+operands = "q{q} r{rd},{count}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = 2 }
+name = "{name}"
+operands = "q{q} {count}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = 3 }
+name = "getBits"
+operands = "q{q} r{rd},r{rt}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = 4 }
+name = "{name}"
+operands = "q{q} r{rt}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = 12 }
+name = "{name}"
+operands = "q{q} {length},r{rt}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = 13 }
+name = "{name}"
+operands = "q{q} p{p} {imm:#x}"
+
+[[variant.bsp.insn]]
+layout = "d"
+match = { format = 3, op = [5, 6, 7, 8, 9, 10, 14] }
+name = "{name}"
+operands = "q{q} p{p}"
+

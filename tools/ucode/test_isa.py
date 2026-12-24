@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Known words for each description in isa/.
+
+Run from the repository root: tools/re-run python3 tools/ucode/test_isa.py
+"""
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ucodedis  # noqa: E402
+
+
+def load(name, variant=None):
+    return ucodedis.load(os.path.join(HERE, 'isa', name + '.toml'), variant)
+
+
+class Words(unittest.TestCase):
+    def check(self, isa, cases, address=0x2000):
+        for word, text in cases:
+            with self.subTest(word=hex(word)):
+                i = isa.decode(word, address)
+                self.assertEqual(None if i.mnemonic is None else i.text, text)
+
+    def test_vice_msp(self):
+        self.check(load('vice', 'msp'), [
+            (0x34030007, 'ori v1,zero,0x7'),
+            (0x44c30000, 'ctc1 v1,$0'),
+            (0x48806800, 'mtc2 zero,$v13[0]'),
+            (0x1060000e, 'beq v1,zero,203c'),
+            (0x4a000000, 'VMULF $v0,$v0,$v0[0]'),
+            (0x4a00002e, None),                              # function 46 is unplaced
+            (0xc800207f, 'LQV $v0[0],-16(zero)'),
+        ])
+
+    def test_vice_bsp(self):
+        self.check(load('vice', 'bsp'), [
+            (0x0000, 'NOP'),
+            (0x1fff, 'B.true 2000'),
+            (0x4200, 'ADDC r0,r0,r0'),
+            (0x4a00, None),                                  # only ADD takes the extension bit
+            (0xec00, None),                                  # format D opcode 11 is unused
+        ])
+
+
+if __name__ == '__main__':
+    unittest.main()
