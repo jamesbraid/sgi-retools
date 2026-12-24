@@ -121,9 +121,6 @@ def label_span(text, m):
     before, after = text[max(0, m.start() - 200):m.start()], text[m.end():m.end() + 200]
     if m.start() > 200:
         before = '\x01' + before
-    # "approximation" is a judgement for a person; "from X" names a source.
-    if w == 'approximation' or FROM_BEFORE.search(before):
-        return None
     if w == 'observed' and MODEL_RUN.search(re.split(r'[.;|]', after[:80])[0]):
         return None
     span = (m.start(), m.end())
@@ -298,6 +295,9 @@ def rewrite(text):
         if span and not any(a <= m.start() < b for a, b in covered) and not DEFINES.match(seen, m.start()):
             word = norm(m.group(0))
             new, a = PROSE[word], span[0]
+            # "approximation" is a judgement for a person; "from X" names a source, not a label.
+            if word == 'approximation' or FROM_BEFORE.search(seen[:a]):
+                continue
             if HEDGE_BEFORE.search(seen[:a]):
                 # "at best a software expectation" says the claim is not about the hardware
                 new = 'inferred from software' if word == 'software expectation' else 'inferred'
