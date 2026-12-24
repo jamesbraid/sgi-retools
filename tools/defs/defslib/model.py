@@ -6,7 +6,7 @@ descriptor words, or a table of constants.
   unit, prefix, block?, title, doc, from, public_from[], c{...}
   spaces{name: {unit: byte|reg, doc}}
   enums{name: {doc, values{label: {value, grade, from?, doc?}}}}
-  registers{name: {offset, access, width, count, stride, space, reset, reset_grade?, reset_from?, ro?, w1c?, cor?, rsvd?,
+  registers{name: {offset, access, width, count, stride, space, reset, reset_grade?, reset_from?, read_effect?, ro?, w1c?, cor?, rsvd?,
                    grade, from?, doc, notes, fields{}, tests[]}}
   words{NAME: {width, grade, from?, doc, type_name?, fields{}, tests[]}}
   constants{NAME: {value, grade, from?, doc, count?, stride?}}
@@ -27,6 +27,8 @@ GRADES = list(DEFAULT)      # changed in place by use_grades, so every importer 
 NAME_SOURCES = ("public", "ours", "imported-unchecked")
 # "unknown": no source gives the direction. Generators treat it as rw but keep the label.
 ACCESS = ("r", "w", "rw", "unknown")
+# what a read does besides returning the value; clear-on-read bits are the `cor` mask
+READ_EFFECTS = ("none", "pop", "other")
 
 RE_UNIT = re.compile(r"^[a-z][a-z0-9_]*$")
 RE_PREFIX = re.compile(r"^[A-Z][A-Z0-9_]*$")

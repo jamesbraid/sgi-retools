@@ -21,7 +21,7 @@ def gen_json(u, src, profile="public"):
                 row(kind, n, x, offset=x["offset"], access=x["access"], width=x["width"], count=x["count"],
                     stride=x["stride"], space=x["space"], reset=x["reset"],
                     # bit masks, present only when the register has them
-                    **{k: x[k] for k in ("ro", "w1c", "cor", "rsvd") if x.get(k)})
+                    **{k: x[k] for k in ("ro", "w1c", "cor", "rsvd", "read_effect") if x.get(k)})
             else:
                 row(kind, n, x, width=x["width"])
             for fn, f in x["fields"].items():

@@ -139,7 +139,9 @@ error.
 
 A register may carry `ro`, `w1c`, `cor` and `rsvd`: bit masks over the register's width, with the meanings of
 the same-named members of QEMU's `RegisterAccessInfo`: read-only bits, write-1-to-clear bits, clear-on-read
-bits and reserved bits. Omitted means no bit, and a mask is written only where a source states it. The
+bits and reserved bits. Omitted means no bit, and a mask is written only where a source states it. `read_effect`
+says what else a read does, beyond the `cor` bits: `pop` (a FIFO or queue advances), `other`, or `none`; omitted
+means no source says. It reaches the C comment and the JSON. The
 `access` letter is a different thing and is not used for them: it records what a driver table says, not
 what the bits do. The rust-regs export and the QEMU header carry the masks.
 

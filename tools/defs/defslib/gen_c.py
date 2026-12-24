@@ -91,6 +91,8 @@ def gen_c(u, src, helpers_include=None, clean=None):
                 out.append(cblock(r["doc"]).rstrip())
             c = eff_from(u, r)
             sp = ", space %s" % r["space"] if r["space"] else ""
+            if "read_effect" in r:
+                sp += ", read effect %s" % r["read_effect"]
             out += wrap_comment("%s: %s%d%s, reset %s%s" % (n, r["access"], r["width"], sp,
                                                             "unknown" if r["reset"] == "unknown" else hex(r["reset"]),
                                                             "; " + c if c else ""))

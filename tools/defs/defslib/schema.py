@@ -6,7 +6,7 @@ reported with the path of the offending key.
 """
 import re
 
-from .model import ACCESS, GRADES, NAME_SOURCES, RE_CONST, RE_LABEL, RE_PREFIX, RE_REG, RE_UNIT, RE_WORD
+from .model import ACCESS, GRADES, READ_EFFECTS, NAME_SOURCES, RE_CONST, RE_LABEL, RE_PREFIX, RE_REG, RE_UNIT, RE_WORD
 
 
 class Rule:
@@ -157,7 +157,7 @@ TESTS = Arr(TEST)
 REGISTER = Obj({
     "offset": UINT, "access": Choice(*ACCESS), "width": Int(0, (8, 16, 32, 64)),
     "count": Int(1), "stride": Int(1), "space": Str(RE_REG.pattern),
-    "reset": Any(UINT, Choice("unknown")), "reset_grade": GRADE, "reset_from": SOURCE,
+    "reset": Any(UINT, Choice("unknown")), "reset_grade": GRADE, "reset_from": SOURCE, "read_effect": Choice(*READ_EFFECTS),
     "ro": UINT, "w1c": UINT, "cor": UINT, "rsvd": UINT,
     "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT, "fields": FIELDS, "tests": TESTS,
     "name_source": NAME_SOURCE, "name_cite": SOURCE,
@@ -194,7 +194,7 @@ PATCH_PROPS = Obj({
     "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT, "title": TEXT,
     "offset": UINT, "access": Choice(*ACCESS), "width": Int(0, (8, 16, 32, 64)), "count": Int(1),
     "stride": Int(1), "space": Str(RE_REG.pattern), "reset": Any(UINT, Choice("unknown")),
-    "reset_grade": GRADE, "reset_from": SOURCE, "ro": UINT, "w1c": UINT, "cor": UINT, "rsvd": UINT, "bits": Arr(UINT, 2, 2), "value": UINT, "enum": Str(RE_LABEL.pattern), "type_name": TEXT,
+    "reset_grade": GRADE, "reset_from": SOURCE, "read_effect": Choice(*READ_EFFECTS), "ro": UINT, "w1c": UINT, "cor": UINT, "rsvd": UINT, "bits": Arr(UINT, 2, 2), "value": UINT, "enum": Str(RE_LABEL.pattern), "type_name": TEXT,
 })
 OVERLAY = Obj({
     "import": Str(RE_UNIT.pattern),
