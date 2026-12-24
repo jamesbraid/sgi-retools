@@ -139,7 +139,8 @@ class Names:
                 continue
             a = physical_of(address) if translate else address
             if lo <= a < hi:
-                return name, a - lo + offset
+                # a bare base plus an unknown index: the index may be the whole register offset
+                return (None, None) if indexed and a == lo else (name, a - lo + offset)
         return None
 
     def unalias(self, window, offset):
@@ -223,6 +224,8 @@ class Names:
         device = device and (uncached or not indexed)
         row['registers'] = names
         if hit:
+            if hit[0] is None:
+                return [dict(row, registers=[])]
             return self.place(row, *hit)
         # the uncached alias of memory is not a device, such as a PROM's variables
         if not device and any(lo <= physical_of(address) < hi for lo, hi, plat in self.ram if plat == platform):

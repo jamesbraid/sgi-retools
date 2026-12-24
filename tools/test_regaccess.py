@@ -21,7 +21,8 @@ try:
 except ImportError:      # the toolchain image has pyelftools; a bare host may not
     grade = None
 
-CFG = {'windows': [{'name': 'CRIME', 'physical': '0x14000000', 'size': '0x1000'},
+CFG = {'bases': [{'type': 'constant', 'window': 'BOARD', 'lo': '0x15000000', 'hi': '0x15001000', 'computed': True}],
+       'windows': [{'name': 'CRIME', 'physical': '0x14000000', 'size': '0x1000'},
                    {'name': 'RAM', 'physical': '0x30000000', 'size': '0x100', 'memory': True}]}
 MAP = '''[[region]]
 platform = "ip27"
@@ -73,10 +74,12 @@ class Rows(unittest.TestCase):
                         ('0xa0380004', 'absolute'),            # memory through its uncached alias
                         ('0x12345678', 'absolute'),            # plain memory
                         ('', 'mapping ge+0x40'),
-                        ('0x14000010', 'indexed')])            # a structure field that looks like a window
+                        ('0x14000010', 'indexed'),             # a structure field that looks like a window
+                        ('0x15000000', 'indexed')])            # a window's bare base: no register is known
             rows, counts = regaccess.rows_of(root, 'IP27/unix', 'ab' * 32, regaccess.Names(root, CFG))
         self.assertEqual([(r.get('window'), r.get('offset'), r['registers']) for r in rows],
-                         [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', [])])
+                         [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', []),
+                      (None, None, [])])
         self.assertEqual((counts['memory'], counts['unplaced']), (4, 2))
 
 
