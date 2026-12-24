@@ -1708,5 +1708,64 @@ class LinuxL1Elf(unittest.TestCase):
         self.assertEqual((seen['arch'], seen['elf'], seen['load'], seen['data']), ('arm', True, 0x8000, self.arm))
 
 
+class BoundedMemory(unittest.TestCase):
+    def test_an_image_scoped_without_its_bytes_reads_the_same_ones_again(self):
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        os.makedirs(os.path.join(repo, 'root'))
+        member = lambda name, body: b'%-16s%-32s%-10d`\n%s' % (name, b'', len(body), body)
+        with open(os.path.join(repo, 'root', 'a.a'), 'wb') as f:
+            f.write(b'!<arch>\n' + member(b'x.o/', b'one!') + member(b'x.o/', b'two!'))
+        real, inv.REPO = inv.REPO, repo
+        self.addCleanup(setattr, inv, 'REPO', real)
+        imgs = inv.scope({'binaries': [{'paths': ['a.a']}]}, keep_data=False)
+        last = {}
+        self.assertEqual([('data' in i, inv.image_bytes(i, last)) for i in imgs], [(False, b'one!'), (False, b'two!')])
+
+    def test_work_in_flight_stays_within_the_budget_and_in_job_order(self):
+        live, seen = {}, []
+
+        class Pool:
+            def apply_async(self, fn, args):
+                job = args[0]
+                live[job] = sizes[job]
+                seen.append(sum(live.values()))
+
+                class Result:
+                    def get(self):
+                        del live[job]
+                        return fn(job)
+                return Result()
+
+        sizes = [30, 6, 5, 4, 3]
+        got = list(inv.bounded_map(Pool(), lambda j: j, range(5), sizes, 10))
+        self.assertEqual(got, list(range(5)))
+        self.assertEqual(seen, [30, 6, 5, 9, 7])     # 30 is over the budget on its own, so it goes alone
+
+    def test_scope_rules_marked_per_image_report_as_one_pass_does(self):
+        imgs = fake_images(('a', []), ('b', []))
+        cfg = {'scope': [{'binaries': ['a', 'b'], 'names': ['x', 'gone'], 'patterns': ['y.*'], 'reason': 'r'}]}
+        rows = fake_rows('a', 'x', 'y1') + fake_rows('b', 'x', 'z')
+        whole = [dict(r) for r in rows]
+        rules = inv.ScopeRules(cfg, imgs)
+        for part in (rows[:2], rows[2:]):
+            rules.mark(part, {('b', 'x')})
+        self.assertEqual(rules.finish(), inv.apply_scope(cfg, imgs, whole, {('b', 'x')}))
+        self.assertEqual(rows, whole)
+
+    def test_a_row_file_written_row_by_row_matches_the_whole_table(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        rows = [{'binary': 'a', 'name': 'é', '_out': True, 'scope': 'out:1'}, {'binary': 'b', 'name': 'f'}]
+        f = inv.RowFile(os.path.join(d, 'functions.jsonl'))
+        for r in rows:
+            f.add(r)
+        sha = f.commit()
+        want = inv.inventory_io.jsonl_text(inv.checklist_row(r) for r in rows)
+        with open(os.path.join(d, 'functions.jsonl'), encoding='utf-8') as got:
+            self.assertEqual(got.read(), want)
+        self.assertEqual((sha, f.rows, os.listdir(d)), (inv.inventory_io.sha256_text(want), 2, ['functions.jsonl']))
+
+
 if __name__ == '__main__':
     unittest.main()

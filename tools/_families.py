@@ -224,11 +224,12 @@ def function_bytes(elf, section, addr, size):
     return b''
 
 
-def verify(families, imgs, rows, elf_of):
+def verify(families, imgs, rows, elf_of, data_of=lambda img: img.get('data')):
     """One result per candidate: {'family', 'row', 'ok', 'values', 'why'}. A candidate is a function row whose
-    binary and name a family covers and whose size is the pattern's length. elf_of(data) opens an image."""
+    binary and name a family covers and whose size is the pattern's length. elf_of(data) opens an image and
+    data_of(image) gives its bytes."""
     by_label = {img['label']: img for img in imgs}
-    opened = {}
+    opened = (None, None)     # one image's ELF at a time: rows come grouped by binary
     out = []
     for fam in families:
         for row in rows:
@@ -237,14 +238,15 @@ def verify(families, imgs, rows, elf_of):
                     [row['binary']] + by_label[row['binary']]['copies'], row['name']):
                 continue
             lab = row['binary']
-            if lab not in opened:
+            if opened[0] != lab:
+                raw = data_of(by_label[lab])
                 try:
-                    opened[lab] = elf_of(by_label[lab]['data']) if by_label[lab].get('data') else None
+                    opened = (lab, elf_of(raw) if raw else None)
                 except Exception:
-                    opened[lab] = None
+                    opened = (lab, None)
             data = b''
-            if opened[lab] is not None and row['address'] and not row.get('_unknown'):
-                data = function_bytes(opened[lab], row['elf_section'], int(row['address'], 16), size)
+            if opened[1] is not None and row['address'] and not row.get('_unknown'):
+                data = function_bytes(opened[1], row['elf_section'], int(row['address'], 16), size)
             values, why = fam.check(data) if data else ({}, 'the image does not hold the function\'s bytes')
             out.append({'family': fam, 'row': row, 'ok': not why, 'values': values, 'why': why})
     return out

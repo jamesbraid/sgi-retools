@@ -35,6 +35,7 @@ import argparse
 import bisect
 import collections
 import fnmatch
+import functools
 import glob
 import hashlib
 import io
@@ -185,7 +186,7 @@ def scope_files(cfg):
     return files
 
 
-def apply_scope(cfg, imgs, rows, touch):
+class ScopeRules:
     """Mark each function row out of scope when a rule of the config's `scope` list names it.
 
     A rule is {"binaries": [globs], "names": [exact names], "patterns": [regexes], "reason": "one line"}, and
@@ -194,81 +195,115 @@ def apply_scope(cfg, imgs, rows, touch):
     every name and pattern has to match a function of its binaries, so a stale rule fails the run. A rule that
     would exclude a function that reaches a register window, a token or an ioctl (the access sites the script
     resolved, an access it could not resolve, an ioctl handler) fails the run too: such a function stays in
-    scope. Returns (rule report, problems); a row gets `scope` = `in` or `out:<rule number>`."""
-    rules = cfg.get('scope', [])
-    problems, report = [], []
-    names_of = {}
-    for img in imgs:
-        for lab in [img['label']] + img['copies']:
-            names_of[lab] = img
-    by_label = collections.defaultdict(list)
-    for r in rows:
-        by_label[r['binary']].append(r)
-    for r in rows:
-        r['scope'] = 'in'
-    for n, rule in enumerate(rules, 1):
-        where = 'scope rule %d' % n
-        if not str(rule.get('reason', '')).strip():
-            problems.append('%s has no reason' % where)
-        names, pats = set(rule.get('names', [])), rule.get('patterns', [])
-        if not names and not pats:
-            problems.append('%s lists no names and no patterns' % where)
-        if not rule.get('binaries'):
-            problems.append('%s names no binaries' % where)
-            continue
-        cands = [r for r in rows if r['scope'] == 'in' and any(
-            globs_match(x, rule['binaries']) for x in [r['binary'], names_of[r['binary']]['path']] +
-            names_of[r['binary']]['copies'])]
-        hit = [r for r in cands if r['name'] in names or any(re.fullmatch(p, r['name']) for p in pats)]
-        for nm in sorted(names - {r['name'] for r in hit}):
-            problems.append('%s: name %s matches no function of its binaries' % (where, nm))
-        for p in pats:
-            if not any(re.fullmatch(p, r['name']) for r in hit):
-                problems.append('%s: pattern %s matches no function of its binaries' % (where, p))
-        for r in hit:
-            if (r['binary'], r['name']) in touch:
-                problems.append('%s excludes %s in %s, which reaches a register window, a token or an ioctl' %
-                                (where, r['name'], r['binary']))
-            r['scope'] = 'out:%d' % n
-            r['_out'] = True
-        report.append({'rule': n, 'binaries': ', '.join(rule['binaries']), 'rows': len(hit),
-                       'reason': str(rule.get('reason', '')).strip()})
-    return report, problems
+    scope. `mark` takes the rows in batches and gives each `scope` = `in` or `out:<rule number>`; `finish`
+    returns (rule report, problems)."""
 
+    def __init__(self, cfg, imgs):
+        self.names_of = {}
+        for img in imgs:
+            for lab in [img['label']] + img['copies']:
+                self.names_of[lab] = img
+        self.rules = [(rule, set(rule.get('names', [])), rule.get('patterns', []),
+                       {'names': set(), 'patterns': set(), 'rows': 0, 'touched': []})
+                      for rule in cfg.get('scope', [])]
 
-def scope(cfg):
-    """[(label, member, group, data)] for every file in scope, plus the copies map."""
-    files = scope_files(cfg)
-    images = []
-    by_sha = {}
-    for rel, real, g in files:
-        data = open(real, 'rb').read()
-        if g.get('layout'):
-            for member, body, load in firmware_segments(g, rel, data):
-                # a segment with no load address is a linked ELF file, read through its headers
-                images.append(('%s(%s)' % (rel, member), rel, member, g, body,
-                               None if load is None else {'arch': g['arch'], 'load': load}))
-        elif data[:8] == b'!<arch>\n':
-            want = g.get('members')
-            for name, body in unpack_ar(data):
-                if want and not any(fnmatch.fnmatch(name, w) for w in want):
+    def mark(self, rows, touch):
+        for r in rows:
+            r['scope'] = 'in'
+            img = None
+            for n, (rule, names, pats, seen) in enumerate(self.rules, 1):
+                if not rule.get('binaries'):
                     continue
-                images.append(('%s(%s)' % (rel, name), rel, name, g, body, None))
-        else:
-            images.append((rel, rel, '', g, data, None))
+                img = img or self.names_of[r['binary']]
+                if not any(globs_match(x, rule['binaries']) for x in [r['binary'], img['path']] + img['copies']):
+                    continue
+                matched = [p for p in pats if re.fullmatch(p, r['name'])]
+                if r['name'] not in names and not matched:
+                    continue
+                seen['names'].add(r['name'])
+                seen['patterns'].update(matched)
+                seen['rows'] += 1
+                if (r['binary'], r['name']) in touch:
+                    seen['touched'].append((r['name'], r['binary']))
+                r['scope'] = 'out:%d' % n
+                r['_out'] = True
+                break
+
+    def finish(self):
+        problems, report = [], []
+        for n, (rule, names, pats, seen) in enumerate(self.rules, 1):
+            where = 'scope rule %d' % n
+            if not str(rule.get('reason', '')).strip():
+                problems.append('%s has no reason' % where)
+            if not names and not pats:
+                problems.append('%s lists no names and no patterns' % where)
+            if not rule.get('binaries'):
+                problems.append('%s names no binaries' % where)
+                continue
+            for nm in sorted(names - seen['names']):
+                problems.append('%s: name %s matches no function of its binaries' % (where, nm))
+            for p in pats:
+                if p not in seen['patterns']:
+                    problems.append('%s: pattern %s matches no function of its binaries' % (where, p))
+            for name, binary in seen['touched']:
+                problems.append('%s excludes %s in %s, which reaches a register window, a token or an ioctl' %
+                                (where, name, binary))
+            report.append({'rule': n, 'binaries': ', '.join(rule['binaries']), 'rows': seen['rows'],
+                           'reason': str(rule.get('reason', '')).strip()})
+        return report, problems
+
+
+def apply_scope(cfg, imgs, rows, touch):
+    """ScopeRules over all rows at once: (rule report, problems)."""
+    rules = ScopeRules(cfg, imgs)
+    rules.mark(rows, touch)
+    return rules.finish()
+
+
+def file_images(rel, real, g):
+    """[(label, member, data, firmware info)] of one file in scope."""
+    with open(real, 'rb') as f:
+        data = f.read()
+    if g.get('layout'):
+        # a segment with no load address is a linked ELF file, read through its headers
+        return [('%s(%s)' % (rel, member), member, body, None if load is None else {'arch': g['arch'], 'load': load})
+                for member, body, load in firmware_segments(g, rel, data)]
+    if data[:8] == b'!<arch>\n':
+        want = g.get('members')
+        return [('%s(%s)' % (rel, name), name, body, None) for name, body in unpack_ar(data)
+                if not want or any(fnmatch.fnmatch(name, w) for w in want)]
+    return [(rel, '', data, None)]
+
+
+def scope(cfg, keep_data=True):
+    """The distinct images of every file in scope, each with the labels of its byte-identical copies.
+    Without `keep_data` an image holds no bytes: image_bytes reads them again."""
     out = []
-    for label, path, member, g, data, fw in images:
-        # the same bytes at another load address are different code
-        h = hashlib.sha256(data).hexdigest()
-        k = (h, fw['load'] if fw else None)
-        if k in by_sha:
-            by_sha[k]['copies'].append(label)
-            continue
-        e = {'label': label, 'path': path, 'member': member, 'group': g, 'data': data, 'sha': h, 'copies': [],
-             'size': len(data), 'fw': fw}
-        by_sha[k] = e
-        out.append(e)
+    by_sha = {}
+    for rel, real, g in scope_files(cfg):
+        for index, (label, member, data, fw) in enumerate(file_images(rel, real, g)):
+            # the same bytes at another load address are different code
+            h = hashlib.sha256(data).hexdigest()
+            k = (h, fw['load'] if fw else None)
+            if k in by_sha:
+                by_sha[k]['copies'].append(label)
+                continue
+            e = {'label': label, 'path': rel, 'member': member, 'group': g, 'sha': h, 'copies': [],
+                 'size': len(data), 'fw': fw, 'real': real, 'index': index}
+            if keep_data:
+                e['data'] = data
+            by_sha[k] = e
+            out.append(e)
     return out
+
+
+def image_bytes(img, last):
+    """The bytes of an image; `last` is a dict that keeps the one file read most recently."""
+    if 'data' in img:
+        return img['data']
+    if last.get('path') != img['path']:
+        last.update(path=img['path'], images=file_images(img['path'], img['real'], img['group']))
+    return last['images'][img['index']][2]
 
 
 
@@ -377,9 +412,14 @@ def dwarf_subprograms(path):
     dd = shutil.which(os.environ.get('DWARFDUMP', 'dwarfdump'))
     if not dd:
         return []
-    txt = subprocess.run([dd, '-i', path], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    with subprocess.Popen([dd, '-i', path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          encoding='utf-8', errors='replace') as p:
+        return parse_dwarf(line for chunk in p.stdout for line in chunk.splitlines())
+
+
+def parse_dwarf(lines):
     out, cur = [], None
-    for line in txt.splitlines():
+    for line in lines:
         if 'DW_TAG_' in line:
             if cur and cur.get('name') and 'lo' in cur:
                 out.append((cur['name'], cur['lo'], cur.get('hi', 0)))
@@ -609,12 +649,17 @@ def is_branch(mn):
 
 def run_objdump(path):
     """[(name, [(addr, mnemonic, [operands], reloc)])] in address order."""
-    out = subprocess.run([toolchain_objdump(), '-d', '-r', '-w', '-M', 'no-aliases,gpr-names=numeric',
-                          '--no-show-raw-insn', path],
-                         capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    cmd = [toolchain_objdump(), '-d', '-r', '-w', '-M', 'no-aliases,gpr-names=numeric', '--no-show-raw-insn', path]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          encoding='utf-8', errors='replace') as p:
+        return parse_objdump(p.stdout)
+
+
+def parse_objdump(lines):
     funcs, cur = [], None
     last = None
-    for ln in out.split('\n'):
+    for ln in lines:
+        ln = ln.rstrip('\n')
         m = FUNC.match(ln)
         if m:
             cur = [m.group(2), []]
@@ -642,8 +687,8 @@ def run_objdump(path):
             r = re.match(r'\s*[0-9a-f]+: (R_MIPS\w*)$', rest[1])
             if r and r.group(1) != 'R_MIPS_NONE':
                 rel = parse_reloc(r.group(1), rest[2].strip())
-        ops = [o.strip() for o in opstr.split(',')] if opstr else []
-        last = [int(m.group(1), 16), m.group(2), ops, rel, sym]
+        ops = [sys.intern(o.strip()) for o in opstr.split(',')] if opstr else []
+        last = [int(m.group(1), 16), sys.intern(m.group(2)), ops, rel, sym and sys.intern(sym)]
         if cur is None:
             cur = ['', []]
             funcs.append(cur)
@@ -2164,6 +2209,10 @@ def analyse_unit(args):
     res = {'funcs': {}, 'finfo': {}, 'abi': {}, 'kind': {}, 'tables': []}
     work = tempfile.mkdtemp(dir=tmpdir)
     try:
+        last = {}
+        for img in imgs:
+            img['data'] = image_bytes(img, last)
+        last.clear()
         for img in imgs:
             elf = pe = pe_funcs = None
             if img.get('fw'):
@@ -2283,7 +2332,10 @@ def checklist_row(r):
 def merge_unit(r, acc):
     """Fold one worker's result into the running totals."""
     acc['touch'] |= r['touch']
-    acc['funcs'].update(r['funcs'])
+    # one tuple per function: the parent holds every row of the corpus until it writes them
+    for label, table in r['funcs'].items():
+        acc['funcs'][label] = {name: (sec, addr, size, sys.intern('+'.join(sorted(srcs))), sha)
+                               for name, (sec, addr, size, srcs, sha) in table.items()}
     acc['finfo'].update(r['finfo'])
     acc['abi'].update(r['abi'])
     acc['kinds'].update(r['kind'])
@@ -2314,6 +2366,25 @@ def merge_unit(r, acc):
     acc['tables'] += r['tables']
 
 
+# Input bytes of the units handed to workers and not yet merged; a unit larger than this goes alone. A worker
+# holds about 35 bytes per input byte, so this is what bounds the run's memory, not the size of the corpus.
+BYTES_IN_FLIGHT = 48 << 20
+
+
+def bounded_map(pool, fn, jobs, sizes, budget):
+    """fn over jobs in the pool, results in job order, with the sizes in flight held to `budget`."""
+    pending, held = collections.deque(), 0
+    for job, size in zip(jobs, sizes):
+        while pending and held + size > budget:
+            result, done = pending.popleft()
+            held -= done
+            yield result.get()
+        pending.append((pool.apply_async(fn, (job,)), size))
+        held += size
+    while pending:
+        yield pending.popleft()[0].get()
+
+
 def run_units(cfg, jobs_n, tmp, imgs):
     """Analyse each unit and merge the results as they arrive. Workers are spawned, not forked: a forked worker
     copies the parent's memory as it touches it, which put every worker at the parent's size."""
@@ -2321,13 +2392,14 @@ def run_units(cfg, jobs_n, tmp, imgs):
     for img in imgs:
         units.setdefault(img['path'], []).append(img)
     jobs = [(cfg, [dict(i) for i in u], tmp, REPO) for u in units.values()]
-    jobs.sort(key=lambda j: -sum(len(i['data']) for i in j[1]))
+    jobs.sort(key=lambda j: -sum(i['size'] for i in j[1]))
     acc = {'touch': set(), 'funcs': {}, 'finfo': {}, 'abi': {}, 'kinds': {}, 'mmio': {},
            'unresolved': collections.Counter(), 'sites': collections.Counter(), 'tokens': {}, 'ioctl': {},
            'tables': []}
     if jobs_n > 1:
         with multiprocessing.get_context('spawn').Pool(jobs_n, maxtasksperchild=4) as pool:
-            for r in pool.imap(analyse_unit, jobs, 1):
+            sizes = [sum(i['size'] for i in j[1]) for j in jobs]
+            for r in bounded_map(pool, analyse_unit, jobs, sizes, BYTES_IN_FLIGHT):
                 merge_unit(r, acc)
     else:
         for j in jobs:
@@ -2357,9 +2429,11 @@ def spec_rows(cfg, tmp):
     return spec
 
 
-def build_checklist(cfg, a, tmp):
-    """(tables, meta pieces, family results): every row the binaries and the config give, with no status."""
-    imgs = scope(cfg)
+def build_checklist(cfg, a, tmp, emit=None, keep=lambda row, copies: True):
+    """(tables, meta pieces, images, functions): every row the binaries and the config give, with no status.
+    `emit` is called with each function row in table order; the `functions` table holds the rows
+    `keep(row, copies of its binary)` accepts."""
+    imgs = scope(cfg, keep_data=False)
     print('%d distinct images in scope (%d byte-identical copies folded)' %
           (len(imgs), sum(len(i['copies']) for i in imgs)), file=sys.stderr)
     meta = {i['label']: i for i in imgs}
@@ -2569,22 +2643,30 @@ def build_checklist(cfg, a, tmp):
 
     # ---------------------------------------------------------------- functions and binaries
     rows, brows = [], []
+    rules = ScopeRules(cfg, imgs)
     for img in imgs:
         lab = img['label']
         g = img['group']
         fl = funcs.get(lab, {})
         fi = finfo.get(lab, {})
+        mine = []
         for name in sorted(fl, key=lambda n: (fl[n][1] or 0, n)):
-            sec, addr, size, srcs, csha = fl[name]
+            sec, addr, size, source, csha = fl[name]
             unknown = addr is None      # code the symbol tables and debug information give no address for
             addr = 0 if addr is None else addr
             multi, shared = name in fi.get('multi_unit', ()), name in fi.get('shared_address', ())
-            rows.append({'binary': lab, 'role': g['role'], 'abi': abi.get(lab, '-'), 'elf_section': sec,
-                         'address': '0x%x' % addr, 'size': size or '', 'name': name, 'source': '+'.join(sorted(srcs)),
+            mine.append({'binary': lab, 'role': g['role'], 'abi': abi.get(lab, '-'), 'elf_section': sec,
+                         'address': '0x%x' % addr, 'size': size or '', 'name': name, 'source': source,
                          'code_sha': csha, '_multi': multi, '_shared': shared, '_unknown': unknown,
                          **({'_touch': True} if (lab, name) in touch else {}),
                          'rejected': '+'.join(w for w, f in (('multi-unit', multi), ('shared-address', shared),
                                                              ('address-unknown', unknown)) if f)})
+        rules.mark(mine, touch)
+        for row in mine:
+            if emit:
+                emit(row)
+            if keep(row, img['copies']):
+                rows.append(row)
         unr = sum(v for (b, w), v in unresolved.items() if b == lab)
         brows.append({'binary': lab, 'group': g['group'], 'role': g['role'], 'kind': kinds.get(lab, 'data'),
                       'abi': abi.get(lab, '-'), 'bytes': meta[lab].get('size', ''), 'sha256': img['sha'][:16],
@@ -2592,7 +2674,7 @@ def build_checklist(cfg, a, tmp):
                       'address_source': fi.get('address_source', ''), 'access_sites': sites.get(lab, 0),
                       'unresolved_sites': unr, '_path': img['path'], '_member': img['member'],
                       '_copies': list(img['copies']), **({'_load': '0x%x' % img['fw']['load']} if img['fw'] else {})})
-    scope_report, scope_problems = apply_scope(cfg, imgs, rows, touch)
+    scope_report, scope_problems = rules.finish()
     if scope_problems:
         sys.exit('inventory: refusing to write tables, the scope rules are wrong:\n  ' + '\n  '.join(scope_problems))
     out['functions'] = rows
@@ -2612,16 +2694,40 @@ def verify_families(fams, imgs, func_rows):
     """The byte check of each family block against the function rows, as stored: [(key, row results)] and
     {key: candidate count}."""
     stored, counts = [], {}
+    data_of = functools.partial(image_bytes, last={})
     by_key = {}
     for fam, key in fams:
         by_key.setdefault(key, fam)
     for key, fam in sorted(by_key.items()):
-        results = _families.verify([fam], imgs, func_rows, elf_of)
+        results = _families.verify([fam], imgs, func_rows, elf_of, data_of)
         counts[key] = len(results)
         for r in results:
             stored.append({'key': key, 'binary': r['row']['binary'], 'name': r['row']['name'], 'ok': r['ok'],
                            'values': [list(kv) for kv in r['values'].items()], 'why': r['why']})
     return stored, counts
+
+
+class RowFile:
+    """A row table written as its rows arrive, under a temporary name until `commit`."""
+
+    def __init__(self, path):
+        self.path, self.rows, self.sha = path, 0, hashlib.sha256()
+        self.f = open(path + '.new', 'w', encoding='utf-8', newline='\n')
+
+    def add(self, row):
+        line = inventory_io.dumps(checklist_row(row)) + '\n'
+        self.f.write(line)
+        self.sha.update(line.encode('utf-8'))
+        self.rows += 1
+
+    def commit(self):
+        self.f.close()
+        os.replace(self.path + '.new', self.path)
+        return self.sha.hexdigest()
+
+    def discard(self):
+        self.f.close()
+        os.remove(self.path + '.new')
 
 
 def cmd_checklist(a):
@@ -2648,7 +2754,11 @@ def cmd_checklist(a):
     if problems:
         sys.exit('inventory: refusing to write the checklist from inputs that are not what they should be:\n  ' +
                  '\n  '.join(problems))
+    def covered(row, copies):
+        return any(fam.length() == row['size'] and fam.covers([row['binary']] + copies, row['name'])
+                   for fam, _key in fams)
     tmp = tempfile.mkdtemp(prefix='inventory-')
+    functions = RowFile(os.path.join(a.out, 'functions.jsonl'))
     try:
         for cmd in cfg.get('prepare', []):
             r = subprocess.run([sys.executable if c == 'python3' else fmt(c, tmp) for c in cmd],
@@ -2656,19 +2766,25 @@ def cmd_checklist(a):
                                env=dict(os.environ, PYTHONHASHSEED='0'))
             if r.returncode:
                 sys.exit('inventory: prepare %s failed: %s' % (' '.join(cmd), r.stderr.strip()[-500:]))
-        out, info, imgs, funcs = build_checklist(cfg, a, tmp)
+        out, info, imgs, funcs = build_checklist(cfg, a, tmp, functions.add, covered)
+    except BaseException:
+        functions.discard()
+        raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     check, counts = verify_families(fams, imgs, out['functions'])
-    texts = {t + '.jsonl': inventory_io.jsonl_text(checklist_row(r) for r in out[t]) for t in TABLES}
+    texts = {t + '.jsonl': inventory_io.jsonl_text(checklist_row(r) for r in out[t])
+             for t in TABLES if t != 'functions'}
     texts[FAMILY_CHECK] = inventory_io.jsonl_text(check)
+    nrows = {t: functions.rows if t == 'functions' else len(out[t]) for t in TABLES}
     meta = dict(info, schema=inventory_io.KEY_SCHEMA, key=key, parts=parts, root_files=nroot,
-                families=counts, rows={t: len(out[t]) for t in TABLES},
-                sha256={n: inventory_io.sha256_text(x) for n, x in texts.items()})
+                families=counts, rows=nrows,
+                sha256=dict({n: inventory_io.sha256_text(x) for n, x in texts.items()},
+                            **{'functions.jsonl': functions.commit()}))
     for n, text in texts.items():
         write_text(os.path.join(a.out, n), text)
     write_text(os.path.join(a.out, CHECKLIST_META), inventory_io.json_text(meta))
-    print('checklist written (key %s): %s' % (key[:12], ', '.join('%s %d' % (t, len(out[t])) for t in TABLES)),
+    print('checklist written (key %s): %s' % (key[:12], ', '.join('%s %d' % (t, nrows[t]) for t in TABLES)),
           file=sys.stderr)
 
 
