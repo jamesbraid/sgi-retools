@@ -522,7 +522,8 @@ public final class ReBlockEval {
         String space = out.getAddress().getAddressSpace().getName();
         long o = out.getOffset();
         state.values().removeIf(s -> s.space.equals(space) && s.offset < o + out.getSize() && o < s.offset + s.size);
-        Val kept = guarded ? new Val(false, false, 0, -1, false, v.loads) : v;
+        // a p-code temporary lives and dies inside the guarded path, so its value holds
+        Val kept = guarded && !out.isUnique() ? new Val(false, false, 0, -1, false, v.loads) : v;
         state.put(key(out), new Slot(space, o, out.getSize(), kept));
     }
 

@@ -13,7 +13,7 @@ from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T1, T2, T3, Image, he
 S0, GP, SP = 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 CALLER, SINK = BASE + 0x180, BASE + 0x240
-RULES, STREAM, ACCESS = BASE + 0x400, BASE + 0x500, BASE + 0x580
+RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
 
 
 def build():
@@ -88,6 +88,11 @@ def build():
     im.ret()
     im.function(ACCESS)
     im.ret()
+    im.function(LIKELY)                                    # a store in a branch-likely delay slot
+    im.lui(S0, DEVICE >> 16)
+    im.word(i_type(0x14, A0, ZERO, 1))                     # beql a0, +1
+    im.sw(ZERO, S0, 0x300, None, rec=False)
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -108,7 +113,8 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping field+0x10'),
         (None, 4, '0x0', 'inferred', 'mapping global+0x14'),
         (None, 4, '0x0', 'inferred', 'mapping chain+0x18'),
-        (DEVICE, 4, '0x7', 'inferred', 'absolute')]
+        (DEVICE, 4, '0x7', 'inferred', 'absolute'),
+        (DEVICE + 0x300, 4, '0x0', 'established', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
 
@@ -118,7 +124,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY))
                 + 'literals %s\n' % hexa(POOL))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
