@@ -349,9 +349,9 @@ def facts_of(data):
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
     '11230c353cb14fcc': {('routine', True): 205, ('routine', False): 1, ('data', True): 627, ('data', False): 155, ('label', True): 1365},
-    '0dbd5d5f7027e380': {('routine', True): 657, ('routine', False): 44, ('data', True): 2403, ('data', False): 504, ('label', True): 2480},
-    '024d2f28b526933e': {('routine', True): 456, ('routine', False): 42, ('data', True): 1160, ('data', False): 279, ('label', True): 1302},
-    'd74b4b7ef9c11c66': {('routine', True): 1468, ('routine', False): 63, ('data', True): 3659, ('data', False): 614, ('label', True): 3066},
+    '0dbd5d5f7027e380': {('routine', True): 653, ('routine', False): 48, ('data', True): 2403, ('data', False): 504, ('label', True): 2711},
+    '024d2f28b526933e': {('routine', True): 454, ('routine', False): 44, ('data', True): 1160, ('data', False): 279, ('label', True): 1523},
+    'd74b4b7ef9c11c66': {('routine', True): 1465, ('routine', False): 66, ('data', True): 3659, ('data', False): 614, ('label', True): 3406},
 }
 
 
@@ -705,7 +705,7 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['int'], got['long']), (306, 3608))
+        self.assertEqual((got['int'], got['long']), (309, 3653))
         self.assertNotIn('long', self.counts(O2_418))
 
 

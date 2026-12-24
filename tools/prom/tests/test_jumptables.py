@@ -47,6 +47,9 @@ def limits(items):
     return [t[1] for t in jumptables.dispatches(img, 0, n, set(range(n)), True)]
 
 
+def dsll32(rd, rt): return rt << 16 | rd << 11 | 0x3c
+def dsrl32(rd, rt): return rt << 16 | rd << 11 | 0x3e
+def dsrl(rd, rt, k): return rt << 16 | rd << 11 | k << 6 | 0x3a
 def dsll(rd, rt, k): return rt << 16 | rd << 11 | k << 6 | 0x38
 
 
@@ -54,6 +57,11 @@ LD = lambda rt, base: i_type(0x37, base, rt, 0)        # noqa: E731
 
 
 class Dispatch(unittest.TestCase):
+    def test_an_index_zero_extended_by_dsll32_and_scaled_by_dsrl_29_keeps_its_limit(self):
+        items = [dsll32(T1, A0), dsrl32(2, T1), sltiu(2, 2, 3), dsrl(T1, T1, 29), ('la', T0, 'tab'), *daddu(T0, T0, T1),
+                 LD(T0, T0), jr(T0), NOP, ('label', 'tab'), 0]
+        self.assertEqual(limits(items), [3])
+
     def test_a_case_that_loops_back_to_the_head_does_not_lose_the_limit_below_it(self):
         items = [addiu(A0, 0, 0), ('label', 'head'), addiu(2, A0, 0), sltiu(T1, 2, 3), ('b0', T1, 'head'), dsll(2, 2, 3), ('la', T0, 'tab'),
                  *daddu(T0, T0, 2), LD(T0, T0), jr(T0), NOP,

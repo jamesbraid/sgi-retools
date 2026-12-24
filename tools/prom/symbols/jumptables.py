@@ -44,6 +44,8 @@ def _join(a, b, n, r, bounds):
         return a
     if a[0] == b[0] == 'v':
         return ('v', bounds.join(a[1], b[1], n, r, 'v'))
+    if a[0] == b[0] == 'h':
+        return ('h', bounds.join(a[1], b[1], n, r, 'h'))
     if a[0] == b[0] == 's' and a[2] == b[2]:
         return ('s', bounds.join(a[1], b[1], n, r, 's'), a[2])
     if a[0] == b[0] == 'b' and a[1] == b[1] and a[3] == b[3]:
@@ -173,6 +175,12 @@ def _step(img, words, i, reg, bound, mask, out):
     elif op == 0xb and 0 < _simm(w) < 0x8000:
         if a[0] == 'v':
             bound[a[1]] = _simm(w)
+    elif op == 0 and f == 0x3c and not (w >> 6) & 31 and b[0] == 'v':       # dsll32 then dsrl32 zero-extends the index
+        res = ('h', b[1])
+    elif op == 0 and b[0] == 'h' and f == 0x3e and not (w >> 6) & 31:
+        res = ('v', b[1])
+    elif op == 0 and b[0] == 'h' and f == 0x3a and (w >> 6) & 31 in (29, 30):    # and dsrl 29 also scales it by 8
+        res = ('s', b[1], 32 - ((w >> 6) & 31))
     elif op == 0 and f in (0x00, 0x38) and (w >> 6) & 31 and rd:
         k = (w >> 6) & 31
         res = ('c', _SHIFTS[f](b[1], k) & mask) if b[0] == 'c' else ('s', b[1], k) if b[0] == 'v' else fresh()
