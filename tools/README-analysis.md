@@ -261,6 +261,9 @@ the same way as `inventory.py`'s own replay reads them. A `packets` row has acce
 command header the software stores into a buffer. `global` rules match a symbol or section name; `chain` follows
 one array of records indexed by a word loaded from a fixed gp offset.
 
+Ghidra switches that depend on the file (`--returning cmn_err,...`, the IRIX gp script) come from
+`tools/regaccess-walk.json`, or the workspace inventory config's `walk` list.
+
 ## Where the tools look
 
 Every tool that names a workspace path asks `tools/_layout.py`.

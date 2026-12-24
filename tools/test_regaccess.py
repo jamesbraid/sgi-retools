@@ -105,6 +105,11 @@ class Rules(unittest.TestCase):
                          [('r', 'display', '0x2'), ('w', 'board', '0x10'), ('w', 'display', '0x5'),
                           ('packet', 'board', '0x40'), ('packet', 'board', '0x44')])
 
+    def test_walk_switches_follow_the_file_name(self):
+        rules = regaccess.walk_rules('/nonexistent')
+        self.assertEqual(regaccess.walk_options(rules, 'root/x/unix.IP30'), '--returning cmn_err,icmn_err')
+        self.assertIn('IrixGp.java', regaccess.walk_options(rules, 'root/x/libGLcore.so.1'))
+
 
 class Seeds(unittest.TestCase):
     def test_a_binary_gets_the_rules_that_name_it(self):

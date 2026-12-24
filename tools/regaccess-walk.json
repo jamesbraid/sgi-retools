@@ -1,0 +1,4 @@
+[
+  {"binaries": ["*"], "returning": ["cmn_err", "icmn_err"]},
+  {"binaries": ["*.o", "*.so", "*.so.*"], "pre_scripts": ["IrixGp.java"]}
+]

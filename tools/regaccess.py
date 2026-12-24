@@ -345,16 +345,38 @@ def plan(a, root):
                     f.write(img['data'])
             entries.append((path, img['label']))
     os.makedirs(os.path.join(root, WORK), exist_ok=True)
+    rules = walk_rules(root)
     with open(os.path.join(root, WORK, 'plan.tsv'), 'w', encoding='utf-8') as f:
         for path, label in entries:
             with open(os.path.join(root, path), 'rb') as obj:
-                f.write('%s\t%s\t%s\n' % (path, label, hashlib.sha256(obj.read()).hexdigest()))
+                f.write('%s\t%s\t%s\t%s\n' % (path, label, hashlib.sha256(obj.read()).hexdigest(),
+                                              walk_options(rules, path)))
     for path, label in entries:
         with open(os.path.join(root, path), 'rb') as obj:
             data = obj.read()
         write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path,
                     hashlib.sha256(data).hexdigest(), linked_gp(data))
     return 0
+
+
+def walk_rules(root):
+    """Per-binary Ghidra switches: the workspace's inventory config `walk`, or regaccess-walk.json here."""
+    path = os.path.join(root, 'tools', 'config', 'inventory-config.json')
+    cfg = inventory_io.read_json(path) if os.path.isfile(path) else {}
+    if 'walk' in cfg:
+        return cfg['walk']
+    return inventory_io.read_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'regaccess-walk.json'))
+
+
+def walk_options(rules, path):
+    out = []
+    for r in rules:
+        if any(fnmatch.fnmatch(os.path.basename(path), g) for g in r['binaries']):
+            if r.get('returning'):
+                out += ['--returning', ','.join(r['returning'])]
+            for script in r.get('pre_scripts', []):
+                out += ['--pre-script', '/opt/retools/ghidra/scripts/' + script]
+    return ' '.join(out)
 
 
 def linked_gp(data):
@@ -421,7 +443,7 @@ def merge(a, root):
     rows, counts, failed = [], collections.Counter(), []
     with open(os.path.join(root, WORK, 'plan.tsv'), encoding='utf-8') as f:
         entries = [line.rstrip('\n').split('\t') for line in f]
-    for path, label, sha in entries:
+    for path, label, sha, *_ in entries:
         d = ghidra_dir(root, path[len('root/'):] if path.startswith('root/') else path)
         if not os.path.isfile(os.path.join(d, 'sites.tsv')):
             failed.append(label)
