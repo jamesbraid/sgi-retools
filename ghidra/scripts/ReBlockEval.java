@@ -460,7 +460,8 @@ public final class ReBlockEval {
 
     private boolean readOnly(Address a) {
         MemoryBlock b = memory.getBlock(a);
-        return b != null && b.isInitialized() && !b.isWrite();
+        // .lit4/.lit8 are the compiler's literal pools: flagged writable, never written.
+        return b != null && b.isInitialized() && (!b.isWrite() || b.getName().startsWith(".lit"));
     }
 
     private long word(Address a, int size) throws Exception {

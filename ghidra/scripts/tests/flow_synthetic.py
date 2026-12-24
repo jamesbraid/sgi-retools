@@ -11,7 +11,7 @@ import sys
 from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T3, Image, hexa, image_bytes
 
 S0 = 16
-MAIN, LEAF = BASE + 0x100, BASE + 0x200
+MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 
 
 def build():
@@ -31,6 +31,13 @@ def build():
     im.ret()
     im.function(LEAF)
     im.ret()
+    im.function(POOLED)
+    im.lui(T0, POOL >> 16)
+    im.lw(T0, T0, POOL & 0xffff)                           # a pointer kept in the literal pool
+    im.sw(ZERO, T0, 0, DEVICE + 0x200, rec=False)
+    im.ret()
+    im.at(POOL)
+    im.word(DEVICE + 0x200)
     return im
 
 
@@ -38,7 +45,8 @@ def build():
 WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x100, 4, '0x1|0x2', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x28'),
-        (DEVICE + 0x104, 4, '0x0', 'inferred', 'absolute')]
+        (DEVICE + 0x104, 4, '0x0', 'inferred', 'absolute'),
+        (DEVICE + 0x200, 4, '0x0', 'established', 'base+offset')]
 
 
 def write(out):
@@ -46,7 +54,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write('%s\n%s\n' % (hexa(MAIN), hexa(LEAF)))
+        f.write('%s\n%s\n%s\nliterals %s\n' % (hexa(MAIN), hexa(LEAF), hexa(POOLED), hexa(POOL)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
 

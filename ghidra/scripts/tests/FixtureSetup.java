@@ -1,6 +1,6 @@
 // Make the image read-only, as the PROM import does, and create a function at each address listed in a
 // file (one 0x... address a line), last entry first, so a routine that runs on into the next stops there.
-// A line "string 0x..." makes a string there instead.
+// A line "string 0x..." makes a string there instead; "literals 0x..." makes the rest a writable .lit8.
 // With a second argument, the function there takes two 32-bit parameters, which -noanalysis would not infer.
 // Args: FUNCTIONS_FILE [TWO_PARAMETER_FUNCTION]
 // @category RE
@@ -24,7 +24,14 @@ public class FixtureSetup extends GhidraScript {
         List<Long> entries = new ArrayList<>();
         List<Long> strings = new ArrayList<>();
         for (String line : Files.readAllLines(Paths.get(getScriptArgs()[0]))) {
-            if (line.startsWith("string ")) strings.add(Long.decode(line.substring(7).trim()));
+            if (line.startsWith("literals ")) {
+                var at = toAddr(Long.decode(line.substring(9).trim()));
+                var memory = currentProgram.getMemory();
+                memory.split(memory.getBlock(at), at);
+                memory.getBlock(at).setName(".lit8");
+                memory.getBlock(at).setWrite(true);
+            }
+            else if (line.startsWith("string ")) strings.add(Long.decode(line.substring(7).trim()));
             else if (!line.trim().isEmpty()) entries.add(Long.decode(line.trim()));
         }
         for (long a : strings) createAsciiString(toAddr(a));
