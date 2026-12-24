@@ -1760,6 +1760,29 @@ def hydrate(cl_rows):
     return imgs, funcs
 
 
+DECODED = 'software/ucode/decoded.tsv'
+FORMATS_PAGE = 'software/ucode/formats.md'
+
+
+def credit_decoded(repo, rows):
+    """A microcode row whose word or record decodes with no gap under a documented format is Done, as a
+    family's byte check is: the decode reads every bit, so no sentence per row is needed. The labels it
+    points at must be Done themselves. DECODED is written by a decoder, one line per row."""
+    path = os.path.join(repo, DECODED)
+    if not os.path.exists(path):
+        return
+    with open(path, encoding='utf-8') as fh:
+        lines = [ln.rstrip('\n').split('\t') for ln in fh]
+    decoded = {(p, kind, addr, name): (fmt, needs.split()) for p, kind, addr, name, fmt, gaps, needs in lines[1:]
+               if not gaps}
+    done = ('understood', 'no-software-dependency')
+    labels = {n for r in rows if r['kind'] == 'label' and r['status'] in done for n in r.get('_names', [])}
+    for r in rows:
+        hit = decoded.get((r['program'], r['kind'], r['address'], r['name']))
+        if hit and r['status'] not in done and labels.issuperset(hit[1]):
+            put_status(r, ('understood', FORMATS_PAGE, hit[0], '', False))
+
+
 def grade_tables(cfg, docs, cl_rows, meta, fam_check):
     """Give every checklist row its status from the documents. Returns the tables with statuses, the family
     rows and the problems of the family entries."""
@@ -1838,6 +1861,7 @@ def grade_tables(cfg, docs, cl_rows, meta, fam_check):
         if rec is not None and st[0] != 'understood':
             st = best_of(st, record_status(docs, rec, cfg))
         put_status(r, st)
+    credit_decoded(docs.repo, out['ucode'])
 
     name_rows = code_groups(funcs, out['ucode'])
     cited = {}

@@ -568,3 +568,7 @@ the run fails, so no one's text is overwritten. An index whose directory has no 
 `--check` writes nothing and exits 1 for a missing or stale index. `tools/defs/ci-check` runs it, so a page added,
 retitled or removed without a rerun fails the workspace's check. The fix is to run the tool and commit the
 result. Tests: `tools/test_docs_index.py`.
+
+## Microcode tables
+
+A repository that describes its microcode records in `software/ucode/formats.toml` decodes them with `tools/kona/ucode_decode.py` (the engine is `tools/ucode_formats.py`). The decoder writes `software/ucode/decoded.tsv`, and `inventory.py status` counts a microcode row Done when its line has no gap and the labels it names are Done.
