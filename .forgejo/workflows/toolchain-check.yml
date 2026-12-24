@@ -8,6 +8,9 @@ on:
       - tools/Containerfile
       - tools/m2c_flat.py
       - tools/test_m2c_flat.py
+      - tools/reach.py
+      - tools/inventory.py
+      - tools/test_reach.py
       - tools/prom/**
       - tools/leakcheck.py
       - tools/decompiler-identifiers.txt
@@ -18,6 +21,9 @@ on:
       - tools/Containerfile
       - tools/m2c_flat.py
       - tools/test_m2c_flat.py
+      - tools/reach.py
+      - tools/inventory.py
+      - tools/test_reach.py
       - tools/prom/**
       - tools/leakcheck.py
       - tools/decompiler-identifiers.txt
@@ -49,6 +55,14 @@ jobs:
         # Files are copied in, not bind-mounted: a CI job that is itself a container reaches the engine's host.
         run: |
           cid=$(docker create -w /work -e M2C_REQUIRED=1 -e HOME=/tmp re-toolchain:ci python3 tools/test_m2c_flat.py)
+          docker cp . "$cid:/work"
+          status=0
+          docker start -a "$cid" || status=$?
+          docker rm -f "$cid" >/dev/null
+          exit $status
+      - name: Run the hardware reach tests in it
+        run: |
+          cid=$(docker create -w /work -e REACH_REQUIRED=1 -e HOME=/tmp re-toolchain:ci python3 tools/test_reach.py)
           docker cp . "$cid:/work"
           status=0
           docker start -a "$cid" || status=$?

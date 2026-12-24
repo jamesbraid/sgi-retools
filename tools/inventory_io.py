@@ -20,6 +20,16 @@ GRADES = ('undocumented', 'named-only', 'located', 'understood', 'no-software-de
 README_BEGIN, README_END = '<!-- re-status:begin -->', '<!-- re-status:end -->'
 
 
+def tool_digest():
+    """Hash of the code a reach.jsonl is a function of."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha256()
+    for name in ('inventory.py', 'reach.py'):
+        with open(os.path.join(here, name), 'rb') as f:
+            h.update(f.read())
+    return h.hexdigest()[:16]
+
+
 def dumps(x):
     """One canonical line: sorted keys, no spaces, UTF-8 left as written."""
     return json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
