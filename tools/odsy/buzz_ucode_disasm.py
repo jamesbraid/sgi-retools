@@ -14,8 +14,13 @@ field printed here. Field names are descriptive only, not SGI's.
 on sit 99 places lower than in buzz_xform.bin (buzz_isa.md, "Two copies"), so
 entry labels above 791 are moved down by 99.
 """
-import struct
+import os
 import sys
+import tomllib
+
+_UCODE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'ucode')
+sys.path.insert(0, _UCODE)
+import ucodedis  # noqa: E402
 
 # Entry addresses (record indices of buzz_xform.bin) that libGLcore's
 # AddProgram (N32 libGLcore.so, ody_program.s) stores into the per-program
@@ -30,19 +35,13 @@ OVERLAY_BASE = 1848        # first RAM address of the paged window
 RAM_WORDS = 2048           # odsyDownloadUcode rejects addresses past 2047
 INSERT_AT, INSERT_LEN = 792, 99
 
-# (name, high bit, low bit). Bits 95:94 are never set.
-FIELDS = [
-    ('a', 93, 92), ('r1', 91, 87), ('r2', 86, 82), ('r3', 81, 77),
-    ('b', 76, 75), ('ln', 74, 72), ('rb', 71, 67), ('bx', 66, 64),
-    ('mc', 63, 58), ('ma', 57, 48),
-    ('d0', 47, 44), ('d1', 43, 40), ('d2', 39, 32),
-    ('e0', 31, 28), ('e1', 27, 24), ('e2', 23, 20), ('e3', 19, 16),
-    ('s0', 15, 12), ('s1', 11, 2), ('sq', 1, 0),
-]
-GROUPS = [('r1', 'r2', 'r3'), ('a', 'b'), ('ln', 'rb', 'bx'), ('mc', 'ma'),
-          ('d0', 'd1', 'd2'), ('e0', 'e1', 'e2', 'e3'), ('s0', 's1')]
-SEQ = {0: '', 1: 'end', 2: 'end2', 3: 'seq3'}
-IDLE = 1 << 19             # the record with only bit 19 set
+_TOML = os.path.join(_UCODE, 'isa', 'odsy-buzz.toml')
+ISA = ucodedis.load(_TOML)
+with open(_TOML, 'rb') as _f:
+    _SPEC = tomllib.load(_f)
+# (name, high bit, low bit), for the tools that import this module
+FIELDS = [(n, *(f['bits'] if isinstance(f, dict) else f)) for n, f in _SPEC['fields'].items()]
+IDLE = _SPEC['insn'][0]['match']['word']
 
 
 def field(w, hi, lo):
@@ -50,16 +49,9 @@ def field(w, hi, lo):
 
 
 def records(path):
-    data = open(path, 'rb').read()
-    n = len(data) // 12
-    vals = struct.unpack(f'>{n * 6}H', data[:n * 12])
-    out = []
-    for i in range(n):
-        w = 0
-        for h in vals[i * 6:i * 6 + 6]:
-            w = (w << 16) | h
-        out.append(w)
-    return out, data[n * 12:]
+    with open(path, 'rb') as f:
+        data = f.read()
+    return ISA.words(data), data[len(data) // 12 * 12:]
 
 
 def main():
@@ -76,8 +68,6 @@ def main():
             e -= INSERT_LEN
         entries.add(e)
     ends = {i + 5 for i, w in enumerate(recs) if field(w, 1, 0) in (1, 2)}
-    width = {name: (hi - lo + 4) // 4 for name, hi, lo in FIELDS}
-    pos = {name: (hi, lo) for name, hi, lo in FIELDS}
     print(f'; {args[0]}: {len(recs)} records of 96 bits'
           + (f', {len(rest)} trailing bytes {rest.hex()}' if rest else ''))
     print('; columns: address, h0..h5, field groups (ucode/buzz_isa.md)')
@@ -90,17 +80,7 @@ def main():
             print(f'entry_{i}:')
         elif i in ends:
             print(f'; ---- {i}: follows an end mark five records back')
-        raw = ' '.join(f'{field(w, 95 - 16 * k, 80 - 16 * k):04x}'
-                       for k in range(6))
-        if w == IDLE:
-            print(f'{i:04d}  {raw}  idle')
-            continue
-        parts = []
-        for g in GROUPS:
-            parts.append('.'.join(
-                f'{field(w, *pos[n]):0{width[n]}x}' for n in g))
-        seq = SEQ[field(w, 1, 0)]
-        print(f'{i:04d}  {raw}  ' + ' '.join(parts) + (f'  {seq}' if seq else ''))
+        print(ISA.listing.format(address=i, word=ISA.hex(w), text=ISA.decode(w, i).text))
 
 
 if __name__ == '__main__':

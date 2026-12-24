@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# SGI Odyssey BUZZ microcode, 96-bit records; evidence in odsy's ucode/buzz_isa.md. Field names are not SGI's.
+word_bits = 96
+# addresses count records
+step = 1
+hex_group = 4
+listing = "{address:04d}  {word}  {text}"
+syntax = "{name}{operands}"
+
+[tables]
+sequence = ["", "  end", "  end2", "  seq3"]
+
+[fields]
+a = [93, 92]
+r1 = [91, 87]
+r2 = [86, 82]
+r3 = [81, 77]
+b = [76, 75]
+ln = [74, 72]
+rb = [71, 67]
+bx = [66, 64]
+mc = [63, 58]
+ma = [57, 48]
+d0 = [47, 44]
+d1 = [43, 40]
+d2 = [39, 32]
+e0 = [31, 28]
+e1 = [27, 24]
+e2 = [23, 20]
+e3 = [19, 16]
+s0 = [15, 12]
+s1 = [11, 2]
+sq = { bits = [1, 0], names = "sequence" }
+
+# the record with only bit 19 set
+[[insn]]
+name = "idle"
+match = { word = 0x80000 }
+
+[[insn]]
+name = ""
+operands = "{r1:02x}.{r2:02x}.{r3:02x} {a:x}.{b:x} {ln:x}.{rb:02x}.{bx:x} {mc:02x}.{ma:03x} {d0:x}.{d1:x}.{d2:02x} {e0:x}.{e1:x}.{e2:x}.{e3:x} {s0:x}.{s1:03x}{sq}"

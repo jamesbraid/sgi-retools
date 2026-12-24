@@ -43,6 +43,12 @@ class Words(unittest.TestCase):
             (0xec00, None),                                  # format D opcode 11 is unused
         ])
 
+    def test_odsy_buzz(self):
+        isa = load('odsy-buzz')
+        self.check(isa, [(1 << 19, 'idle')])
+        self.assertEqual(isa.decode(1).text[-5:], '  end')
+        self.assertEqual(isa.hex(1 << 19), '0000 0000 0000 0000 0008 0000')
+
 
 # gr4-hq is tested through its caller, tools/gr4/test_hq_ucode_disasm.py.
 if __name__ == '__main__':
