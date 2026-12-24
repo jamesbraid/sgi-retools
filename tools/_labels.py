@@ -225,6 +225,10 @@ def six_counts(text):
         pos += len(line) + 1
 
 
+# "model approximation" says what a model does; it does not rate the hardware.
+MODEL_BEFORE = re.compile(r'\bmodel[ \t\n-]+(?:\*\*|`)?\Z', re.I)
+
+
 LEGEND_BEFORE = re.compile(r'\b(?:grades?|labels?|ratings?)\b[^.\n]{0,80}?(?:[:=]|\b(?:are|is|follow|follows)\b)\s*\Z', re.I)
 
 
@@ -244,6 +248,8 @@ def rewrite_list(s, counts, before=''):
         pos = sm.end()
     parts = [ITEM_PARTS.match(x) for x in items]
     words = [norm(p.group('label')) for p in parts]
+    if words[0] == 'approximation' and MODEL_BEFORE.search(before):
+        words[0] = 'model approximation'
     finer = [w for w in words if w in FINER]
     if not finer:
         return s

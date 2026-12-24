@@ -137,6 +137,13 @@ class LintFixTest(unittest.TestCase):
         self.fix('labels')
         self.assertEqual(self.read('a/bridge.md'), 'Rated established (observed). That is an approximation.\nGrade: established.\n')
 
+    def test_labels_keep_a_model_approximation_note_in_a_list(self):
+        text = ('The reset is unknown, model approximation, and established.\n'
+                'Inferred; model-approximation, unknown.\n')
+        self.write('a/bridge.md', text)
+        self.fix('labels')
+        self.assertEqual(self.read('a/bridge.md'), text)
+
     def test_labels_recount_the_scale_unless_the_line_speaks_of_qemu(self):
         self.write('a/bridge.md', 'Each fact carries one of six ratings.\n\nThe six ratings of the QEMU manual page.\n')
         self.fix('labels')
