@@ -458,6 +458,12 @@ def check_xref(out, prefix):
                  for r in sites if r['kind'] != 'call')
     want = sorted((hexa(s), hexa(f), o, hexa(a), hexa(a & 0x1fffffff), w, v, ';'.join(u))
                   for s, f, a, w, o, ad, b, ls, v, u in im.accesses)
+    # The xref export walks across blocks: it knows where the value stored after the branch was loaded, and reads the
+    # load indexed from the window as an access of the window.
+    split = next(r for r in want if r[3] == hexa(DEVICE + 0x44) and r[2] == 'store')
+    want[want.index(split)] = split[:6] + ('load@%s' % next(r[0] for r in want if r[3] == split[3] and r[2] == 'load'), '')
+    want = sorted(want + [('0xbfc00738', '0xbfc00700', 'load', hexa(DEVICE + 0xc0), hexa(DEVICE + 0xc0 & 0x1fffffff), 4, '',
+                           'and 0x1;ne 0x0;and 0xfffffffffffffffe')])
     f_a, first = hexa(BASE + 0x100), hexa(BASE)
     accessing = {a[1] for a in im.accesses}
     hardware = accessing | {BASE}    # BASE calls f_a

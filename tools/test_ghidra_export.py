@@ -396,11 +396,11 @@ class Xref(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 ge.write_xref(job, out, window)
             got = {n: (out / n).read_text().splitlines() for n in ('functions.tsv', 'sites.tsv', 'strings.tsv')}
-        self.assertEqual(got['functions.tsv'], ['entry\tend\tname\tname_source\tcallers\tcallees\thardware',
-                         '0x100\t0x140\tmain\tuser\t\t0x200\tcalls-access', '0x200\t0x240\t\t\t0x100\t\taccess'])
-        self.assertEqual(got['sites.tsv'][1:], ['0x100\t0x110\tcall\t\t\t\t\t\t0x200 direct\testablished',
-                         '0x100\t0x120\tcall\t\t\t\t\t\t? unresolved\testablished',
-                         '0x200\t0x210\trmw\t0xbf000040\t0x1f000040\t4\tload@0x1\tor 0x1;eq 0x0\t\testablished'])
+        self.assertEqual(got['functions.tsv'], ['entry\tend\tname\tname_source\tcallers\tcallees\thardware\tunplaced',
+                         '0x100\t0x140\tmain\tuser\t\t0x200\tcalls-access\t0', '0x200\t0x240\t\t\t0x100\t\taccess\t0'])
+        self.assertEqual(got['sites.tsv'][1:], ['0x100\t0x110\tcall\t\t\t\t\t\t0x200 direct\testablished\t',
+                         '0x100\t0x120\tcall\t\t\t\t\t\t? unresolved\testablished\t',
+                         '0x200\t0x210\trmw\t0xbf000040\t0x1f000040\t4\tload@0x1\tor 0x1;eq 0x0\t\testablished\t'])
         text = got['strings.tsv'][1].split('\t')
         self.assertEqual(text[0], '0x300')
         self.assertEqual(text[1], 'a\\tb\\n\\\\' + 'x' * (ge.XREF_TEXT_LIMIT - 5) + '...')

@@ -20,6 +20,7 @@ mkdir -p "$out/in" "$out/scripts" "$out/export"
 python3 $T/mips_synthetic.py
 python3 $T/mips_synthetic.py write "$out/in"
 python3 ghidra/processors/ia64/tests/synthetic.py write-walk "$out/in"
+python3 $T/flow_synthetic.py write "$out/in"
 # The scripts under test, with the check's own scripts beside them: the helper classes are only visible to
 # scripts in their own directory, and the rest of tests/ needs classes that are not on the script path.
 cp ghidra/scripts/*.java $T/FixtureSetup.java $T/WalkDump.java $T/BudgetProbe.java $T/BudgetOptionsProbe.java $T/HandProbe.java "$out/scripts"
@@ -64,6 +65,9 @@ run='proj=$(mktemp -d); cd /work
     mkdir -p /work/export && echo '"'"'{"all": true, "names": [], "glob": [], "addresses": [], "timeout": 60}'"'"' > /work/export/export.json
     analyzeHeadless "$proj" export $m -postScript FixtureSetup.java in/mips-functions.tsv \
         -postScript ReDecompileExport.java /work/export -deleteProject > /work/headless-export.txt 2>&1
+    mkdir -p /work/xref-flow && analyzeHeadless "$proj" flow -import in/flow.bin -loader BinaryLoader -loader-baseAddr 0xbfc00000 \
+        -processor MIPS:BE:64:64-32addr -noanalysis -scriptPath /work/scripts -postScript FixtureSetup.java in/flow-functions.tsv \
+        -postScript ReXrefExport.java /work/xref-flow /work/in/flow-seeds.tsv -deleteProject > /work/headless-flow.txt 2>&1
     go ia64 0x80100 FUN_ram_00080100 in/ia64.bin -loader BinaryLoader -loader-baseAddr 0x80000 -processor IA64:LE:64:default
     mkdir -p /work/export-ia64 && cp /work/export/export.json /work/export-ia64/
     analyzeHeadless "$proj" exportia -import in/ia64.bin -loader BinaryLoader -loader-baseAddr 0x80000 -processor IA64:LE:64:default \
@@ -71,7 +75,7 @@ run='proj=$(mktemp -d); cd /work
         -postScript ReDecompileExport.java /work/export-ia64 -deleteProject > /work/headless-export-ia64.txt 2>&1'
 # Everything runs twice, each time in a fresh container and Ghidra project, and the two runs must agree.
 one() {  # one DIR
-    mkdir -p "$1/export" "$1/export-ia64" "$1/xref-mips" "$1/xref-ia64"
+    mkdir -p "$1/export" "$1/export-ia64" "$1/xref-mips" "$1/xref-ia64" "$1/xref-flow"
     cid=$($engine create -w /work -e HOME=/tmp "$tag" bash -c "$run")
     $engine cp "$out/in" "$cid:/work/in"
     $engine cp "$out/scripts" "$cid:/work/scripts"
@@ -80,7 +84,8 @@ one() {  # one DIR
              ia64-calls.tsv ia64-accesses.tsv ia64-edges.tsv ia64-sites.tsv ia64-stores.tsv ia64-helper.tsv headless-ia64.txt \
              budget1.tsv budget2.tsv budget-options1.txt budget-options2.txt budget-options-default.txt hand.tsv headless-hand-drop.txt export/functions.jsonl export-ia64/functions.jsonl \
              xref-mips/xref-functions.jsonl xref-mips/xref-sites.jsonl xref-mips/xref-strings.jsonl \
-             xref-ia64/xref-functions.jsonl xref-ia64/xref-sites.jsonl xref-ia64/xref-strings.jsonl; do
+             xref-ia64/xref-functions.jsonl xref-ia64/xref-sites.jsonl xref-ia64/xref-strings.jsonl \
+             xref-flow/xref-functions.jsonl xref-flow/xref-sites.jsonl; do
         $engine cp "$cid:/work/$f" "$1/$f" || { echo "FAIL: Ghidra wrote no $f"; $engine rm -f "$cid" >/dev/null 2>&1; exit 1; }
     done
     $engine rm -f "$cid" >/dev/null 2>&1
@@ -93,6 +98,7 @@ status=0
 python3 $T/mips_synthetic.py check-walks "$out" mips- || status=1
 python3 $T/mips_synthetic.py check-walks "$out" ia64- || status=1
 python3 $T/mips_synthetic.py check-xref "$out/xref-mips" "" || status=1
+python3 $T/flow_synthetic.py check "$out/xref-flow" || status=1
 python3 $T/mips_synthetic.py check-budget "$out" || status=1
 python3 $T/mips_synthetic.py check-hand "$out" || status=1
 python3 $T/mips_synthetic.py check-names "$out/export/functions.jsonl" "$out/export-ia64/functions.jsonl" || status=1
