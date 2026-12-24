@@ -98,7 +98,7 @@ def _uses(img, low, high, executed, loads, wide):
         elif op == 0 and w & 63 in (0x21, 0x25, 0x2d) and rt == 0 and (rs in reg or rs in ptr):
             new, newptr, dest = reg.get(rs), ptr.get(rs), rd
         elif op in LOADS and rs in reg:
-            off = img.offset((reg[rs] + _simm(w)) & mask)
+            off = img.locate((reg[rs] + _simm(w)) & mask)
             if LOADS[op] == (8 if wide else 4) and off is not None:
                 newptr = img.base + off
                 loads[newptr].append(at)
@@ -133,10 +133,10 @@ def _uses(img, low, high, executed, loads, wide):
     for key in [k for k in out if isinstance(k, tuple)]:
         evs = out.pop(key)
         if key[1] in walks:
-            out[('walk', img.base + (img.offset((walks[key[1]][0] + key[2]) & mask) or 0), walks[key[1]][1])] += evs
+            out[('walk', img.base + (img.locate((walks[key[1]][0] + key[2]) & mask) or 0), walks[key[1]][1])] += evs
     for r, off, at in through:
-        if r in walks and img.offset((walks[r][0] + off) & mask) is not None:
-            loads[('walk', img.base + img.offset((walks[r][0] + off) & mask), walks[r][1])].append(at)
+        if r in walks and img.locate((walks[r][0] + off) & mask) is not None:
+            loads[('walk', img.base + img.locate((walks[r][0] + off) & mask), walks[r][1])].append(at)
     return out
 
 

@@ -348,7 +348,7 @@ def facts_of(data):
 
 
 POINTER_COUNTS = {      # image sha256 prefix -> {(target kind, sure): rows} of the pointers promkit build lists
-    '11230c353cb14fcc': {('routine', True): 203, ('routine', False): 3, ('data', True): 627, ('data', False): 153, ('label', True): 1355},
+    '11230c353cb14fcc': {('routine', True): 205, ('routine', False): 1, ('data', True): 627, ('data', False): 153, ('label', True): 1355},
     '0dbd5d5f7027e380': {('routine', True): 657, ('routine', False): 44, ('data', True): 2410, ('data', False): 481, ('label', True): 2451},
     '024d2f28b526933e': {('routine', True): 456, ('routine', False): 42, ('data', True): 1167, ('data', False): 258, ('label', True): 1273},
     'd74b4b7ef9c11c66': {('routine', True): 1468, ('routine', False): 63, ('data', True): 3666, ('data', False): 593, ('label', True): 3037},
@@ -398,7 +398,7 @@ def settled(sha, segment):
 
 
 class RealUnsureRoutines(unittest.TestCase):
-    def test_the_o2_driver_tables_are_sure_and_the_three_words_left_are_a_pair_nothing_refers_to_and_a_flash_base(self):
+    def test_the_o2_driver_tables_are_sure_and_the_one_word_left_is_a_flash_base(self):
         from prom import build
         out, _ = build.build(load(O2_418), 'image', None, [], None)
         rows = {int(r['address'], 16): r for r in json.loads(out['image.pointers.json'])}
@@ -408,7 +408,7 @@ class RealUnsureRoutines(unittest.TestCase):
         for at in (0x810586c4, 0x810586c8, 0x810586dc, 0x810586f8, 0x81058710):
             self.assertTrue(rows[at]['sure'], hex(at))
             self.assertIn('routine pointers in records at most 64 bytes apart', rows[at]['why'])
-        self.assertEqual(sorted(a for a, r in rows.items() if r['target_kind'] == 'routine' and not r['sure']), [0xbfc01e70, 0xbfc08b30, 0xbfc08b34])
+        self.assertEqual(sorted(a for a, r in rows.items() if r['target_kind'] == 'routine' and not r['sure']), [0xbfc01e70])
 
 
 class RealSwitch(unittest.TestCase):
@@ -514,6 +514,16 @@ class RealDerivedPublish(unittest.TestCase):
         self.assertGreater(sum('prototype' in f for f in funcs), len(funcs) * 9 // 10)
         self.assertFalse([f['prototype'] for f in funcs if 'long' in f.get('prototype', '')])       # a 32-bit PROM
         self.assertGreater(len(code['data']), 2000)
+
+
+class RealLinkedPointers(unittest.TestCase):
+    def test_the_o2_table_a_loop_in_the_copied_block_calls_through_is_two_sure_routine_pointers(self):
+        from prom import build
+        out, _ = build.build(load(O2_418), 'image', None, [], None)
+        rows = {r['address']: r for r in json.loads(out['image.pointers.json'])}
+        got = [(rows[a]['sure'], rows[a]['target'], rows[a]['target_row']) for a in ('0xbfc08b30', '0xbfc08b34')]
+        self.assertEqual(got, [(True, '0xa00042c0', '0xbfc07290'), (True, '0xa0005404', '0xbfc083d4')])
+        self.assertIn('calls through it', rows['0xbfc08b30']['why'])
 
 
 class RealLinkedManifest(unittest.TestCase):
