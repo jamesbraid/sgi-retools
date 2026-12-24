@@ -180,6 +180,37 @@ rows (`functions in <binary>`) and `functions (distinct names)` are unchanged.
 The rules for each grade are unchanged. The finer grade stays in `status/*.jsonl` and `summary.json` because
 audits and reading rounds still use it (a named-only row is a better next target than an undocumented one).
 
+## Not hardware
+
+Most functions in a userland binary never touch a device. `reach.py` decides which, from the binaries alone, with the
+register windows, base pointers and ioctl numbers of the inventory config. Run it after `checklist` (it needs root/),
+commit `generated/inventory/reach.jsonl`, then run `status`:
+
+    retools/tools/re-run python3 retools/tools/reach.py
+
+A repository without the file is graded as before. `status` refuses a file made from another checklist or another
+version of the tool. Each row has a `verdict`, `depth` (calls to the evidence), `why` (the site) and `via` (the callees
+on the way); the file is sorted with the most direct first.
+
+| Verdict | Meaning |
+|---|---|
+| `direct` | the routine itself touches a device: a register window or device address, a device ioctl, a mapping call, a CP0 operation |
+| `reaches` | it calls a routine that does |
+| `indirect` | a call or jump through a pointer that could not be followed is on some path |
+| `external` | a call that leaves the analysed file, or a system call, is on some path |
+| `pointer` | it dereferences a pointer of unknown origin, which may be a mapped device |
+| `not-hardware` | none of the above |
+
+Only `not-hardware` changes a grade, and only for a row that is not already Done and that `checklist` did not see reach
+a register, token or ioctl. A routine is left out of the functions counts, and counted in `not_hardware`, when every
+copy of it is cleared. `indirect`, `external` and `pointer` mean unproven, not suspected: read the direct and reaching
+routines first.
+
+The verdict assumes that pointer arithmetic on a stack, global, constant-data or heap address stays in that object,
+that an exported routine of a file is what a call to its name in that file runs, and that the standard library routines
+listed in `reach.py` behave as the C standard says. Expect few rows to clear: C++ and GL code is full of calls through
+pointers and of loads through pointers read from memory. Flat firmware images, x86 and ARM binaries get no verdict.
+
 ## Bulk families
 
 Coverage counts distinct routines (name plus code hash): about 470,000 across the thirteen RE repositories, and

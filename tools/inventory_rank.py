@@ -8,8 +8,9 @@ import _family_bulk
 import inventory_io
 from inventory_common import CHECKLIST_META, file_sha256, read_checklist_meta
 
-DONE = ('understood', 'no-software-dependency')
-RANK = {'undocumented': 0, 'named-only': 1, 'located': 2, 'no-software-dependency': 3, 'understood': 4}
+DONE = ('understood', 'no-software-dependency', 'not-hardware')
+RANK = {'undocumented': 0, 'named-only': 1, 'located': 2, 'no-software-dependency': 3, 'understood': 4,
+        'not-hardware': -1}
 TABLES = ('functions', 'mmio', 'ioctls', 'tokens', 'ucode', 'spec-registers')
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of reach.py on a small assembled object.
+"""Tests of reach.py on a small assembled object, and of how `inventory.py status` reads reach.jsonl.
 
 Run: tools/re-run python3 retools/tools/test_reach.py   (REACH_REQUIRED=1 turns a missing toolchain into a failure)
 """
@@ -16,6 +16,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 try:
+    import inventory_grade as grade
+    import inventory_io
     import reach
 except ImportError:      # the toolchain image has pyelftools; a bare host may not
     reach = None
@@ -66,6 +68,24 @@ class Verdicts(unittest.TestCase):
 
     def test_a_reaching_routine_names_its_path(self):
         self.assertEqual((self.rows['calls_store']['depth'], self.rows['calls_store']['via']), (1, ['store_mmio']))
+
+
+@unittest.skipUnless(reach, 'no pyelftools here')
+class Grading(unittest.TestCase):
+    def test_only_unsettled_rows_are_graded_and_a_stale_file_is_refused(self):
+        rows = [{'binary': 'b', 'name': n, 'status': s} for n, s in
+                (('open', 'undocumented'), ('partial', 'located'), ('done', 'understood'), ('other', 'undocumented'))]
+        meta = {'checklist_key': 'k', 'tool': inventory_io.tool_digest()}
+        verdicts = [{'binary': 'b', 'name': r['name'], 'sha256': 's',
+                     'verdict': 'pointer' if r['name'] == 'other' else 'not-hardware'} for r in rows]
+        with tempfile.NamedTemporaryFile('w', suffix='.jsonl') as f:
+            f.write(inventory_io.jsonl_text([meta] + verdicts))
+            f.flush()
+            problems = []
+            grade.apply_reach(f.name, rows, [{'binary': 'b', 'sha256': 's'}], 'other key', problems)
+            self.assertEqual((len(problems), rows[0]['status']), (1, 'undocumented'))
+            grade.apply_reach(f.name, rows, [{'binary': 'b', 'sha256': 's'}], 'k', [])
+        self.assertEqual([r['status'] for r in rows], ['not-hardware', 'not-hardware', 'understood', 'undocumented'])
 
 
 if __name__ == '__main__':

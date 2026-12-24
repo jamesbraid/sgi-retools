@@ -14,7 +14,7 @@ KEY_SCHEMA = 2     # 2: function rows carry `_touch` where the routine reaches a
 # The three states a reader sees, from the finer grade the grader computes. The rules for each grade are
 # unchanged: only the names differ.
 STATE = {'undocumented': 'To do', 'named-only': 'To do', 'located': 'Partial', 'understood': 'Done',
-         'no-software-dependency': 'Done'}
+         'no-software-dependency': 'Done', 'not-hardware': 'Not hardware'}
 GRADES = ('undocumented', 'named-only', 'located', 'understood', 'no-software-dependency')
 
 README_BEGIN, README_END = '<!-- re-status:begin -->', '<!-- re-status:end -->'
@@ -104,6 +104,10 @@ def readme_block(srows, meta, sib):
                                                              r['done'], r['pct_done'], copies))
     checked = ['%s %s' % (n, c[:12]) for n, c in sorted(sib['commits'].items())]
     checked += ['skipped %s: %s' % (n, why) for n, why in sib['skipped'] if n != '(none)']
+    skipped = sum(r.get('not_hardware', 0) for r in srows if r['table'] == 'functions')
+    if skipped:
+        lines += ['', '%d function routines cannot reach hardware (`reach.jsonl`) and are left out of the '
+                  'functions row.' % skipped]
     lines += ['', 'Checklist key `%s` (%d files in scope); cross-workspace check: %s.' % (
         meta['key'][:12], meta['images'], ', '.join(checked) or 'skipped'), README_END]
     return '\n'.join(lines)

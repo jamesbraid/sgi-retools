@@ -232,6 +232,14 @@ jump tables and following compare trees, and writes the code address each select
 routine that code calls. Selectors that share a target are flagged. Selectors that never narrow to a single
 value are not listed. Tests for the walker and the list parsers: `tools/test_syssgi_selectors.py`.
 
+## Hardware reach
+
+    tools/re-run python3 /opt/retools/tools/reach.py FILE... [--range LO-HI] [--ioctl N|LO-HI]
+
+`tools/reach.py` says for each function of a big-endian MIPS ELF file (o32, n32, n64) whether it can touch hardware,
+and why. With no FILE it reads the workspace's inventory config and writes the file `inventory.py status` grades
+from: see [Not hardware](../docs/inventory-status-design.md#not-hardware).
+
 ## Where the tools look
 
 Every tool that names a workspace path asks `tools/_layout.py`.
