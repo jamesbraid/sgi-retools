@@ -6,6 +6,7 @@ Name = namedtuple('Name', 'name aliases method confidence rid members')
 Datum = namedtuple('Datum', 'name offset size method confidence')
 
 MAX_DF = 150            # a string shared by more routine names than this anchors nothing
+STRONG = 0.85       # string confidence from which a caller joining a routine cannot take its name; weak matches are a few common strings
 SIZE_RATIO = (0.1, 80)  # source tokens per binary word, wide because #if branches and macros skew it
 
 
@@ -408,8 +409,11 @@ class Matcher:
             else:
                 conf, members = cur.confidence, list(cur.members) + found
             before = self.names.get(f.start)
-            if (self.assign(f.start, cur.rid, cur.method, conf, tuple(dict.fromkeys(members)), True) if cur      # the name stands; the rest are aliases
-                    else self.assign_group(f, members, 'call-graph', conf)):
+            if cur and cur.method == 'string-anchor' and cur.confidence >= STRONG:      # the name stands; the rest are aliases
+                ok = self.assign(f.start, cur.rid, cur.method, conf, tuple(dict.fromkeys(members)), True)
+            else:
+                ok = self.assign_group(f, members, cur.method if cur else 'call-graph', conf, force=cur is not None)
+            if ok:
                 done += 0 if before and before.members == self.names[f.start].members else 1
         return done
 

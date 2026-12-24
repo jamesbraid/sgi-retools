@@ -292,6 +292,24 @@ class MatchTests(unittest.TestCase):
         e = {int(f['address']['address'], 16) - BASE: f for f in doc['functions']}[fn['entry']]
         self.assertEqual((e['name'], e['aliases']), ('boot', ['down']))
 
+    def test_a_name_from_a_weak_string_match_gives_way_to_a_caller_that_joins_it(self):
+        src = ('down(void) { stop_one(); stop_two(); }\n'
+               'boot(void) { puts("boot banner text, long enough to anchor"); }\n'
+               'stop_one(void) { puts("stopping the first unit of the machine"); }\n'
+               'stop_two(void) { puts("stopping the second unit of the machine"); }\n')
+
+        def blob(b):
+            b.func('entry', C('stop_one'), NOP, C('stop_two'), NOP, S('boot banner text, long enough to anchor'), C('puts'), NOP,
+                   S('a string no source routine holds'), C('puts'), NOP)
+            b.func('stop_one', S('stopping the first unit of the machine'), C('puts'), NOP)
+            b.func('stop_two', S('stopping the second unit of the machine'), C('puts'), NOP)
+            b.func('puts', lui(V0, 0x3333), ori(V0, V0, 0x4444))
+        t = Tree({'m.c': src}, self)
+        data, fn, at = link(blob)
+        doc, _ = code_document(analyze(data), 'blob.bin', source.build(t.root), 'test', BASE)
+        e = {int(f['address']['address'], 16) - BASE: f for f in doc['functions']}[fn['entry']]
+        self.assertEqual((e['name'], e['aliases']), ('down', ['boot']))
+
     def test_a_foreign_board_routine_never_names_a_function(self):
         text = 'void %s(void) { puts("shared banner text, long enough"); puts("second line of the banner text"); }\n'
 
