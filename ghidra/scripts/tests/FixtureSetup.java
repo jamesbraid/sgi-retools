@@ -1,12 +1,13 @@
 // Make the image read-only, as the PROM import does, and create a function at each address listed in a
 // file (one 0x... address a line), last entry first, so a routine that runs on into the next stops there.
 // A line "string 0x..." makes a string there instead; "literals 0x..." makes the rest a writable .lit8 and
-// "data 0x..." the rest a .data block.
+// "data 0x..." the rest a .data block, and "word 0x..." a word read as data, as analysis leaves one.
 // With a second argument, the function there takes two 32-bit parameters, which -noanalysis would not infer.
 // Args: FUNCTIONS_FILE [TWO_PARAMETER_FUNCTION]
 // @category RE
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.data.IntegerDataType;
+import ghidra.program.model.data.Undefined4DataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.ParameterImpl;
 import ghidra.program.model.listing.Variable;
@@ -39,6 +40,8 @@ public class FixtureSetup extends GhidraScript {
                 memory.split(memory.getBlock(at), at);
                 memory.getBlock(at).setName(".data");
             }
+            else if (line.startsWith("word "))
+                createData(toAddr(Long.decode(line.substring(5).trim())), Undefined4DataType.dataType);
             else if (line.startsWith("string ")) strings.add(Long.decode(line.substring(7).trim()));
             else if (!line.trim().isEmpty()) entries.add(Long.decode(line.trim()));
         }

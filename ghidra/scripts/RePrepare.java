@@ -2,6 +2,8 @@
 // addresses the caller names, and functions over code nothing reached. Used by ReXrefExport's seed lines
 // "hi16 SECTION OFFSET SYMBOL ADDEND", "function SECTION|- OFFSET NAME" and "fill [SECTION]...".
 // @category RE
+import ghidra.program.model.listing.Data;
+import ghidra.program.model.data.Undefined;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.program.model.address.Address;
@@ -111,6 +113,13 @@ public final class RePrepare {
                     continue;
                 }
                 if (in != null && in.isInDelaySlot()) continue;
+                // analysis types a word of a named code section as data when something reads it, such as
+                // the code that copies a stub into the exception vectors
+                for (Address d = a; !code.isEmpty() && b.contains(d); d = d.add(4)) {
+                    Data read = program.getListing().getDefinedDataContaining(d);
+                    if (read == null || !Undefined.isUndefined(read.getDataType())) break;
+                    program.getListing().clearCodeUnits(d, d.add(3), false);
+                }
                 create(program, a, null, monitor);
                 Function made = program.getFunctionManager().getFunctionAt(a);
                 if (made != null) spans.add(a, made.getBody().getMaxAddress());

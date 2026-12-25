@@ -22,6 +22,7 @@ BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
 SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
 DEAD, UNENTERED = BASE + 0x2c0, BASE + 0x250
 RESTREAM = BASE + 0x340
+STUB = BASE + 0x3b0
 
 
 def build():
@@ -84,6 +85,10 @@ def build():
     im.lw(A1, T3, 0)
     im.word(i_type(4, ZERO, ZERO, (head - (im.pc + 4)) >> 2))
     im.nop()
+    im.at(STUB)                                            # no function, and analysis typed the words as data
+    im.lui(S0, DEVICE >> 16)
+    im.sw(ZERO, S0, 0x340, None, rec=False)
+    im.ret()
     im.function(UNENTERED)                                 # blocks the walk cannot enter still follow each other
     im.addiu(T3, ZERO, 1)                                  # not a jump first, or Ghidra makes a thunk
     im.word(i_type(1, ZERO, 3, (LEAF - (im.pc + 4)) >> 2))
@@ -250,6 +255,7 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x330, 4, '0x0', 'inferred', 'absolute'),
         (DEVICE + 0x200, 4, '0x0', 'established', 'base+offset'),
         (DEVICE + 0x204, 4, '0x0', 'inferred', 'base+offset'),
+        (DEVICE + 0x340, 4, '0x0', 'established', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping field+0x10'),
         (None, 4, '0x0', 'inferred', 'mapping global+0x14'),
         (None, 4, '0x0', 'inferred', 'mapping chain+0x18'),
@@ -271,7 +277,8 @@ def write(out):
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
         f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM))
-                + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
+                + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
+                + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
         f.write('argument\tFUN_%x\ta1\tregs\t64\n' % CALLER)
