@@ -1,0 +1,305 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Adaptec AIC-7xxx sequencer, parts before Ultra2: the 29-bit words as SEQRAM holds them, four bytes
+# little endian. Encoding and mnemonics follow the public aicasm assembler; register names are the
+# public driver's. Ultra2 and later parts keep the assembler's 32-bit layout and are not covered.
+word_bits = 32
+used_bits = 29
+endian = "little"
+# addresses count instructions
+step = 1
+listing = "{address:03x}  {word}  {text}"
+syntax = "{name:<5} {operands}"
+
+[fields]
+op = [28, 25]
+ret = { bits = [24, 24] }
+dst = { bits = [23, 16], names = "wreg" }
+src = { bits = [15, 8], names = "rreg" }
+srcn = [15, 8]
+dstn = [23, 16]
+imm = [7, 0]
+shift = { bits = [7, 0], names = "shift" }
+target = { bits = [24, 16], address = true }
+
+[[insn]]
+name = "ret"
+match = { op = 1, ret = 1, dstn = 106, srcn = 106, imm = 255 }
+
+[[insn]]
+name = "nop"
+match = { op = 1, ret = 0, dstn = 106, srcn = 106, imm = 255 }
+
+[[insn]]
+name = "clr"
+match = { op = 1, srcn = 106, imm = 255 }
+operands = ["{dst}", ["ret", " ret"]]
+
+[[insn]]
+name = "mov"
+match = { op = 1, imm = 255 }
+operands = ["{dst}, {src}", ["ret", " ret"]]
+
+[[insn]]
+name = "mvi"
+match = { op = 0, srcn = 106, imm = { min = 1, max = 255 } }
+operands = ["{dst}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "or"
+match = { op = 0, imm = 0 }
+operands = ["{dst}, {src}, A", ["ret", " ret"]]
+
+[[insn]]
+name = "or"
+match = { op = 0 }
+operands = ["{dst}, {src}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "and"
+match = { op = 1, imm = 0 }
+operands = ["{dst}, {src}, A", ["ret", " ret"]]
+
+[[insn]]
+name = "and"
+match = { op = 1 }
+operands = ["{dst}, {src}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "xor"
+match = { op = 2, imm = 0 }
+operands = ["{dst}, {src}, A", ["ret", " ret"]]
+
+[[insn]]
+name = "xor"
+match = { op = 2 }
+operands = ["{dst}, {src}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "add"
+match = { op = 3, imm = 0 }
+operands = ["{dst}, {src}, A", ["ret", " ret"]]
+
+[[insn]]
+name = "add"
+match = { op = 3 }
+operands = ["{dst}, {src}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "adc"
+match = { op = 4, imm = 0 }
+operands = ["{dst}, {src}, A", ["ret", " ret"]]
+
+[[insn]]
+name = "adc"
+match = { op = 4 }
+operands = ["{dst}, {src}, 0x{imm:02x}", ["ret", " ret"]]
+
+[[insn]]
+name = "{shift}"
+match = { op = 5 }
+operands = ["{dst}, {src}, {shift.count}", ["ret", " ret"]]
+
+[[insn]]
+name = "jmp"
+match = { op = 8, srcn = 101, imm = 0 }
+operands = ["0x{target:03x}"]
+
+[[insn]]
+name = "jmp"
+match = { op = 8, srcn = 106 }
+operands = ["0x{target:03x}, mvi 0x{imm:02x}"]
+
+[[insn]]
+name = "jmp"
+match = { op = 8, imm = 0 }
+operands = ["0x{target:03x}, mov {src}"]
+
+[[insn]]
+name = "jmp"
+match = { op = 8 }
+operands = ["0x{target:03x}, or {src}, 0x{imm:02x}"]
+
+[[insn]]
+name = "call"
+match = { op = 11, srcn = 101, imm = 0 }
+operands = ["0x{target:03x}"]
+
+[[insn]]
+name = "call"
+match = { op = 11, srcn = 106 }
+operands = ["0x{target:03x}, mvi 0x{imm:02x}"]
+
+[[insn]]
+name = "call"
+match = { op = 11, imm = 0 }
+operands = ["0x{target:03x}, mov {src}"]
+
+[[insn]]
+name = "call"
+match = { op = 11 }
+operands = ["0x{target:03x}, or {src}, 0x{imm:02x}"]
+
+[[insn]]
+name = "jc"
+match = { op = 9, srcn = 101, imm = 0 }
+operands = ["0x{target:03x}"]
+
+[[insn]]
+name = "jc"
+match = { op = 9 }
+operands = ["0x{target:03x}, or {src}, 0x{imm:02x}"]
+
+[[insn]]
+name = "jnc"
+match = { op = 10, srcn = 101, imm = 0 }
+operands = ["0x{target:03x}"]
+
+[[insn]]
+name = "jnc"
+match = { op = 10 }
+operands = ["0x{target:03x}, or {src}, 0x{imm:02x}"]
+
+[[insn]]
+name = "jne"
+match = { op = 12, imm = 0 }
+operands = ["{src}, A, 0x{target:03x}"]
+
+[[insn]]
+name = "jne"
+match = { op = 12 }
+operands = ["{src}, 0x{imm:02x}, 0x{target:03x}"]
+
+[[insn]]
+name = "jnz"
+match = { op = 13, imm = 0 }
+operands = ["{src}, A, 0x{target:03x}"]
+
+[[insn]]
+name = "jnz"
+match = { op = 13 }
+operands = ["{src}, 0x{imm:02x}, 0x{target:03x}"]
+
+[[insn]]
+name = "je"
+match = { op = 14, imm = 0 }
+operands = ["{src}, A, 0x{target:03x}"]
+
+[[insn]]
+name = "je"
+match = { op = 14 }
+operands = ["{src}, 0x{imm:02x}, 0x{target:03x}"]
+
+[[insn]]
+name = "jz"
+match = { op = 15, imm = 0 }
+operands = ["{src}, A, 0x{target:03x}"]
+
+[[insn]]
+name = "jz"
+match = { op = 15 }
+operands = ["{src}, 0x{imm:02x}, 0x{target:03x}"]
+
+[tables]
+rreg = [
+    'SCSISEQ', 'SXFRCTL0', 'SXFRCTL1', 'SCSISIGI', 'SCSIRATE', 'SCSIID', 'SCSIDATL', 'SCSIDATH',
+    'STCNT0', 'STCNT1', 'STCNT2', 'SSTAT0', 'SSTAT1', 'SSTAT2', 'SSTAT3', 'R_0F',
+    'SIMODE0', 'SIMODE1', 'SCSIBUSL', 'SCSIBUSH', 'SHADDR0', 'SHADDR1', 'SHADDR2', 'SHADDR3',
+    'SELTIMER', 'SELID', 'SCAMCTL', 'TARGID', 'R_1C', 'BRDCTL', 'SEECTL', 'SBLKCTL',
+    'R_20', 'R_21', 'R_22', 'R_23', 'R_24', 'R_25', 'R_26', 'R_27',
+    'R_28', 'R_29', 'R_2A', 'R_2B', 'R_2C', 'R_2D', 'R_2E', 'R_2F',
+    'R_30', 'R_31', 'R_32', 'R_33', 'R_34', 'R_35', 'R_36', 'R_37',
+    'R_38', 'R_39', 'R_3A', 'R_3B', 'R_3C', 'R_3D', 'R_3E', 'R_3F',
+    'R_40', 'R_41', 'R_42', 'R_43', 'R_44', 'R_45', 'R_46', 'R_47',
+    'R_48', 'R_49', 'R_4A', 'R_4B', 'R_4C', 'R_4D', 'R_4E', 'R_4F',
+    'R_50', 'R_51', 'R_52', 'R_53', 'R_54', 'R_55', 'R_56', 'R_57',
+    'R_58', 'R_59', 'R_5A', 'R_5B', 'R_5C', 'R_5D', 'R_5E', 'R_5F',
+    'SEQCTL', 'SEQRAM', 'SEQADDR0', 'SEQADDR1', 'ACCUM', 'SINDEX', 'DINDEX', 'R_67',
+    'R_68', 'ALLONES', 'ALLZEROS', 'FLAGS', 'SINDIR', 'DINDIR', 'FUNCTION1', 'STACK',
+    'R_70', 'R_71', 'R_72', 'R_73', 'R_74', 'R_75', 'R_76', 'R_77',
+    'R_78', 'R_79', 'R_7A', 'R_7B', 'R_7C', 'R_7D', 'R_7E', 'R_7F',
+    'R_80', 'R_81', 'R_82', 'R_83', 'DSCOMMAND0', 'DSCOMMAND1', 'DSPCISTATUS', 'HCNTRL',
+    'HADDR0', 'HADDR1', 'HADDR2', 'HADDR3', 'HCNT0', 'HCNT1', 'HCNT2', 'R_8F',
+    'SCBPTR', 'INTSTAT', 'ERROR', 'DFCNTRL', 'DFSTATUS', 'DFWADDR0', 'DFWADDR1', 'DFRADDR0',
+    'DFRADDR1', 'DFDAT', 'SCBCNT', 'QINFIFO', 'QINCNT', 'QOUTFIFO', 'QOUTCNT', 'SFUNCT',
+    'SCB_00', 'SCB_01', 'SCB_02', 'SCB_03', 'SCB_04', 'SCB_05', 'SCB_06', 'SCB_07',
+    'SCB_08', 'SCB_09', 'SCB_0A', 'SCB_0B', 'SCB_0C', 'SCB_0D', 'SCB_0E', 'SCB_0F',
+    'SCB_10', 'SCB_11', 'SCB_12', 'SCB_13', 'SCB_14', 'SCB_15', 'SCB_16', 'SCB_17',
+    'SCB_18', 'SCB_19', 'SCB_1A', 'SCB_1B', 'SCB_1C', 'SCB_1D', 'SCB_1E', 'SCB_1F',
+    'R_C0', 'R_C1', 'R_C2', 'R_C3', 'R_C4', 'R_C5', 'R_C6', 'R_C7',
+    'R_C8', 'R_C9', 'R_CA', 'R_CB', 'R_CC', 'R_CD', 'R_CE', 'R_CF',
+    'R_D0', 'R_D1', 'R_D2', 'R_D3', 'R_D4', 'R_D5', 'R_D6', 'R_D7',
+    'R_D8', 'R_D9', 'R_DA', 'R_DB', 'R_DC', 'R_DD', 'R_DE', 'R_DF',
+    'R_E0', 'R_E1', 'R_E2', 'R_E3', 'R_E4', 'R_E5', 'R_E6', 'R_E7',
+    'R_E8', 'R_E9', 'R_EA', 'R_EB', 'R_EC', 'R_ED', 'R_EE', 'R_EF',
+    'R_F0', 'R_F1', 'R_F2', 'R_F3', 'R_F4', 'R_F5', 'R_F6', 'R_F7',
+    'R_F8', 'R_F9', 'R_FA', 'R_FB', 'R_FC', 'R_FD', 'R_FE', 'R_FF',
+]
+wreg = [
+    'SCSISEQ', 'SXFRCTL0', 'SXFRCTL1', 'SCSISIGO', 'SCSIRATE', 'SCSIID', 'SCSIDATL', 'SCSIDATH',
+    'STCNT0', 'STCNT1', 'STCNT2', 'CLRSINT0', 'CLRSINT1', 'SSTAT2', 'SSTAT3', 'R_0F',
+    'SIMODE0', 'SIMODE1', 'SCSIBUSL', 'SCSIBUSH', 'SHADDR0', 'SHADDR1', 'SHADDR2', 'SHADDR3',
+    'SELTIMER', 'SELID', 'SCAMCTL', 'TARGID', 'R_1C', 'BRDCTL', 'SEECTL', 'SBLKCTL',
+    'R_20', 'R_21', 'R_22', 'R_23', 'R_24', 'R_25', 'R_26', 'R_27',
+    'R_28', 'R_29', 'R_2A', 'R_2B', 'R_2C', 'R_2D', 'R_2E', 'R_2F',
+    'R_30', 'R_31', 'R_32', 'R_33', 'R_34', 'R_35', 'R_36', 'R_37',
+    'R_38', 'R_39', 'R_3A', 'R_3B', 'R_3C', 'R_3D', 'R_3E', 'R_3F',
+    'R_40', 'R_41', 'R_42', 'R_43', 'R_44', 'R_45', 'R_46', 'R_47',
+    'R_48', 'R_49', 'R_4A', 'R_4B', 'R_4C', 'R_4D', 'R_4E', 'R_4F',
+    'R_50', 'R_51', 'R_52', 'R_53', 'R_54', 'R_55', 'R_56', 'R_57',
+    'R_58', 'R_59', 'R_5A', 'R_5B', 'R_5C', 'R_5D', 'R_5E', 'R_5F',
+    'SEQCTL', 'SEQRAM', 'SEQADDR0', 'SEQADDR1', 'ACCUM', 'SINDEX', 'DINDEX', 'R_67',
+    'R_68', 'ALLONES', 'NONE', 'FLAGS', 'SINDIR', 'DINDIR', 'FUNCTION1', 'STACK',
+    'R_70', 'R_71', 'R_72', 'R_73', 'R_74', 'R_75', 'R_76', 'R_77',
+    'R_78', 'R_79', 'R_7A', 'R_7B', 'R_7C', 'R_7D', 'R_7E', 'R_7F',
+    'R_80', 'R_81', 'R_82', 'R_83', 'DSCOMMAND0', 'DSCOMMAND1', 'DSPCISTATUS', 'HCNTRL',
+    'HADDR0', 'HADDR1', 'HADDR2', 'HADDR3', 'HCNT0', 'HCNT1', 'HCNT2', 'R_8F',
+    'SCBPTR', 'INTSTAT', 'CLRINT', 'DFCNTRL', 'DFSTATUS', 'DFWADDR0', 'DFWADDR1', 'DFRADDR0',
+    'DFRADDR1', 'DFDAT', 'SCBCNT', 'QINFIFO', 'QINCNT', 'QOUTFIFO', 'QOUTCNT', 'SFUNCT',
+    'SCB_00', 'SCB_01', 'SCB_02', 'SCB_03', 'SCB_04', 'SCB_05', 'SCB_06', 'SCB_07',
+    'SCB_08', 'SCB_09', 'SCB_0A', 'SCB_0B', 'SCB_0C', 'SCB_0D', 'SCB_0E', 'SCB_0F',
+    'SCB_10', 'SCB_11', 'SCB_12', 'SCB_13', 'SCB_14', 'SCB_15', 'SCB_16', 'SCB_17',
+    'SCB_18', 'SCB_19', 'SCB_1A', 'SCB_1B', 'SCB_1C', 'SCB_1D', 'SCB_1E', 'SCB_1F',
+    'R_C0', 'R_C1', 'R_C2', 'R_C3', 'R_C4', 'R_C5', 'R_C6', 'R_C7',
+    'R_C8', 'R_C9', 'R_CA', 'R_CB', 'R_CC', 'R_CD', 'R_CE', 'R_CF',
+    'R_D0', 'R_D1', 'R_D2', 'R_D3', 'R_D4', 'R_D5', 'R_D6', 'R_D7',
+    'R_D8', 'R_D9', 'R_DA', 'R_DB', 'R_DC', 'R_DD', 'R_DE', 'R_DF',
+    'R_E0', 'R_E1', 'R_E2', 'R_E3', 'R_E4', 'R_E5', 'R_E6', 'R_E7',
+    'R_E8', 'R_E9', 'R_EA', 'R_EB', 'R_EC', 'R_ED', 'R_EE', 'R_EF',
+    'R_F0', 'R_F1', 'R_F2', 'R_F3', 'R_F4', 'R_F5', 'R_F6', 'R_F7',
+    'R_F8', 'R_F9', 'R_FA', 'R_FB', 'R_FC', 'R_FD', 'R_FE', 'R_FF',
+]
+
+[tables.shift]
+0x00 = { name = 'rol', count = 0 }
+0x01 = { name = 'rol', count = 1 }
+0x02 = { name = 'rol', count = 2 }
+0x03 = { name = 'rol', count = 3 }
+0x04 = { name = 'rol', count = 4 }
+0x05 = { name = 'rol', count = 5 }
+0x06 = { name = 'rol', count = 6 }
+0x07 = { name = 'rol', count = 7 }
+0x08 = { name = 'ror', count = 8 }
+0x09 = { name = 'ror', count = 7 }
+0x0a = { name = 'ror', count = 6 }
+0x0b = { name = 'ror', count = 5 }
+0x0c = { name = 'ror', count = 4 }
+0x0d = { name = 'ror', count = 3 }
+0x0e = { name = 'ror', count = 2 }
+0x0f = { name = 'ror', count = 1 }
+0x11 = { name = 'shl', count = 1 }
+0x1f = { name = 'shr', count = 1 }
+0x22 = { name = 'shl', count = 2 }
+0x2e = { name = 'shr', count = 2 }
+0x33 = { name = 'shl', count = 3 }
+0x3d = { name = 'shr', count = 3 }
+0x44 = { name = 'shl', count = 4 }
+0x4c = { name = 'shr', count = 4 }
+0x55 = { name = 'shl', count = 5 }
+0x5b = { name = 'shr', count = 5 }
+0x66 = { name = 'shl', count = 6 }
+0x6a = { name = 'shr', count = 6 }
+0x77 = { name = 'shl', count = 7 }
+0x79 = { name = 'shr', count = 7 }
+0x88 = { name = 'shr', count = 8 }
+0xf0 = { name = 'shl', count = 8 }
+0xf8 = { name = 'shr', count = 8 }

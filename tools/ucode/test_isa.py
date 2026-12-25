@@ -57,6 +57,20 @@ class Words(unittest.TestCase):
             (0x8031406d, 'load0 r49, 0x406d  (state 16, word 06d)'),
         ])
 
+    def test_aic7xxx(self):
+        # words assembled by hand from the public aicasm encoding
+        isa = load('aic7xxx')
+        self.check(isa, [
+            (0x00006a5a, 'mvi   SCSISEQ, 0x5a'),
+            (0x02016a00, 'and   SXFRCTL0, ALLZEROS, A'),
+            (0x01916a21, 'mvi   INTSTAT, 0x21 ret'),
+            (0x026d3bff, 'mov   DINDIR, R_3B'),
+            (0x0a65650c, 'ror   SINDEX, SINDEX, 4'),
+            (0x106a6500, 'jmp   0x06a'),                      # ret bit is part of a branch address
+            (0x17496aa3, 'call  0x149, mvi 0xa3'),
+            (0x1f6fa3ff, 'jz    SCB_03, 0xff, 0x16f'),
+            (0x0c000000, None),                              # opcode 6 is rewritten before download
+        ])
 
 # gr4-hq is tested through its caller, tools/gr4/test_hq_ucode_disasm.py.
 if __name__ == '__main__':
