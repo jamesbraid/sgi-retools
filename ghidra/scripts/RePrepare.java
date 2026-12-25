@@ -15,7 +15,10 @@ import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.util.task.TaskMonitor;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 public final class RePrepare {
     private RePrepare() {}
@@ -90,8 +93,12 @@ public final class RePrepare {
     public static void fill(Program program, List<String> code, TaskMonitor monitor) throws Exception {
         // dead words inside a routine are holes in its body; a function there would take the rest of it
         AddressSet spans = new AddressSet();
+        TreeMap<Address, Function> owners = new TreeMap<>();
         for (Function f : program.getFunctionManager().getFunctions(true))
             if (!f.isExternal()) spans.add(f.getEntryPoint(), f.getBody().getMaxAddress());
+        // Code in a hole, such as a switch case behind an unresolved jump table, belongs to the routine around
+        // it. A raw image can hold data there, so only words already read as instructions count in one.
+        AddressSet holes = new AddressSet();
         for (MemoryBlock b : program.getMemory().getBlocks()) {
             if (!b.isExecute() || !b.isInitialized() || !code.isEmpty() && !code.contains(b.getName())) continue;
             for (long o = 0; o + 4 <= b.getSize(); o += 4) {
@@ -99,16 +106,31 @@ public final class RePrepare {
                 Address a = b.getStart().add(o);
                 if (program.getMemory().getInt(a) == 0) continue;
                 Instruction in = program.getListing().getInstructionAt(a);
-                if (in != null && in.isInDelaySlot()) continue;
-                // A hole can hold a switch case behind an unresolved jump table. A code section has no dead words
-                // to fear; a raw image does, so there only words already read as instructions count.
-                if (spans.contains(a) && (in == null && code.isEmpty()
-                    || program.getFunctionManager().getFunctionContaining(a) != null))
+                if (spans.contains(a)) {
+                    if (in != null || !code.isEmpty()) holes.add(a, a.add(3));
                     continue;
+                }
+                if (in != null && in.isInDelaySlot()) continue;
                 create(program, a, null, monitor);
                 Function made = program.getFunctionManager().getFunctionAt(a);
                 if (made != null) spans.add(a, made.getBody().getMaxAddress());
             }
         }
+        for (Function f : program.getFunctionManager().getFunctions(true))
+            if (!f.isExternal()) {
+                holes.delete(f.getBody());
+                owners.put(f.getEntryPoint(), f);
+            }
+        Map<Function, AddressSet> taken = new LinkedHashMap<>();
+        for (Address a : holes.getAddresses(true)) {
+            monitor.checkCancelled();
+            if (a.getOffset() % 4 != 0) continue;
+            if (program.getListing().getInstructionAt(a) == null)
+                new DisassembleCommand(a, holes, true).applyTo(program, monitor);
+            Instruction in = program.getListing().getInstructionAt(a);
+            var owner = owners.floorEntry(a);
+            if (in != null && owner != null) taken.computeIfAbsent(owner.getValue(), f -> new AddressSet()).add(in.getMinAddress(), in.getMaxAddress());
+        }
+        for (var e : taken.entrySet()) e.getKey().setBody(e.getKey().getBody().union(e.getValue()));
     }
 }
