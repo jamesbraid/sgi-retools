@@ -22,7 +22,7 @@ highest source that states it, and grade it by that source. The grade words are 
    contradict a fact and never supply one. A fact that rests only on one of them stays `unknown`, with the
    note named in `from`.
 
-Published `hinv` and PROM-console captures from real hardware are `established` for what they literally show on that machine; a generalisation from a capture (to other machines, revisions or conditions) is `inferred`.
+Published `hinv` and PROM-console captures from real hardware, and measurements of a real machine published with the program that made them (including in another project's notes), are `established` for what they literally show on that machine; a generalisation from a capture (to other machines, revisions or conditions) is `inferred`.
 
 Machines with no IRIX source (the SN2 Altix and Prism, IA-64 on the SN1 Bedrock, and the Altix UV) put SGI's
 own Linux platform code in step 1: the SN code under `arch/ia64/sn/`, its headers under `include/asm-ia64/sn/`
