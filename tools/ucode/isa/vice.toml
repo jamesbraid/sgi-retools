@@ -75,8 +75,9 @@ bsp_d = { 0 = "getBits", 1 = "probeBits", 2 = "ShiftStream", 3 = "getBitsR", 4 =
 34 = { name = "VNE", evidence = "order" }
 35 = { name = "VGE", evidence = "used" }
 36 = { name = "VCL", evidence = "order" }
-37 = { name = "VCH", evidence = "used" }
+37 = { name = "VCR", evidence = "used" }
 38 = { name = "VMRG", evidence = "used" }
+39 = { name = "VCH", evidence = "order" }
 40 = { name = "VAND", evidence = "used" }
 41 = { name = "VNAND", evidence = "order" }
 42 = { name = "VOR", evidence = "order" }
@@ -87,7 +88,7 @@ bsp_d = { 0 = "getBits", 1 = "probeBits", 2 = "ShiftStream", 3 = "getBitsR", 4 =
 51 = { name = "VMULBN", evidence = "order" }
 52 = { name = "VMACB", evidence = "used" }
 53 = { name = "VMSUCB", evidence = "order" }
-# 37 may be VCH, VCR or VCL; 38 selects on VCC in shipped code, so 39 is unplaced. Codes 46-49 and 54-63 are unplaced, as are VSUMB, VSACB, VRND and VRNDB.
+# 32-39 follow the specification's listing order; 36 and 39 rest on it alone. 46-49, 54-63, VSUMB, VSACB, VRND, VRNDB are unplaced.
 
 [tables.vector_control]
 0 = { name = "VCC", evidence = "used" }
