@@ -24,7 +24,7 @@ python3 $T/flow_synthetic.py write "$out/in"
 python3 $T/reloc_synthetic.py write "$out/in"
 # The scripts under test, with the check's own scripts beside them: the helper classes are only visible to
 # scripts in their own directory, and the rest of tests/ needs classes that are not on the script path.
-cp ghidra/scripts/*.java $T/FixtureSetup.java $T/WalkDump.java $T/BudgetProbe.java $T/BudgetOptionsProbe.java $T/HandProbe.java "$out/scripts"
+cp ghidra/scripts/*.java $T/FixtureSetup.java $T/WalkDump.java $T/ReReturningSetup.java $T/BudgetProbe.java $T/BudgetOptionsProbe.java $T/HandProbe.java "$out/scripts"
 
 # One headless run per fixture: the walks, then the scripts whose output is compared with a golden or a walk.
 run='proj=$(mktemp -d); cd /work
@@ -70,7 +70,8 @@ run='proj=$(mktemp -d); cd /work
         -processor MIPS:BE:64:64-32addr -noanalysis -scriptPath /work/scripts -postScript FixtureSetup.java in/flow-functions.tsv \
         -postScript ReXrefExport.java /work/xref-flow /work/in/flow-seeds.tsv -deleteProject > /work/headless-flow.txt 2>&1
     mkdir -p /work/xref-reloc && analyzeHeadless "$proj" reloc -import in/reloc.o -scriptPath /work/scripts \
-        -preScript IrixGp.java -postScript ReXrefExport.java /work/xref-reloc -deleteProject > /work/headless-reloc.txt 2>&1
+        -preScript IrixGp.java -preScript ReReturningSetup.java name:cmn_err -postScript ReReturning.java cmn_err \
+        -postScript ReXrefExport.java /work/xref-reloc -deleteProject > /work/headless-reloc.txt 2>&1
     go ia64 0x80100 FUN_ram_00080100 in/ia64.bin -loader BinaryLoader -loader-baseAddr 0x80000 -processor IA64:LE:64:default
     mkdir -p /work/export-ia64 && cp /work/export/export.json /work/export-ia64/
     analyzeHeadless "$proj" exportia -import in/ia64.bin -loader BinaryLoader -loader-baseAddr 0x80000 -processor IA64:LE:64:default \

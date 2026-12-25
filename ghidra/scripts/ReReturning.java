@@ -52,6 +52,13 @@ public class ReReturning extends GhidraScript {
 			}
 			for (Function f : found) {
 				repair(name, f);
+				// a relocatable object's calls land on a thunk of the external routine
+				Address[] thunks = f.getFunctionThunkAddresses(true);
+				if (thunks != null) {
+					for (Address t : thunks) {
+						repair(name, getFunctionAt(t));
+					}
+				}
 			}
 		}
 	}

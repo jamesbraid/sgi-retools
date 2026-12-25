@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A relocatable MIPS64 object whose only small data is a .lit8 holding a device address.
+"""A relocatable MIPS64 object: a call to an external routine marked no-return, then a store through a
+device address kept in .lit8, the object's only small data.
 
   reloc_synthetic.py write DIR     write DIR/reloc.o
   reloc_synthetic.py check DIR     the store through the literal is in DIR/xref-sites.jsonl
@@ -13,13 +14,16 @@ DEVICE, GP0 = 0x9200000001030100, 0x7800
 
 
 def build():
-    text = struct.pack('>4I', 0xdf810000 | (-GP0 & 0xffff),     # ld at,%gprel(.lit8)(gp)
+    text = struct.pack('>6I', 0x0c000000, 0,                    # jal cmn_err; nop
+                       0xdf810000 | (-GP0 & 0xffff),            # ld at,%gprel(.lit8)(gp)
                        0xfc200000, 0x03e00008, 0)               # sd zero,0(at); jr ra; nop
-    rel = struct.pack('>QI4B', 0, 1, 0, 0, 0, 7)                # R_MIPS_GPREL16 against symbol 1
+    rel = struct.pack('>QI4B', 0, 3, 0, 0, 0, 4)                # R_MIPS_26 against cmn_err
+    rel += struct.pack('>QI4B', 8, 1, 0, 0, 0, 7)               # R_MIPS_GPREL16 against .lit8
     lit8 = struct.pack('>Q', DEVICE)
     options = struct.pack('>2BHI6IQ', 1, 40, 0, 0, 0, 0, 0, 0, 0, 0, GP0)
-    strtab = b'\0f\0'
-    symtab = bytes(24) + struct.pack('>I2BH2Q', 0, 3, 0, 3, 0, 0) + struct.pack('>I2BH2Q', 1, 0x12, 0, 1, 0, 16)
+    strtab = b'\0f\0cmn_err\0'
+    symtab = bytes(24) + struct.pack('>I2BH2Q', 0, 3, 0, 3, 0, 0) + struct.pack('>I2BH2Q', 1, 0x12, 0, 1, 0, 24)
+    symtab += struct.pack('>I2BH2Q', 3, 0x12, 0, 0, 0, 0)
     # name, type, flags, data, link, info, align, entry size
     sections = [('.text', 1, 6, text, 0, 0, 8, 0), ('.rel.text', 9, 0, rel, 5, 1, 8, 16),
                 ('.lit8', 1, 0x10000003, lit8, 0, 0, 8, 8), ('.MIPS.options', 0x7000000d, 0x08000002, options, 0, 0, 8, 1),
