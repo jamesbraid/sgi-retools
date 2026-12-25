@@ -464,8 +464,11 @@ def check_xref(out, prefix):
     want[want.index(split)] = split[:6] + ('load@%s' % next(r[0] for r in want if r[3] == split[3] and r[2] == 'load'), '')
     want = sorted(want + [('0xbfc00738', '0xbfc00700', 'load', hexa(DEVICE + 0xc0), hexa(DEVICE + 0xc0 & 0x1fffffff), 4, '',
                            'and 0x1;ne 0x0;and 0xfffffffffffffffe')])
+    # It also keeps a branch-likely's fall-through apart from the delay slot, so that store keeps its base.
+    want = sorted(want + [('0xbfc0060c', '0xbfc00600', 'store', hexa(DEVICE + 0x80), hexa(DEVICE + 0x80 & 0x1fffffff), 4,
+                           '?', '')])
     f_a, first = hexa(BASE + 0x100), hexa(BASE)
-    accessing = {a[1] for a in im.accesses}
+    accessing = {a[1] for a in im.accesses} | {BASE + 0x600}
     hardware = accessing | {BASE}    # BASE calls f_a
     calls = sorted((r['site'], r['target']) for r in sites if r['kind'] == 'call')
     wantc = sorted((hexa(s), '%s %s%s%s' % (hexa(t) if t is not None else '?', k, '@' + hexa(src) if src else '', ' tail' if tail else ''))

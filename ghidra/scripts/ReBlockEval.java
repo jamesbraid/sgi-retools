@@ -769,7 +769,7 @@ public final class ReBlockEval {
             // Whatever follows a conditional branch inside one instruction runs only on one path: a predicated
             // IA-64 instruction, a MIPS branch-likely delay slot.
             // A branch-likely's delay slot runs on the taken edge alone, so the two edges get their own states.
-            if (opc == PcodeOp.CBRANCH && in.getDelaySlotDepth() > 0 && in.getFlowType().isJump()) {
+            if (seeds != null && opc == PcodeOp.CBRANCH && in.getDelaySlotDepth() > 0 && in.getFlowType().isJump()) {
                 notTaken = new HashMap<>(state);
                 continue;
             }
