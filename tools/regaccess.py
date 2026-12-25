@@ -343,7 +343,9 @@ def plan(a, root):
     else:
         cfg = json.load(open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), encoding='utf-8'))
         for img in inv.scope(cfg):
-            if img.get('fw') or img['group'].get('scan') is False or img['data'][:4] != b'\x7fELF':
+            fw = img.get('fw')
+            if img['group'].get('scan') is False or (not fw['arch'].startswith('mips') if fw else
+                                                     img['data'][:4] != b'\x7fELF'):
                 continue
             if a.only and not any(fnmatch.fnmatch(img['label'], g) for g in a.only):
                 continue
@@ -361,13 +363,17 @@ def plan(a, root):
             with open(os.path.join(root, path), 'rb') as obj:
                 data = obj.read()
             sha, options = hashlib.sha256(data).hexdigest(), walk_options(rules, path)
-            if data[:4] == b'\x7fELF':
+            fw = img and img.get('fw')
+            if fw:
+                options = ('%s --flat --load %#x' % (options, fw['load'])).strip()
+                extra = [('function', '-', str(x)) for x in sorted(inv.firmware_entries(fw['arch'], data, fw['load']))]
+            elif data[:4] == b'\x7fELF':
                 extra = elf_seeds(data, img, os.path.join(root, path))
             else:
                 extra = []
             f.write('%s\t%s\t%s\t%s\n' % (path, label, sha, options))
             write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path, sha,
-                        linked_gp(data), extra)
+                        None if fw else linked_gp(data), extra)
     return 0
 
 
