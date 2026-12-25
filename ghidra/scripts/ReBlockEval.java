@@ -126,6 +126,7 @@ public final class ReBlockEval {
     private Function current;
     private final Map<String, Long> streamEnd = new HashMap<>();
     private final Map<Long, Val> first = new HashMap<>();
+    private final Map<Long, Val[]> firstCall = new HashMap<>();
 
     public ReBlockEval(Program program) {
         this.program = program;
@@ -236,6 +237,7 @@ public final class ReBlockEval {
         }
         // A loop's first iteration has offsets the converged state forgets.
         first.clear();
+        firstCall.clear();
         for (block = 0; block < n; block++)
             if (early.get(block) != null && !same(early.get(block), in.get(block)))
                 run(f, code, starts, block, early.get(block), new Listener() {
@@ -247,6 +249,13 @@ public final class ReBlockEval {
                     @Override
                     public void store(Address site, Val address, Val value, int size, int b) {
                         first.put(site.getOffset(), address);
+                    }
+
+                    @Override
+                    public void call(Address site, Address direct, Val target) {
+                        Val[] arguments = new Val[8];
+                        for (int i = 0; i < 8; i++) arguments[i] = register("a" + i);
+                        firstCall.put(site.getOffset(), arguments);
                     }
                 });
         // A block no path reaches (an unresolved switch case) starts from nothing.
@@ -467,6 +476,12 @@ public final class ReBlockEval {
         Operand o = operand(at);
         if (o == null || o.base.getName().equals("sp") || o.base.getName().equals("gp") || !untraced(register(o.base.getName()))) return;
         seed(o.base.getName(), STREAM + Long.toHexString(at.getAddress().getOffset()), 0);
+    }
+
+    /** The argument a call had on the first pass into its block; else null. */
+    public Val firstArgument(long site, int index) {
+        Val[] arguments = firstCall.get(site);
+        return arguments == null ? null : arguments[index];
     }
 
     /** How far the walk saw a stream's pointer stepped. */
