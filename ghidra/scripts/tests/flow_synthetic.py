@@ -21,6 +21,7 @@ SLOT = BASE + 0x210
 BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
 SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
 DEAD, UNENTERED = BASE + 0x2c0, BASE + 0x250
+RESTREAM = BASE + 0x340
 
 
 def build():
@@ -67,6 +68,22 @@ def build():
     im.sw(ZERO, A0, 4, None, rec=False)
     im.addiu(A0, A0, 8)
     im.ret()
+    im.function(RESTREAM)                                  # a late path makes the header block open its own stream
+    im.addiu(T3, ZERO, 1)
+    im.lui(T0, 1)
+    im.addiu(T0, T0, 0x10)
+    im.beq(A0, ZERO, im.pc + 44)                           # to the late path
+    im.sw(ZERO, A1, 0, None, rec=False)
+    head = im.pc
+    im.sw(T0, A1, 0, None, rec=False)
+    im.beq(A2, ZERO, im.pc + 8)
+    im.addiu(A1, A1, 4)                                    # must follow the header's stream, not the first one
+    im.sw(ZERO, A1, 0, None, rec=False)
+    im.addiu(A1, A1, 4)
+    im.ret()
+    im.lw(A1, T3, 0)
+    im.word(i_type(4, ZERO, ZERO, (head - (im.pc + 4)) >> 2))
+    im.nop()
     im.function(UNENTERED)                                 # blocks the walk cannot enter still follow each other
     im.addiu(T3, ZERO, 1)                                  # not a jump first, or Ghidra makes a thunk
     im.word(i_type(1, ZERO, 3, (LEAF - (im.pc + 4)) >> 2))
@@ -244,7 +261,8 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
-CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
+CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x0', '0 8 0'), ('0x10010', '0 8 0'), ('0x0', '4 8 0'),
+           ('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
 
 
 def write(out):
@@ -252,7 +270,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
@@ -282,7 +300,7 @@ def check(out):
     want = [('' if a is None else hexa(a), w, v, g, h) for a, w, v, g, h in WANT]
     passed = sorted({r['how'] for r in rows('xref-sites.jsonl') if r['kind'] == 'pass'})
     cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
-               r['function'] in (hexa(DEAD), hexa(STREAM))]
+               r['function'] in (hexa(DEAD), hexa(STREAM), hexa(RESTREAM))]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
     slot = [r['address'] for r in rows('xref-sites.jsonl') if r['site'] == hexa(LIKELY + 8)]
     if slot != [hexa(DEVICE + 0x300)]:
@@ -291,10 +309,10 @@ def check(out):
     if not any(p.startswith('FUN_%x regs ' % SINK) for p in passed):
         print('FAIL flow passes %s' % passed)
         return 1
-    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 5, hexa(DEAD): 2}:
+    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 5, hexa(DEAD): 2, hexa(RESTREAM): 3}:
         print('FAIL flow\n  got  %s %s %s\n  want %s %s' % (got, cursors, unplaced, want, CURSORS))
         return 1
-    print('PASS flow: %d stores, 13 unplaced' % len(got))
+    print('PASS flow: %d stores, 16 unplaced' % len(got))
     return 0
 
 

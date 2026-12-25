@@ -244,6 +244,10 @@ public final class ReBlockEval {
         List<Map<String, Slot>> early = new ArrayList<>(in);
         in.set(0, entry(f));
         early.set(0, in.get(0));
+        // A block's state is the meet of what each block now leads in with, not of all it ever led in with.
+        List<Map<Integer, Map<String, Slot>>> edges = new ArrayList<>();
+        for (int k = 0; k < n; k++) edges.add(new TreeMap<>());
+        edges.get(0).put(-1, in.get(0));
         TreeSet<Integer> work = new TreeSet<>();
         work.add(0);
         Listener quiet = new Listener() {};
@@ -256,7 +260,9 @@ public final class ReBlockEval {
                     if (entered[s]) continue;
                     Map<String, Slot> old = in.get(s);
                     Map<String, Slot> from = notTaken != null && s == k + 1 ? notTaken : state;
-                    Map<String, Slot> merged = old == null ? new HashMap<>(from) : meet(old, from);
+                    edges.get(s).put(k, new HashMap<>(from));
+                    Map<String, Slot> merged = null;
+                    for (Map<String, Slot> e : edges.get(s).values()) merged = merged == null ? new HashMap<>(e) : meet(merged, e);
                     if (old == null) early.set(s, merged);
                     if (old == null || !same(old, merged)) {
                         in.set(s, merged);
@@ -271,6 +277,7 @@ public final class ReBlockEval {
             for (int k : work) {
                 in.set(k, new HashMap<>());
                 early.set(k, in.get(k));
+                edges.get(k).put(-1, in.get(k));
             }
         }
         // A loop's first iteration has offsets the converged state forgets.
