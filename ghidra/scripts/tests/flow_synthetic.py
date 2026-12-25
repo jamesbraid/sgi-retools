@@ -18,7 +18,7 @@ ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6
 TAIL, BACK = BASE + 0x740, BASE + 0x780
 LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 SLOT = BASE + 0x210
-BRANCHER, BRANCHED = BASE + 0x40, BASE + 0x60
+BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
 
 
 def build():
@@ -30,6 +30,14 @@ def build():
     im.ret()
     im.function(BRANCHED)
     im.sw(ZERO, T0, 4, None, rec=False)
+    im.ret()
+    im.function(HIGHSLOT)                                  # a relocated lui in the delay slot of a jumped-to branch
+    im.lui(S0, DEVICE >> 16)
+    im.beq(A0, ZERO, HIGHSLOT + 20)
+    im.ret()
+    im.word(i_type(4, ZERO, ZERO, 1))                      # b to the sw
+    im.lui(T0, 0)
+    im.sw(ZERO, S0, 0x324, None, rec=False)
     im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
@@ -174,6 +182,7 @@ def build():
 
 # (address, width, value, grade, how)
 WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
+        (DEVICE + 0x324, 4, '0x0', 'inferred', 'absolute'),
         (DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x100, 4, '0x1|0x2', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x28'),
@@ -204,7 +213,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
@@ -218,6 +227,7 @@ def write(out):
         f.write('streams\n')
         f.write('passes\n')
         f.write('hi16\t-\t%d\t.lit8\t%d\n' % (HIGH, DEVICE - POOL))
+        f.write('hi16\t-\t%d\t.lit8\t%d\n' % (HIGHSLOT + 24, DEVICE - POOL))
         f.write('function\t-\t%d\tnamed_by_seed\n' % LEAF)
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
         f.write('function\t-\t%d\tinside\n' % (TAIL + 4))

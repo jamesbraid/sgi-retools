@@ -44,10 +44,12 @@ public final class RePrepare {
             long high = (target.getOffset() + Long.parseLong(s[3]) + 0x8000) >> 16 & 0xffff;
             int word = program.getMemory().getInt(a);
             if (word >>> 26 != 0xf || (word & 0xffff) == high) continue;
-            boolean code = program.getListing().getInstructionAt(a) != null;
-            program.getListing().clearCodeUnits(a, a.add(3), false);
+            Instruction in = program.getListing().getInstructionAt(a);
+            // clearing a delay slot clears its branch too, so both are disassembled again
+            Address from = in != null && in.isInDelaySlot() ? a.subtract(4) : a;
+            program.getListing().clearCodeUnits(from, a.add(3), false);
             program.getMemory().setInt(a, word & 0xffff0000 | (int) high);
-            if (code) new DisassembleCommand(a, new AddressSet(a, a.add(3)), false).applyTo(program, monitor);
+            if (in != null) new DisassembleCommand(from, new AddressSet(from, a.add(3)), false).applyTo(program, monitor);
         }
     }
 
