@@ -36,10 +36,11 @@ def owned(lay, rel):
     return rel == rust + "/Cargo.toml" or (os.path.dirname(rel) == rust + "/src" and rel.endswith(".rs"))
 
 
-def render(repo, profile=None):
+def render(repo, profile=None, page_sources=True):
     """Return ({relative path: text}, [errors]) for the whole repo.
 
-    profile is "public" or "internal"; default is the repo's setting."""
+    profile is "public" or "internal"; default is the repo's setting. page_sources=False renders
+    the public reference pages without the sources the exports withhold, for the leak check."""
     profile = profile or repo.profile
     lay = repo.layout
     new_layout = lay.defs_mode == "new"
@@ -62,7 +63,9 @@ def render(repo, profile=None):
             files[lay.gen_file("py", name)] = gen_py.gen_py(m, src)
             files[lay.gen_file("json", name)] = gen_json.gen_json(m, src, profile)
             files[lay.gen_file("xml", name)] = gen_genxml.gen_genxml(m, src)
-            files[lay.doc_file(unit)] = gen_docs.gen_docs(m, src, profile, banner_first=new_layout)
+            # The page sits beside its public source, so withholding a `from` there hides nothing.
+            page = m if profile == "internal" or not page_sources else publish_profile(unit.model, withhold=False)
+            files[lay.doc_file(unit)] = gen_docs.gen_docs(page, src, profile, banner_first=new_layout)
             legacy = m["c"].get("legacy_header")
             if legacy and forwarding:
                 if legacy in files:

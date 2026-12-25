@@ -42,15 +42,17 @@ class GenTest(RepoTest):
     def test_output_is_deterministic(self):
         self.assertEqual(self.render()[1], self.render()[1])
 
-    def test_profile_controls_sources(self):
+    def test_profile_controls_sources_in_exports_not_the_page(self):
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "driver readings"')
-        self.assertNotIn("driver readings", self.render("public")[1]["gen/docs/uart.md"])
-        self.assertIn("driver readings", self.render("internal")[1]["gen/docs/uart.md"])
+        public = self.render("public")[1]
+        self.assertNotIn("driver readings", public["gen/c/uart.h"])
+        self.assertIn("driver readings", public["gen/docs/uart.md"])
+        self.assertIn("driver readings", self.render("internal")[1]["gen/c/uart.h"])
 
     def test_repo_setting_chooses_the_profile(self):
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "driver readings"')
         self.edit("defs/check.toml", "[gen]\n", '[gen]\nprofile = "internal"\n')
-        self.assertIn("driver readings", self.render()[1]["gen/docs/uart.md"])
+        self.assertIn("driver readings", self.render()[1]["gen/c/uart.h"])
 
     def test_crate_name_is_required_and_set(self):
         self.assertIn('name = "mini-defs"', self.render()[1]["gen/rust/Cargo.toml"])

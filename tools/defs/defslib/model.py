@@ -185,18 +185,26 @@ def last_unit(u, r):
     return r["offset"] + (r["count"] - 1) * r["stride"]
 
 
-def publish_profile(u):
+def publish_profile(u, withhold=True):
     """What a public output may carry: no notes, and `from` text only when it
     starts with one of the unit's public_from prefixes. A withheld `from` is set to None, not
-    removed, so the item does not fall back to a public `from` on its register or file."""
+    removed, so the item does not fall back to a public `from` on its register or file.
+    withhold=False keeps every `from`, for the reference page beside the source that holds them."""
     u = copy.deepcopy(u)
 
     def clean(node):
         node["notes"] = ""
+        if not withhold:
+            return
         if node.get("from") and not is_public(u, node["from"]):
             node["from"] = None
         if node.get("reset_from") and not is_public(u, node["reset_from"]):
             node.pop("reset_from")
+
+    def clean_value(ev):
+        if withhold:
+            if ev.get("from") and not is_public(u, ev["from"]):
+                ev["from"] = None
     clean(u)
     for sect in ("registers", "words", "constants"):
         for x in u[sect].values():
@@ -204,10 +212,8 @@ def publish_profile(u):
             for f in x.get("fields", {}).values():
                 clean(f)
                 for ev in (f.get("enums") or {}).values():
-                    if ev.get("from") and not is_public(u, ev["from"]):
-                        ev["from"] = None
+                    clean_value(ev)
     for e in u["enums"].values():
         for ev in e["values"].values():
-            if ev.get("from") and not is_public(u, ev["from"]):
-                ev["from"] = None
+            clean_value(ev)
     return u

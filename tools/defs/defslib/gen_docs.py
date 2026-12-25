@@ -2,7 +2,7 @@
 
 Every register, word, field, enum value and constant appears with its grade and
 source. The internal profile adds each item's notes; the public one leaves out
-notes and any source that is not in public_from.
+notes.
 """
 from .genutil import banner
 from .model import GRADES, block_of, eff_from, enum_values

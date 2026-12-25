@@ -342,7 +342,8 @@ def run_checks(repo, verbose=False, fresh=True, only=None, siblings=True, siblin
         for e in errs:
             rep.fail("generate", e)
         return 1, run
-    pub = files if repo.profile == "public" else gen.render(repo, "public")[0]
+    # The reference pages print the sources registers.toml already publishes, so the export rules skip them.
+    pub = gen.render(repo, "public", page_sources=False)[0]
     run.files = files
 
     # 3. context shared with the old checks
