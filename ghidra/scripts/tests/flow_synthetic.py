@@ -18,10 +18,19 @@ ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6
 TAIL, BACK = BASE + 0x740, BASE + 0x780
 LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 SLOT = BASE + 0x210
+BRANCHER, BRANCHED = BASE + 0x40, BASE + 0x60
 
 
 def build():
     im = Image()
+    im.function(BRANCHER)                                  # branches into another function with the pointer in t0
+    im.addu(T0, A1, ZERO)
+    im.word(i_type(5, A0, ZERO, (BRANCHED - (im.pc + 4)) >> 2))
+    im.nop()
+    im.ret()
+    im.function(BRANCHED)
+    im.sw(ZERO, T0, 4, None, rec=False)
+    im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
     im.sw(ZERO, S0, 0x10, DEVICE + 0x10, rec=False)        # a constant store
@@ -164,7 +173,8 @@ def build():
 
 
 # (address, width, value, grade, how)
-WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
+WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
+        (DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x100, 4, '0x1|0x2', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x28'),
         (DEVICE + 0x104, 4, '0x0', 'inferred', 'absolute'),
@@ -194,11 +204,12 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
         f.write('argument\tFUN_%x\ta1\tregs\t64\n' % CALLER)
+        f.write('argument\tFUN_%x\ta1\tregs\t96\n' % BRANCHER)
         f.write('gp\t%d\n' % (POOL | 0xffffffff00000000))
         f.write('field\t(?:FUN_%x)\t656\t4\tfield\t0\n' % RULES)
         f.write('global\t.lit8\t8\t\tglobal\t0\n')

@@ -96,7 +96,8 @@ public final class ReAccessWalk {
     private static final int DERIVE_ROUNDS = 4;
 
     /** Adds to seeds the window pointers that functions pass and return: an argument register every direct call
-     *  site of a callee fills with the same window and offset, and a v0 every return of a function agrees on. */
+     *  site of a callee fills with the same window and offset (or any register, at a branch into it), and a v0
+     *  every return of a function agrees on. */
     public static void derive(Program program, ReBlockEval.Seeds seeds, TaskMonitor monitor) throws Exception {
         if (seeds.arguments.isEmpty() && seeds.returns.isEmpty() && seeds.fields.isEmpty() && seeds.globals.isEmpty()
             && seeds.chains.isEmpty()) return;
@@ -121,6 +122,12 @@ public final class ReAccessWalk {
                         if (g == null) return;
                         for (int i = 0; i < 8; i++)
                             calls.computeIfAbsent(g.getName() + " a" + i, k -> new ArrayList<>()).add(pointer(eval.register("a" + i)));
+                    }
+
+                    @Override
+                    public void jump(Function g) {
+                        eval.pointers().forEach((r, v) ->
+                            calls.computeIfAbsent(g.getName() + " " + r, k -> new ArrayList<>()).add(pointer(v)));
                     }
 
                     @Override

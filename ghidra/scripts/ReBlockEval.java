@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 public final class ReBlockEval {
@@ -56,6 +57,8 @@ public final class ReBlockEval {
         default void call(Address site, Address direct, Val target) {}
         /** A BRANCH out of the function to the entry of another one. */
         default void tail(Address site, Address target) {}
+        /** A block ends by branching into another function: the registers, pointers included, go with it. */
+        default void jump(Function target) {}
         /** An operation that meets a loaded value with a constant: op is and, or, xor, shl, shr, sar, add, sub, mul, eq, ne,
          *  lt, le, gt, ge, ltu, leu, gtu or geu (value OP constant), loads the sites of the loads the value came from. */
         default void use(Address site, String op, long constant, Set<Long> loads) {}
@@ -283,7 +286,15 @@ public final class ReBlockEval {
                 });
         // A block no path reaches (an unresolved switch case) starts from nothing.
         for (block = 0; block < n; block++)
-            if (starts.get(block) < plain || in.get(block) != null) run(f, code, starts, block, in.get(block), l);
+            if (starts.get(block) < plain || in.get(block) != null) {
+                run(f, code, starts, block, in.get(block), l);
+                Instruction last = code.get((block + 1 < n ? starts.get(block + 1) : code.size()) - 1);
+                if (!last.getFlowType().isJump()) continue;
+                for (Address a : last.getFlows()) {
+                    Function g = program.getFunctionManager().getFunctionAt(a);
+                    if (g != null && !g.equals(f) && !f.getBody().contains(a)) l.jump(g);
+                }
+            }
         this.seeds = null;
     }
 
@@ -329,6 +340,18 @@ public final class ReBlockEval {
         Val val = new Val(false, false, offset, -1, false, NONE);
         val.window = window;
         write(v, val, false);
+    }
+
+    /** The registers holding a window pointer at this point of the walk, by name. */
+    public Map<String, Val> pointers() {
+        Map<String, Val> out = new TreeMap<>();
+        for (Slot s : state.values()) {
+            if (s.val.window == null || internal(s.val.window)) continue;
+            Register r = s.space.equals("register") ? program.getRegister(
+                program.getAddressFactory().getAddressSpace("register").getAddress(s.offset), s.size) : null;
+            if (r != null) out.put(r.getName(), s.val);
+        }
+        return out;
     }
 
     /** What is known of a register at this point of the walk. */
