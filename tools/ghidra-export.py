@@ -710,6 +710,10 @@ def write_xref(job, out, window):
         path = job / name
         return [json.loads(l) for l in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
 
+    # a script that threw wrote nothing: empty tables would read as a binary with no accesses
+    if not (job / 'xref-functions.jsonl').is_file():
+        die('--xref: ReXrefExport.java wrote no records; its error is in the headless log')
+
     def pub(v):
         n = int(v, 16)
         return hex(n - window) if window and n & window == window else v
