@@ -20,6 +20,7 @@ LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 SLOT = BASE + 0x210
 BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
 SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
+DEAD = BASE + 0x2c0
 
 
 def build():
@@ -56,6 +57,15 @@ def build():
     im.word(i_type(1, ZERO, 3, (LEAF - (im.pc + 4)) >> 2))
     im.nop()
     im.sw(ZERO, S0, 0x32c, None, rec=False)
+    im.ret()
+    im.function(DEAD)                                      # a packet in code only Ghidra's fall-through reaches
+    im.word(i_type(1, ZERO, 3, (LEAF - (im.pc + 4)) >> 2))
+    im.nop()
+    im.lui(T0, 1)
+    im.addiu(T0, T0, 0x10)
+    im.sw(T0, A0, 0, None, rec=False)
+    im.sw(ZERO, A0, 4, None, rec=False)
+    im.addiu(A0, A0, 8)
     im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
@@ -225,7 +235,7 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
-CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
+CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
 
 
 def write(out):
@@ -233,7 +243,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
@@ -263,7 +273,7 @@ def check(out):
     want = [('' if a is None else hexa(a), w, v, g, h) for a, w, v, g, h in WANT]
     passed = sorted({r['how'] for r in rows('xref-sites.jsonl') if r['kind'] == 'pass'})
     cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
-               r['function'] == hexa(STREAM)]
+               r['function'] in (hexa(DEAD), hexa(STREAM))]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
     slot = [r['address'] for r in rows('xref-sites.jsonl') if r['site'] == hexa(LIKELY + 8)]
     if slot != [hexa(DEVICE + 0x300)]:
@@ -272,10 +282,10 @@ def check(out):
     if not any(p.startswith('FUN_%x regs ' % SINK) for p in passed):
         print('FAIL flow passes %s' % passed)
         return 1
-    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 5}:
+    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 5, hexa(DEAD): 2}:
         print('FAIL flow\n  got  %s %s %s\n  want %s %s' % (got, cursors, unplaced, want, CURSORS))
         return 1
-    print('PASS flow: %d stores, 11 unplaced' % len(got))
+    print('PASS flow: %d stores, 13 unplaced' % len(got))
     return 0
 
 

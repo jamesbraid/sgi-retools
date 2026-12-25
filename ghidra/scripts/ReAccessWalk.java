@@ -87,7 +87,7 @@ public final class ReAccessWalk {
         List<Access> out = walk(program, f, seeds, unplaced);
         // A delay slot that is also a branch target is walked twice, often to the same record.
         Set<String> seen = new HashSet<>();
-        out.removeIf(x -> !seen.add(x.site + " " + x.address + " " + x.window + " " + x.width + " " + x.op + " " + x.value));
+        out.removeIf(x -> !seen.add(x.site + " " + x.address + " " + x.window + " " + x.width + " " + x.op + " " + x.addressing + " " + x.value));
         for (Access x : out)
             x.block = x.window.isEmpty() && block.contains(x.site + " " + x.address + " " + x.width + " " + x.value);
         return out;
@@ -310,6 +310,13 @@ public final class ReAccessWalk {
             }
         };
         if (flow) eval.walkFlow(f, seeds, listener); else eval.walk(f, listener);
+        // A store's block can be walked before the block that steps its pointer, so the step is read at the end.
+        out.replaceAll(x -> {
+            if (!x.op.equals("cursor")) return x;
+            String[] at = x.addressing.split(" ");
+            at[1] = Long.toString(eval.streamEnd(ReBlockEval.STREAM + Long.toHexString(x.address)));
+            return new Access(x.site, x.function, x.address, 0, x.width, x.op, String.join(" ", at), null, null, x.value, x.uses);
+        });
         return out;
     }
 
