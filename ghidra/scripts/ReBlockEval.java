@@ -95,6 +95,7 @@ public final class ReBlockEval {
     public static final String STACK = "$sp";
     /** A window named with $ is the walk's own: the stack, a step of a record chain or a stored-through pointer. */
     public static final String STREAM = "$pk:";
+    private static final int LATEST_STATES = 8;
 
     public static boolean internal(String window) {
         return window != null && window.startsWith("$");
@@ -248,6 +249,7 @@ public final class ReBlockEval {
         List<Map<Integer, Map<String, Slot>>> edges = new ArrayList<>();
         for (int k = 0; k < n; k++) edges.add(new TreeMap<>());
         edges.get(0).put(-1, in.get(0));
+        int[] changes = new int[n];
         TreeSet<Integer> work = new TreeSet<>();
         work.add(0);
         Listener quiet = new Listener() {};
@@ -263,6 +265,8 @@ public final class ReBlockEval {
                     edges.get(s).put(k, new HashMap<>(from));
                     Map<String, Slot> merged = null;
                     for (Map<String, Slot> e : edges.get(s).values()) merged = merged == null ? new HashMap<>(e) : meet(merged, e);
+                    // A block still changing only loses values from here on, so the walk ends.
+                    if (old != null && ++changes[s] > LATEST_STATES) merged = meet(old, merged);
                     if (old == null) early.set(s, merged);
                     if (old == null || !same(old, merged)) {
                         in.set(s, merged);
