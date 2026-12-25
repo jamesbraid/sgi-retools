@@ -196,6 +196,7 @@ def publish_profile(u, withhold=True):
         node["notes"] = ""
         if not withhold:
             return
+        node.pop("cite", None)
         if node.get("from") and not is_public(u, node["from"]):
             node["from"] = None
         if node.get("reset_from") and not is_public(u, node["reset_from"]):
@@ -203,6 +204,7 @@ def publish_profile(u, withhold=True):
 
     def clean_value(ev):
         if withhold:
+            ev.pop("cite", None)
             if ev.get("from") and not is_public(u, ev["from"]):
                 ev["from"] = None
     clean(u)

@@ -69,6 +69,17 @@ class GenDocsTest(RepoTest):
         self.assertIn("private reading", gen_docs.gen_docs(m, "defs/uart.toml", "internal"))
         self.assertNotIn("private reading", gen_docs.gen_docs(publish_profile(m), "defs/uart.toml", "public"))
 
+    def test_cite_reaches_the_page_and_no_export(self):
+        self.edit("defs/uart.toml", 'from = "fixture notes (status page)"',
+                  'from = "fixture notes (status page)"\ncite = "os 1.2 drv.o 0x40"')
+        page = publish_profile(self.unit(), withhold=False)
+        row = [l for l in gen_docs.gen_docs(page, "defs/uart.toml").splitlines() if l.startswith("| `status`")][0]
+        self.assertIn("fixture notes (status page); os 1.2 drv.o 0x40", row)
+        from defslib import gen_c, gen_json
+        m = publish_profile(self.unit())
+        self.assertNotIn("drv.o", gen_c.gen_c(m, "defs/uart.toml")[0])
+        self.assertNotIn("drv.o", gen_json.gen_json(m, "defs/uart.toml"))
+
     def test_private_sources_only_in_the_internal_profile(self):
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "driver readings"')
         m = self.unit()

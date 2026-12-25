@@ -142,10 +142,10 @@ TEXT = Str()
 SOURCE = Str(minlen=1)
 NAME_SOURCE = Choice(*NAME_SOURCES)
 
-ENUM_VALUE = Obj({"value": UINT, "grade": GRADE, "from": SOURCE, "doc": TEXT}, required=("value", "grade"))
+ENUM_VALUE = Obj({"value": UINT, "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT}, required=("value", "grade"))
 ENUM_VALUES = Map(RE_LABEL.pattern, ENUM_VALUE, "enum label")
 FIELD = Obj({
-    "bits": Arr(UINT, 2, 2), "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT,
+    "bits": Arr(UINT, 2, 2), "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "notes": TEXT,
     "enum": Str(RE_LABEL.pattern), "enums": ENUM_VALUES,
 }, required=("bits", "grade"))
 FIELDS = Map(RE_REG.pattern, FIELD, "field name")
@@ -159,15 +159,15 @@ REGISTER = Obj({
     "count": Int(1), "stride": Int(1), "space": Str(RE_REG.pattern),
     "reset": Any(UINT, Choice("unknown")), "reset_grade": GRADE, "reset_from": SOURCE, "read_effect": Choice(*READ_EFFECTS),
     "ro": UINT, "w1c": UINT, "cor": UINT, "rsvd": UINT,
-    "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT, "fields": FIELDS, "tests": TESTS,
+    "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "notes": TEXT, "fields": FIELDS, "tests": TESTS,
     "name_source": NAME_SOURCE, "name_cite": SOURCE,
 }, required=("offset", "access", "width", "grade"))
 WORD = Obj({
-    "width": Int(0, (8, 16, 32, 64)), "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT,
+    "width": Int(0, (8, 16, 32, 64)), "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "notes": TEXT,
     "type_name": TEXT, "fields": FIELDS, "tests": TESTS, "name_source": NAME_SOURCE, "name_cite": SOURCE,
 }, required=("width", "grade"))
 CONSTANT = Obj({
-    "value": UINT, "grade": GRADE, "from": SOURCE, "doc": TEXT, "count": Int(2), "stride": Int(1),
+    "value": UINT, "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "count": Int(2), "stride": Int(1),
     "macro": Str(r"^[A-Za-z_][A-Za-z0-9_]*$"),
 }, required=("value", "grade"))
 C_OPTIONS = Obj({
@@ -191,7 +191,7 @@ UNIT = Obj({
 
 # A revision overlay: defs/<unit>.<rev>.toml. `import` defaults to <unit>.
 PATCH_PROPS = Obj({
-    "grade": GRADE, "from": SOURCE, "doc": TEXT, "notes": TEXT, "title": TEXT,
+    "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "notes": TEXT, "title": TEXT,
     "offset": UINT, "access": Choice(*ACCESS), "width": Int(0, (8, 16, 32, 64)), "count": Int(1),
     "stride": Int(1), "space": Str(RE_REG.pattern), "reset": Any(UINT, Choice("unknown")),
     "reset_grade": GRADE, "reset_from": SOURCE, "read_effect": Choice(*READ_EFFECTS), "ro": UINT, "w1c": UINT, "cor": UINT, "rsvd": UINT, "bits": Arr(UINT, 2, 2), "value": UINT, "enum": Str(RE_LABEL.pattern), "type_name": TEXT,

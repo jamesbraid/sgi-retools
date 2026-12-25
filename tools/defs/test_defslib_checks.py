@@ -84,6 +84,13 @@ class ChecksTest(RepoTest):
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_shipped_binary_cite_passes(self):
+        self.edit("defs/uart.toml", 'from = "fixture notes (status page)"',
+                  'from = "fixture notes (status page)"\ncite = "OS 6.5.30 IP32 drv.o at 0x18cc"')
+        self.generate()
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_internal_profile_still_checks_the_public_rendering(self):
         self.edit("defs/check.toml", "[gen]\n", '[gen]\nprofile = "internal"\n')
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "libfoo.so"')

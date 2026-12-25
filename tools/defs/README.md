@@ -104,6 +104,8 @@ count = 1                           # array of registers; stride defaults to the
 space = "hq"                        # default: the unit's own default space
 grade = "established"
 from = "vendor register guide p.12" # only when it differs from the file's
+# cite = "OS 1.0 drv.o 0x1f0"       # where a shipped binary shows it; only the reference page prints it,
+#                                   # so it may name objects, releases and addresses the exports must not
 doc = "Prose for the reference page and the C comment."
 
 [registers.ctl.fields]

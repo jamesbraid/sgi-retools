@@ -39,8 +39,13 @@ def _fields_table(u, x):
         vals = ", ".join("%s=%d" % (lab, v["value"]) for lab, v in ev.items())
         if f.get("enum"):
             vals = "%s (%s)" % (f["enum"], vals) if vals else f["enum"]
-        rows.append([bits, "`%s`" % fn, f["grade"], vals, eff_from(u, f, x) or "", f.get("doc", "")])
+        rows.append([bits, "`%s`" % fn, f["grade"], vals, _src(u, f, x), f.get("doc", "")])
     return _table(["Bits", "Field", "Grade", "Values", "Source", "Description"], rows)
+
+
+def _src(u, node, parent=None):
+    """Source cell: the published `from`, then the item's `cite`, which only this page carries."""
+    return "; ".join(x for x in (eff_from(u, node, parent), node.get("cite")) if x)
 
 
 def _note(node):
@@ -82,7 +87,7 @@ def gen_docs(u, src, profile="public", banner_first=False):
         for n, r in u["registers"].items():
             rows.append(["`%s`" % n, _hex(r["offset"]), r["access"], r["width"], r["count"] if r["count"] > 1 else "",
                          r["space"] or "", _reset_cell(r), r["grade"],
-                         eff_from(u, r) or ""])
+                         _src(u, r)])
         out += _table(["Register", "Offset", "Access", "Width", "Count", "Space", "Reset", "Grade", "Source"], rows)
         out.append("")
         for n, r in u["registers"].items():
@@ -97,7 +102,7 @@ def gen_docs(u, src, profile="public", banner_first=False):
     if u["words"]:
         out += ["## Words", ""]
         out += _table(["Word", "Width", "Grade", "Source"],
-                      [["`%s`" % n, w["width"], w["grade"], eff_from(u, w) or ""] for n, w in u["words"].items()])
+                      [["`%s`" % n, w["width"], w["grade"], _src(u, w)] for n, w in u["words"].items()])
         out.append("")
         for n, w in u["words"].items():
             out += ["### Word `%s`%s" % (n, " (%s)" % w["type_name"] if w.get("type_name") else ""), ""]
@@ -113,7 +118,7 @@ def gen_docs(u, src, profile="public", banner_first=False):
             if e.get("doc"):
                 out += [e["doc"].strip(), ""]
             out += _table(["Label", "Value", "Grade", "Source"],
-                          [["`%s`" % lab, v["value"], v["grade"], (v.get("from") if "from" in v else u.get("from")) or ""] for lab, v in e["values"].items()])
+                          [["`%s`" % lab, v["value"], v["grade"], "; ".join(x for x in ((v.get("from") if "from" in v else u.get("from")), v.get("cite")) if x)] for lab, v in e["values"].items()])
             out.append("")
     if u["constants"]:
         out += ["## Constants", ""]
@@ -122,7 +127,7 @@ def gen_docs(u, src, profile="public", banner_first=False):
             val = _hex(k["value"])
             if k.get("count", 1) > 1:
                 val += " + i * %d, i < %d" % (k.get("stride", 1), k["count"])
-            rows.append(["`%s`" % n, val, k["grade"], eff_from(u, k) or "", k.get("doc", "")])
+            rows.append(["`%s`" % n, val, k["grade"], _src(u, k), k.get("doc", "")])
         out += _table(["Constant", "Value", "Grade", "Source", "Description"], rows)
         out.append("")
     vecs = [(n, t) for sect in ("registers", "words") for n, x in u[sect].items() for t in x["tests"]]
