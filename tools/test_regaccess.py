@@ -136,13 +136,13 @@ def relocatable():
 
 @unittest.skipUnless(grade, 'no pyelftools here')
 class Preparing(unittest.TestCase):
-    def test_an_object_names_its_functions(self):
+    def test_an_object_names_its_functions_and_unrelocated_halves(self):
         data = relocatable()
         with tempfile.NamedTemporaryFile() as f:
             f.write(data)
             f.flush()
             lines = regaccess.elf_seeds(data, None, f.name)
-        self.assertEqual(lines, [('function', '.text', '0', 'f'), ('fill',)])
+        self.assertEqual(lines, [('hi16', '.text', '0', 'g', '4'), ('function', '.text', '0', 'f'), ('fill',)])
 
 
 class Seeds(unittest.TestCase):

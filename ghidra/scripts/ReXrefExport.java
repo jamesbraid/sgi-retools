@@ -52,7 +52,7 @@ public class ReXrefExport extends GhidraScript {
         long start = System.currentTimeMillis();
         String dir = getScriptArgs()[0];
         ReBlockEval.Seeds seeds = new ReBlockEval.Seeds();
-        List<String[]> functions = new ArrayList<>();
+        List<String[]> hi16 = new ArrayList<>(), functions = new ArrayList<>();
         boolean fill = false;
         if (getScriptArgs().length > 1)
             for (String line : Files.readAllLines(Paths.get(getScriptArgs()[1]))) {
@@ -69,8 +69,8 @@ public class ReXrefExport extends GhidraScript {
                     fill = true;
                     continue;
                 }
-                if (c[0].equals("function")) {
-                    functions.add(Arrays.copyOfRange(c, 1, c.length));
+                if (c[0].equals("hi16") || c[0].equals("function")) {
+                    (c[0].equals("hi16") ? hi16 : functions).add(Arrays.copyOfRange(c, 1, c.length));
                     continue;
                 }
                 if (c[0].equals("streams")) {
@@ -83,6 +83,7 @@ public class ReXrefExport extends GhidraScript {
                 if (to == null) throw new IllegalArgumentException("unknown seed: " + line);
                 to.add(Arrays.copyOfRange(c, 1, c.length));
             }
+        RePrepare.hi16(currentProgram, hi16, monitor);
         RePrepare.functions(currentProgram, functions, monitor);
         if (fill) RePrepare.fill(currentProgram, monitor);
         List<ReCallWalk.Call> calls = ReCallWalk.walk(currentProgram, monitor);

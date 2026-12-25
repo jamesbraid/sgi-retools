@@ -367,7 +367,8 @@ def plan(a, root):
 
 
 def elf_seeds(data, img, path):
-    """Seed lines that make Ghidra see an ELF as the inventory does: its functions and the rest of its code."""
+    """Seed lines that make Ghidra see an ELF as the inventory does: its functions, the rest of its code,
+    and the address halves it leaves unrelocated."""
     from elftools.elf.elffile import ELFFile
     import inventory as inv
     elf = ELFFile(io.BytesIO(data))
@@ -375,6 +376,17 @@ def elf_seeds(data, img, path):
     if elf['e_machine'] != 'EM_MIPS':
         return out
     relocatable = elf['e_type'] == 'ET_REL'
+    for sec in elf.iter_sections():
+        if not relocatable or sec['sh_type'] != 'SHT_RELA' or not sec.name.startswith('.rela.text'):
+            continue
+        symbols = elf.get_section(sec['sh_link'])
+        for r in sec.iter_relocations():
+            if r['r_info_type'] != 5:      # R_MIPS_HI16
+                continue
+            sym = symbols.get_symbol(r['r_info_sym'])
+            name = sym.name or (elf.get_section(sym['st_shndx']).name if isinstance(sym['st_shndx'], int) else '')
+            if name:
+                out.append(('hi16', sec.name[len('.rela'):], str(r['r_offset']), name, str(r['r_addend'])))
     functions, _ = inv.functions_of(img or {'group': {}, 'data': data}, inv.elf_of(data), path)
     for name, (section, address, *_) in sorted(functions.items(), key=lambda kv: (kv[1][0], kv[1][1] or 0, kv[0])):
         sec = elf.get_section_by_name(section) if section else None
