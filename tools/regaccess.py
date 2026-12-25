@@ -9,7 +9,9 @@ PROM with `-- --flat --load ADDR`, or `-- --sgi-prom MANIFEST`) the rows go to s
 
 One JSON object per access, after a meta row with the counts:
     binary, sha256, function, name, site   where; function is its entry address
-    access                                 r, w or rw (one instruction sequence reading, changing and writing)
+    access                                 r, w, rw (one instruction sequence reading, changing and writing) or
+                                           packet (named by a command header stored into a buffer)
+    decoder                                the config's decoder or packet rule that named a further register
     width                                  bytes
     address, physical                      as the code forms it; empty for a mapping-relative access
     how       absolute      built from constants in the function
