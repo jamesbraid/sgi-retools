@@ -134,8 +134,10 @@ public final class ReAccessWalk {
             for (Map<String, List<String>> calls : passed.values())
                 calls.forEach((k, v) -> at.computeIfAbsent(k, x -> new HashSet<>()).addAll(v));
             Set<String> next = new TreeSet<>();
+            // A caller whose argument is not a window pointer says nothing about the others.
             at.forEach((k, v) -> {
-                if (v.size() == 1 && !v.iterator().next().isEmpty()) next.add("a " + k + " " + v.iterator().next());
+                v.remove("");
+                if (v.size() == 1) next.add("a " + k + " " + v.iterator().next());
             });
             returned.forEach((k, v) -> next.add("r " + k + " " + v));
             Set<String> changed = new HashSet<>();
@@ -235,6 +237,14 @@ public final class ReAccessWalk {
             @Override
             public void call(Address site, Address direct, ReBlockEval.Val target) {
                 if (!flow || eval.callee() == null) return;
+                if (seeds.passes && direct != null)
+                    for (int i = 0; i < 8; i++) {
+                        ReBlockEval.Val v = eval.register("a" + i);
+                        String to = pointer(v);
+                        if (!to.isEmpty())
+                            out.add(new Access(site, f.getEntryPoint(), i, 0, 0, "pass", eval.callee() + " " + to,
+                                null, null, "", new ArrayList<>()));
+                    }
                 for (String[] rule : seeds.accessors) {
                     if (!eval.callee().matches(rule[0])) continue;
                     String op = rule[3].equals("r") ? "load" : "store";

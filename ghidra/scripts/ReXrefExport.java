@@ -10,8 +10,8 @@
 // Accesses come from the flow walk: grade established when the block walk alone finds the record, else inferred.
 // Args: DIRECTORY [SEEDS]   SEEDS: tab-separated window pointer sources and rules, the fields of each line as
 //                           ReBlockEval.Seeds documents them: argument, return, field, global, chain, accessor,
-//                           "literal BLOCK", "gp DECIMAL", "streams" (add cursor rows for command streams)
-//                           or RePrepare's lines
+//                           "literal BLOCK", "gp DECIMAL", "streams" (add cursor rows for command streams),
+//                           "passes" (add rows for window pointers passed to calls) or RePrepare's lines
 // @category RE
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -65,6 +65,10 @@ public class ReXrefExport extends GhidraScript {
                     seeds.literals.add(c[1]);
                     continue;
                 }
+                if (c[0].equals("passes")) {
+                    seeds.passes = true;
+                    continue;
+                }
                 if (c[0].equals("fill")) {
                     fill = true;
                     continue;
@@ -103,7 +107,7 @@ public class ReXrefExport extends GhidraScript {
         Map<Long, Set<Long>> callers = new HashMap<>(), callees = new HashMap<>();
         Map<Long, String> hardware = new HashMap<>();
         for (ReAccessWalk.Access x : accesses)
-            if (!x.op.equals("cursor")) hardware.put(x.function.getOffset(), "access");
+            if (!x.op.equals("cursor") && !x.op.equals("pass")) hardware.put(x.function.getOffset(), "access");
         for (ReCallWalk.Call c : calls) {
             if (c.target == null) continue;
             long from = c.function.getOffset(), to = c.target.getOffset();
@@ -136,7 +140,7 @@ public class ReXrefExport extends GhidraScript {
         try (PrintWriter out = new PrintWriter(Paths.get(dir, "xref-sites.jsonl").toFile(), "UTF-8")) {
             for (ReAccessWalk.Access x : accesses) {
                 Map<String, Object> row = new LinkedHashMap<>();
-                if (x.op.equals("cursor")) {
+                if (x.op.equals("cursor") || x.op.equals("pass")) {
                     row.put("function", hex(x.function));
                     row.put("site", hex(x.site));
                     row.put("kind", x.op);
@@ -144,7 +148,7 @@ public class ReXrefExport extends GhidraScript {
                     row.put("width", x.width);
                     row.put("value", x.value);
                     row.put("grade", "inferred");
-                    row.put("how", x.addressing);   // position, stream end, displacement
+                    row.put("how", x.addressing);   // cursor: position, end, displacement; pass: callee, window, offset
                     out.println(gson.toJson(row));
                     sites++;
                     continue;

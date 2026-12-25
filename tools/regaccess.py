@@ -12,6 +12,7 @@ One JSON object per access, after a meta row with the counts:
     access                                 r, w, rw (one instruction sequence reading, changing and writing) or
                                            packet (named by a command header stored into a buffer)
     decoder                                the config's decoder or packet rule that named a further register
+    callers                                on a mapping row: the calls that pass this function a pointer into its window
     width                                  bytes
     address, physical                      as the code forms it; empty for a mapping-relative access
     how       absolute      built from constants in the function
@@ -295,14 +296,14 @@ def tsv(path):
         return list(csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE))
 
 
-def rows_of(directory, label, sha, names, path=None):
+def rows_of(directory, label, sha, names, path=None, callers=None):
     """(device access rows, counts) of one binary's xref tables."""
     counts = collections.Counter()
     functions = {f['entry']: f for f in tsv(os.path.join(directory, 'functions.tsv'))}
     counts['unplaced'] = sum(int(f['unplaced']) for f in functions.values())
     out, cursors, ids = [], [], (label, path or label)
     for s in tsv(os.path.join(directory, 'sites.tsv')):
-        if s['kind'] in ('call', 'cursor'):
+        if s['kind'] in ('call', 'cursor', 'pass'):
             if s['kind'] == 'cursor':
                 cursors.append(s)
             continue
@@ -311,6 +312,10 @@ def rows_of(directory, label, sha, names, path=None):
                'access': {'load': 'r', 'store': 'w', 'rmw': 'rw'}[s['kind']], 'width': int(s['width']),
                'address': s['address'], 'physical': s['physical'], 'how': s['how'], 'grade': s['grade'],
                'value': s['value'], 'uses': s['uses']}
+        if callers and row['how'].startswith('mapping '):
+            passed = callers.get((label, row['name'], row['how'].split()[1].rsplit('+', 1)[0]))
+            if passed:
+                row['callers'] = sorted(passed)
         found = names.classify(row, platform_of(label), ids)
         out += found
         counts['device' if found else 'memory'] += 1
@@ -469,10 +474,66 @@ def write_seeds(root, label, path, sha, gp=None, extra=()):
                       str(int(a['value_reg']) - 4) if 'value_reg' in a else '-', a['access'], str(a.get('width', 4))))
     if any(map(applies, cfg.get('packets', []))):
         lines.append(('streams',))
+    lines.append(('passes',))
     lines.extend(extra)
     os.makedirs(os.path.join(root, WORK, 'seeds'), exist_ok=True)
     with open(os.path.join(root, WORK, 'seeds', sha + '.tsv'), 'w', encoding='utf-8') as f:
         f.writelines('\t'.join(x) + '\n' for x in lines)
+
+
+def unit_of(label):
+    """The file a label's image came from: an archive's members are one unit, as in the inventory's replay."""
+    return label.split('(')[0]
+
+
+def passes_of(root, entries):
+    """(definitions, passes) from the walk's tables: per unit, function name to the plan entries defining it, and
+    (callee, argument) to the (window, offset, caller label, caller name) of every call that passes a pointer."""
+    defined = collections.defaultdict(list)
+    passes = collections.defaultdict(list)
+    for entry in entries:
+        path, label = entry[:2]
+        d = ghidra_dir(root, path[len('root/'):] if path.startswith('root/') else path)
+        if not os.path.isfile(os.path.join(d, 'sites.tsv')):
+            continue
+        names = {f['entry']: f['name'] for f in tsv(os.path.join(d, 'functions.tsv'))}
+        for name in filter(None, names.values()):
+            defined[unit_of(label), name].append(entry)
+        for s in tsv(os.path.join(d, 'sites.tsv')):
+            if s['kind'] == 'pass':
+                callee, window, offset = s['how'].split()
+                passes[unit_of(label), callee, int(s['address'], 16)].append(
+                    (window, offset, label, names.get(s['function']) or s['function']))
+    return defined, passes
+
+
+def plan_entries(root):
+    with open(os.path.join(root, WORK, 'plan.tsv'), encoding='utf-8') as f:
+        return [line.rstrip('\n').split('\t') for line in f]
+
+
+def link(a, root):
+    """Seed the arguments that only callers in other objects of a unit fill, and list the objects to walk again."""
+    entries = plan_entries(root)
+    defined, passes = passes_of(root, entries)
+    again = {}
+    for (unit, callee, reg), calls in sorted(passes.items()):
+        if len({c[0] for c in calls}) != 1 or len({c[1] for c in calls}) != 1:
+            continue
+        for entry in defined.get((unit, callee), []):
+            if all(c[2] == entry[1] for c in calls):
+                continue        # the walk of that object already saw them
+            line = 'argument\t\\Q%s\\E\ta%d\t%s\t%s\n' % (callee, reg, calls[0][0], calls[0][1])
+            path = os.path.join(root, WORK, 'seeds', entry[2] + '.tsv')
+            with open(path, encoding='utf-8') as f:
+                seeds = f.read()
+            if line not in seeds:
+                with open(path, 'a', encoding='utf-8') as f:
+                    f.write(line)
+                again[entry[1]] = entry
+    with open(os.path.join(root, WORK, 'rewalk.tsv'), 'w', encoding='utf-8') as f:
+        f.writelines('\t'.join(again[k]) + '\n' for k in sorted(again))
+    return 0
 
 
 def merge(a, root):
@@ -481,14 +542,19 @@ def merge(a, root):
     cfg = inventory_io.read_json(cfg_path) if os.path.isfile(cfg_path) else {}
     names = Names(root, cfg)
     rows, counts, failed = [], collections.Counter(), []
-    with open(os.path.join(root, WORK, 'plan.tsv'), encoding='utf-8') as f:
-        entries = [line.rstrip('\n').split('\t') for line in f]
+    entries = plan_entries(root)
+    defined, passes = passes_of(root, entries)
+    callers = collections.defaultdict(set)
+    for (unit, callee, _), calls in passes.items():
+        for entry in defined.get((unit, callee), []):
+            for window, _, label, name in calls:
+                callers[entry[1], callee, window].add('%s:%s' % (label, name))
     for path, label, sha, *_ in entries:
         d = ghidra_dir(root, path[len('root/'):] if path.startswith('root/') else path)
         if not os.path.isfile(os.path.join(d, 'sites.tsv')):
             failed.append(label)
             continue
-        got, c = rows_of(d, label, sha, names, path[len('root/'):] if path.startswith('root/') else path)
+        got, c = rows_of(d, label, sha, names, path[len('root/'):] if path.startswith('root/') else path, callers)
         rows += got
         counts.update(c)
     rows.sort(key=lambda r: (r['binary'], int(r['function'], 16), int(r['site'], 16), r.get('window', ''),
@@ -509,13 +575,13 @@ def merge(a, root):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('step', choices=('plan', 'merge'), help='re-run --regaccess runs both, with Ghidra between')
+    ap.add_argument('step', choices=('plan', 'link', 'merge'), help='re-run --regaccess runs them, with Ghidra between')
     ap.add_argument('objects', nargs='*')
     ap.add_argument('--only', action='append', default=[], metavar='GLOB', help='binary labels to walk')
     ap.add_argument('--out')
     ap.add_argument('--repo', default=os.environ.get('RETOOLS_WORKSPACE') or os.getcwd())
     a = ap.parse_args(argv)
-    return (plan if a.step == 'plan' else merge)(a, os.path.abspath(a.repo))
+    return {'plan': plan, 'link': link, 'merge': merge}[a.step](a, os.path.abspath(a.repo))
 
 
 if __name__ == '__main__':

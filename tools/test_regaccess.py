@@ -144,6 +144,28 @@ class Preparing(unittest.TestCase):
             lines = regaccess.elf_seeds(data, None, f.name)
         self.assertEqual(lines, [('hi16', '.text', '0', 'g', '4'), ('function', '.text', '0', 'f'), ('fill',)])
 
+    def test_a_pointer_passed_between_objects_is_seeded_and_walked_again(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, regaccess.WORK, 'seeds'))
+            entries = [('a.o', 'x.a(a.o)', 'aa', ''), ('b.o', 'x.a(b.o)', 'bb', '')]
+            with open(os.path.join(root, regaccess.WORK, 'plan.tsv'), 'w') as f:
+                f.writelines('\t'.join(e) + '\n' for e in entries)
+            for (path, _, sha, _), function, passed in zip(entries, ('caller', 'callee'), ('callee regs 16', None)):
+                open(os.path.join(root, regaccess.WORK, 'seeds', sha + '.tsv'), 'w').close()
+                d = regaccess.ghidra_dir(root, path)
+                os.makedirs(d)
+                with open(os.path.join(d, 'functions.tsv'), 'w') as f:
+                    f.write('entry\tname\tunplaced\n0x100\t%s\t0\n' % function)
+                with open(os.path.join(d, 'sites.tsv'), 'w') as f:
+                    f.write('function\tsite\tkind\taddress\tphysical\twidth\tvalue\tuses\tgrade\thow\n')
+                    if passed:
+                        f.write('0x100\t0x104\tpass\t0x0\t\t0\t\t\tinferred\t%s\n' % passed)
+            regaccess.link(None, root)
+            with open(os.path.join(root, regaccess.WORK, 'seeds', 'bb.tsv')) as f:
+                self.assertEqual(f.read(), 'argument\t\\Qcallee\\E\ta0\tregs\t16\n')
+            with open(os.path.join(root, regaccess.WORK, 'rewalk.tsv')) as f:
+                self.assertEqual(f.read().split('\t')[1], 'x.a(b.o)')
+
 
 class Seeds(unittest.TestCase):
     def test_a_binary_gets_the_rules_that_name_it(self):
@@ -162,8 +184,8 @@ class Seeds(unittest.TestCase):
             with open(os.path.join(seeds, 'c.tsv')) as f:
                 self.assertEqual([l.split('\t')[3] for l in f if l.startswith('field')], ['4', '8'])
             with open(os.path.join(seeds, 'a.tsv')) as f, open(os.path.join(seeds, 'b.tsv')) as g:
-                self.assertEqual(f.read(), 'gp\t5\nliteral\t.sdata\nargument\tf\ta0\tHUB\t0\nreturn\tg\tIOC3\t0\n')
-                self.assertEqual(g.read(), 'return\tg\tIOC3\t0\n')
+                self.assertEqual(f.read(), 'gp\t5\nliteral\t.sdata\nargument\tf\ta0\tHUB\t0\nreturn\tg\tIOC3\t0\npasses\n')
+                self.assertEqual(g.read(), 'return\tg\tIOC3\t0\npasses\n')
 
 
 @unittest.skipUnless(grade, 'no pyelftools here')

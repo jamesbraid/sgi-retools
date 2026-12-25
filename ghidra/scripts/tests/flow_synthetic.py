@@ -14,7 +14,7 @@ S0, GP, SP = 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
-ORPHAN, HIGH, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x6c0
+ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6c0
 
 
 def build():
@@ -106,6 +106,9 @@ def build():
     im.lui(T0, 0)
     im.sw(ZERO, T0, 0x308, None, rec=False)
     im.ret()
+    im.function(STRAY)                                     # a caller that says nothing about SINK's argument
+    im.jal(SINK)
+    im.ret()
     im.function(LOOP)                                      # an accessor in a loop: the first register is known
     im.addiu(S0, ZERO, 0)
     im.lui(S0, DEVICE >> 16)
@@ -152,7 +155,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, LOOP))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP))
                 + 'literals %s\n' % hexa(POOL))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
@@ -163,6 +166,7 @@ def write(out):
         f.write('chain\t0\t4\t64\t436\t8:chain:0\n')
         f.write('accessor\tFUN_%x\t0\t1\tw\t4\n' % ACCESS)
         f.write('streams\n')
+        f.write('passes\n')
         f.write('hi16\t-\t%d\t.lit8\t%d\n' % (HIGH, DEVICE - POOL))
         f.write('function\t-\t%d\tnamed_by_seed\n' % LEAF)
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
@@ -176,9 +180,13 @@ def check(out):
     got = [(r['address'], r['width'], r['value'], r['grade'], r['how']) for r in rows('xref-sites.jsonl')
            if r['kind'] == 'store']
     want = [('' if a is None else hexa(a), w, v, g, h) for a, w, v, g, h in WANT]
+    passed = sorted({r['how'] for r in rows('xref-sites.jsonl') if r['kind'] == 'pass'})
     cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
                r['function'] == hexa(STREAM)]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
+    if not any(p.startswith('FUN_%x regs ' % SINK) for p in passed):
+        print('FAIL flow passes %s' % passed)
+        return 1
     if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 3}:
         print('FAIL flow\n  got  %s %s %s\n  want %s %s' % (got, cursors, unplaced, want, CURSORS))
         return 1

@@ -123,16 +123,27 @@ if [ -n "$regaccess" ]; then
     export RE_NOTTY=1
     # shellcheck disable=SC2086
     "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py plan $planargs || exit $?
-    total=$(wc -l < "$workspace/.cache/regaccess/plan.tsv"); n=0
-    while IFS="$(printf '\t')" read -r path label sha options; do
-        n=$((n + 1)); printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
-        rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
-        # a binary Ghidra cannot read is listed as failed by the merge
-        # shellcheck disable=SC2086
-        "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
-            --seeds ".cache/regaccess/seeds/$sha.tsv" $options "$@" </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
-            tail -5 "$workspace/.cache/regaccess/last.log" >&2
-    done < "$workspace/.cache/regaccess/plan.tsv"
+    walk_list() {
+        total=$(wc -l < "$1"); n=0
+        while IFS="$(printf '\t')" read -r path label sha options; do
+            n=$((n + 1)); printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
+            rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
+            # a binary Ghidra cannot read is listed as failed by the merge
+            # shellcheck disable=SC2086
+            "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
+                --seeds ".cache/regaccess/seeds/$sha.tsv" $options $export_args </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
+                tail -5 "$workspace/.cache/regaccess/last.log" >&2
+        done < "$1"
+    }
+    export_args="$*"
+    walk_list "$workspace/.cache/regaccess/plan.tsv"
+    # a pointer passed between objects is known only once both are walked, and may then be passed on
+    for round in 1 2 3; do
+        "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py link || exit $?
+        [ -s "$workspace/.cache/regaccess/rewalk.tsv" ] || break
+        printf 're-run: regaccess round %d: walking callees of other objects again\n' "$round" >&2
+        walk_list "$workspace/.cache/regaccess/rewalk.tsv"
+    done
     # shellcheck disable=SC2086
     exec "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py merge $planargs
 fi

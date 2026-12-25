@@ -79,6 +79,8 @@ public final class ReBlockEval {
         public final List<String[]> chains = new ArrayList<>();
         /** function regex, address register, value register or -, r or w, width: a call that accesses a register. */
         public final List<String[]> accessors = new ArrayList<>();
+        /** Report the window pointers calls pass. */
+        public boolean passes;
         /** Follow each untraced pointer a routine stores through, for command streams. */
         public boolean streams;
         /** Blocks flagged writable that hold the compiler's constants, such as a kernel's .sdata. */
