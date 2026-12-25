@@ -69,10 +69,11 @@ public class IrixGp extends GhidraScript {
         }
         boolean relocatable = mem.getBlock(".got") == null;
         if (relocatable) {
+            // an object's only small data may be its .lit8, which the relocations name
+            if (gpFromRelocations()) return;
             MemoryBlock sd = mem.getBlock(".srdata");
             if (sd == null) sd = mem.getBlock(".sdata");
             if (sd == null) { println("IrixGp: no small-data block, nothing to set"); return; }
-            if (gpFromRelocations()) return;
             // Ghidra rewrites each gp-relative immediate (relocation against the
             // small-data block) assuming some gp it does not record. Every such
             // access lands in the block, so the smallest immediate is slot 0:
