@@ -253,8 +253,13 @@ shows software reaching it. The row format is at the top of `tools/regaccess.py`
 
 It is the `ReXrefExport.java` walk, so `--ghidra-export --xref` gives the same accesses as tables. Values are
 carried across a routine's blocks and its stack frame. Between routines only window pointers travel: an argument
-every direct call fills alike, and a value every return agrees on. Anything else that arrives in an argument is
+on which the calls that pass a window pointer agree, in the same object or another member of its archive (the
+row's `callers` names them), and a value every return agrees on. Anything else that arrives in an argument is
 unplaced or `?`. A loop whose offset is forgotten is placed by its first iteration.
+
+Before walking, repo mode gives Ghidra the functions the inventory knows from symbols, `.mdebug` and DWARF, makes
+functions over the executable code left, applies the `lui` relocations Ghidra skips in n32 objects, and loads
+MIPS firmware images flat at the config's address.
 
 The inventory config's `bases`, `gp_literals`, `aliases`, `accessors`, `decoders` and `packets` rules apply, read
 the same way as `inventory.py`'s own replay reads them. A `packets` row has access `packet`: a register named by a
