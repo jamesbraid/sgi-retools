@@ -247,18 +247,30 @@ public final class ReBlockEval {
         TreeSet<Integer> work = new TreeSet<>();
         work.add(0);
         Listener quiet = new Listener() {};
-        for (int rounds = 0; !work.isEmpty() && rounds < MAX_ROUNDS_PER_BLOCK * n; rounds++) {
-            int k = work.pollFirst();
-            run(f, code, starts, k, in.get(k), quiet);
-            for (int s : succ.get(k)) {
-                Map<String, Slot> old = in.get(s);
-                Map<String, Slot> from = notTaken != null && s == k + 1 ? notTaken : state;
-                Map<String, Slot> merged = old == null ? new HashMap<>(from) : meet(old, from);
-                if (old == null) early.set(s, merged);
-                if (old == null || !same(old, merged)) {
-                    in.set(s, merged);
-                    work.add(s);
+        boolean[] entered = new boolean[n];     // reached from the entry, which what follows leaves alone
+        for (boolean fromEntry = true; !work.isEmpty(); fromEntry = false) {
+            for (int rounds = 0; !work.isEmpty() && rounds < MAX_ROUNDS_PER_BLOCK * n; rounds++) {
+                int k = work.pollFirst();
+                run(f, code, starts, k, in.get(k), quiet);
+                for (int s : succ.get(k)) {
+                    if (entered[s]) continue;
+                    Map<String, Slot> old = in.get(s);
+                    Map<String, Slot> from = notTaken != null && s == k + 1 ? notTaken : state;
+                    Map<String, Slot> merged = old == null ? new HashMap<>(from) : meet(old, from);
+                    if (old == null) early.set(s, merged);
+                    if (old == null || !same(old, merged)) {
+                        in.set(s, merged);
+                        work.add(s);
+                    }
                 }
+            }
+            if (fromEntry) for (int k = 0; k < n; k++) entered[k] = in.get(k) != null;
+            // A block no path enters, such as a case behind an unresolved jump, starts from nothing and feeds
+            // what follows it. A cycle with no way in starts at its first block.
+            work = unentered(code, starts, succ, in, plain);
+            for (int k : work) {
+                in.set(k, new HashMap<>());
+                early.set(k, in.get(k));
             }
         }
         // A loop's first iteration has offsets the converged state forgets.
@@ -302,6 +314,23 @@ public final class ReBlockEval {
     private static boolean alwaysTaken(Instruction in) {
         String m = in.getMnemonicString().replace("_", "");
         return (m.equals("bgez") || m.equals("bgezl")) && Arrays.toString(in.getOpObjects(0)).equals("[zero]");
+    }
+
+    // The blocks still without a state that no other such block leads to; in a cycle, the first one. A lone
+    // instruction that is no jump is padding, and would only take values away from the block after it.
+    private static TreeSet<Integer> unentered(List<Instruction> code, List<Integer> starts, List<List<Integer>> succ,
+            List<Map<String, Slot>> in, int plain) {
+        TreeSet<Integer> open = new TreeSet<>(), led = new TreeSet<>();
+        for (int k = 0; k < starts.size(); k++) {
+            int end = k + 1 < starts.size() ? starts.get(k + 1) : code.size();
+            if (in.get(k) == null && starts.get(k) < plain
+                && (end - starts.get(k) > 1 || code.get(starts.get(k)).getFlowType().isJump())) open.add(k);
+        }
+        for (int k : open) for (int s : succ.get(k)) if (s != k) led.add(s);
+        TreeSet<Integer> roots = new TreeSet<>(open);
+        roots.removeAll(led);
+        if (roots.isEmpty() && !open.isEmpty()) roots.add(open.first());
+        return roots;
     }
 
     private void run(Function f, List<Instruction> code, List<Integer> starts, int k, Map<String, Slot> from, Listener l) {
