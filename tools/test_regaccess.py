@@ -81,7 +81,7 @@ class Rows(unittest.TestCase):
         self.assertEqual([(r.get('window'), r.get('offset'), r['registers']) for r in rows],
                          [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', []),
                       (None, None, [])])
-        self.assertEqual((counts['memory'], counts['unplaced']), (4, 2))
+        self.assertEqual((counts['memory'], counts['unaddressed']), (4, 2))
 
 
 class Rules(unittest.TestCase):

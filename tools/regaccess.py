@@ -30,8 +30,9 @@ One JSON object per access, after a meta row with the counts:
 A constant address counts as a device access when it is in a config window, a register region of the address map,
 or an uncached segment (KSEG1, XKPHYS uncached) outside the map's RAM, flash and ROM regions for the binary's
 platform. An indexed address counts only when uncached or in a config rule marked `computed`.
-Others are memory and are only counted. `unplaced` in the meta row
-counts loads and stores whose address the walk could not tell at all; stack accesses are not in it.
+Others are memory and are only counted. `unaddressed` in the meta row
+counts loads and stores through any pointer whose address the walk could not tell at all, memory included; stack
+accesses are not in it. It is not the inventory replay's count of window accesses at an unknown offset.
 """
 import argparse
 import collections
@@ -300,7 +301,7 @@ def rows_of(directory, label, sha, names, path=None, callers=None):
     """(device access rows, counts) of one binary's xref tables."""
     counts = collections.Counter()
     functions = {f['entry']: f for f in tsv(os.path.join(directory, 'functions.tsv'))}
-    counts['unplaced'] = sum(int(f['unplaced']) for f in functions.values())
+    counts['unaddressed'] = sum(int(f['unplaced']) for f in functions.values())
     out, cursors, ids = [], [], (label, path or label)
     for s in tsv(os.path.join(directory, 'sites.tsv')):
         if s['kind'] in ('call', 'cursor', 'pass'):
@@ -575,8 +576,8 @@ def merge(a, root):
             f.write(text)
     else:
         sys.stdout.write(text)
-    print('regaccess: %d binaries, %d failed, %d device accesses, %d to memory, %d unplaced'
-          % (meta['binaries'], len(failed), counts['device'], counts['memory'], counts['unplaced']), file=sys.stderr)
+    print('regaccess: %d binaries, %d failed, %d device accesses, %d to memory, %d unaddressed'
+          % (meta['binaries'], len(failed), counts['device'], counts['memory'], counts['unaddressed']), file=sys.stderr)
     return 1 if failed else 0
 
 
