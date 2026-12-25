@@ -206,6 +206,10 @@ def check(out):
     cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
                r['function'] == hexa(STREAM)]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
+    slot = [r['address'] for r in rows('xref-sites.jsonl') if r['site'] == hexa(LIKELY + 8)]
+    if slot != [hexa(DEVICE + 0x300)]:
+        print('FAIL flow delay-slot store not at its own address %s' % slot)
+        return 1
     if not any(p.startswith('FUN_%x regs ' % SINK) for p in passed):
         print('FAIL flow passes %s' % passed)
         return 1

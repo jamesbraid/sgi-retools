@@ -123,11 +123,10 @@ class Image:
 
     # memory: each records the access the walk must say, for a device address built here
     def mem(self, op, rt, base, disp, address, width, op_name, addressing='absolute', base_word=None, rec=True,
-            delay=False, value='', uses=()):
+            value='', uses=()):
         site = self.word(i_type(op, base, rt, disp))
         if rec:
-            # Ghidra gives a delay slot's p-code to the branch, so that is the site the walk reports.
-            self.accesses.append((site - 4 if delay else site, self.func, address, width, op_name, addressing,
+            self.accesses.append((site, self.func, address, width, op_name, addressing,
                                   base_word, None, value, tuple(uses)))
         return site
 
@@ -186,7 +185,7 @@ def build():
     im.lw(T0, T0, ptrs & 0xffff)
     im.lw(T1, T0, 8, PTR_TARGET + 8, addressing='base+offset', base_word=ptrs)
     im.word(r_type(RA, 0, 0, 0, 8))             # a store in a delay slot is still an access
-    im.sw(T2, T0, 0x70, PTR_TARGET + 0x70, addressing='base+offset', base_word=ptrs, delay=True, value='?')
+    im.sw(T2, T0, 0x70, PTR_TARGET + 0x70, addressing='base+offset', base_word=ptrs, value='?')
 
     for entry in (f_b, f_c, f_d):
         im.function(entry)

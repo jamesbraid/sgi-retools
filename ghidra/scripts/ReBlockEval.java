@@ -763,8 +763,10 @@ public final class ReBlockEval {
         PcodeOp[] ops = in.getPcode(true);
         if (seeds != null && seeds.streams) openStream(in);
         for (PcodeOp op : ops) {
-            Address site = op.getSeqnum().getTarget();
             int opc = op.getOpcode();
+            // A branch's p-code carries its delay slot's memory access: report it where the instruction is.
+            Address site = in.getDelaySlotDepth() > 0 && (opc == PcodeOp.LOAD || opc == PcodeOp.STORE)
+                ? in.getAddress().add(in.getLength()) : op.getSeqnum().getTarget();
             Varnode out = op.getOutput();
             // Whatever follows a conditional branch inside one instruction runs only on one path: a predicated
             // IA-64 instruction, a MIPS branch-likely delay slot.
