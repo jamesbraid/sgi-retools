@@ -97,10 +97,14 @@ public final class RePrepare {
             for (long o = 0; o + 4 <= b.getSize(); o += 4) {
                 monitor.checkCancelled();
                 Address a = b.getStart().add(o);
-                if (spans.contains(a) || program.getMemory().getInt(a) == 0)
-                    continue;
+                if (program.getMemory().getInt(a) == 0) continue;
                 Instruction in = program.getListing().getInstructionAt(a);
                 if (in != null && in.isInDelaySlot()) continue;
+                // A hole can hold a switch case behind an unresolved jump table. A code section has no dead words
+                // to fear; a raw image does, so there only words already read as instructions count.
+                if (spans.contains(a) && (in == null && code.isEmpty()
+                    || program.getFunctionManager().getFunctionContaining(a) != null))
+                    continue;
                 create(program, a, null, monitor);
                 Function made = program.getFunctionManager().getFunctionAt(a);
                 if (made != null) spans.add(a, made.getBody().getMaxAddress());

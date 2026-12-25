@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T1, T2, T3, Image, hexa, i_type, image_bytes
+from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T1, T2, T3, Image, hexa, i_type, r_type, image_bytes
 
 A2, S0, GP, SP = 6, 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
@@ -19,6 +19,7 @@ TAIL, BACK = BASE + 0x740, BASE + 0x780
 LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 SLOT = BASE + 0x210
 BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
+SWITCH = BASE + 0xa0
 
 
 def build():
@@ -38,6 +39,14 @@ def build():
     im.word(i_type(4, ZERO, ZERO, 1))                      # b to the sw
     im.lui(T0, 0)
     im.sw(ZERO, S0, 0x324, None, rec=False)
+    im.ret()
+    im.function(SWITCH)                                    # a jump table Ghidra cannot follow leaves its case in a hole
+    im.beq(A0, ZERO, SWITCH + 32)
+    im.word(r_type(T0, 0, 0, 0, 8))                        # jr t0
+    im.nop()
+    im.lui(S0, DEVICE >> 16)                               # the case
+    im.sw(ZERO, S0, 0x328, None, rec=False)
+    im.ret()
     im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
@@ -183,6 +192,7 @@ def build():
 # (address, width, value, grade, how)
 WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x324, 4, '0x0', 'inferred', 'absolute'),
+        (DEVICE + 0x328, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x100, 4, '0x1|0x2', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x28'),
@@ -213,7 +223,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
