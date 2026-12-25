@@ -54,6 +54,7 @@ public class ReXrefExport extends GhidraScript {
         ReBlockEval.Seeds seeds = new ReBlockEval.Seeds();
         List<String[]> hi16 = new ArrayList<>(), functions = new ArrayList<>();
         boolean fill = false;
+        List<String> code = new ArrayList<>();
         if (getScriptArgs().length > 1)
             for (String line : Files.readAllLines(Paths.get(getScriptArgs()[1]))) {
                 String[] c = line.split("\t");
@@ -71,6 +72,7 @@ public class ReXrefExport extends GhidraScript {
                 }
                 if (c[0].equals("fill")) {
                     fill = true;
+                    code.addAll(Arrays.asList(c).subList(1, c.length));
                     continue;
                 }
                 if (c[0].equals("hi16") || c[0].equals("function")) {
@@ -89,7 +91,7 @@ public class ReXrefExport extends GhidraScript {
             }
         RePrepare.hi16(currentProgram, hi16, monitor);
         RePrepare.functions(currentProgram, functions, monitor);
-        if (fill) RePrepare.fill(currentProgram, monitor);
+        if (fill) RePrepare.fill(currentProgram, code, monitor);
         List<ReCallWalk.Call> calls = ReCallWalk.walk(currentProgram, monitor);
         ReAccessWalk.derive(currentProgram, seeds, monitor);
         List<ReAccessWalk.Access> accesses = new ArrayList<>();

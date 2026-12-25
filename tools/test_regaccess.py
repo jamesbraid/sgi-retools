@@ -142,7 +142,7 @@ class Preparing(unittest.TestCase):
             f.write(data)
             f.flush()
             lines = regaccess.elf_seeds(data, None, f.name)
-        self.assertEqual(lines, [('hi16', '.text', '0', 'g', '4'), ('function', '.text', '0', 'f'), ('fill',)])
+        self.assertEqual(lines, [('hi16', '.text', '0', 'g', '4'), ('function', '.text', '0', 'f'), ('fill', '.text')])
 
     def test_a_pointer_passed_between_objects_is_seeded_and_walked_again(self):
         with tempfile.TemporaryDirectory() as root:

@@ -405,7 +405,8 @@ def elf_seeds(data, img, path):
             continue
         out.append(('function', section, str(address - sec['sh_addr']), name) if relocatable else
                    ('function', '-', str(address), name))
-    out.append(('fill',))
+    # a linked kernel's one RWE segment makes Ghidra take its data for code, so name the code sections
+    out.append(('fill',) + tuple(sec.name for sec in elf.iter_sections() if sec['sh_flags'] & 4))
     return out
 
 

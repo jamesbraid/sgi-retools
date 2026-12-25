@@ -16,7 +16,7 @@ CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
 ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6c0
 TAIL, BACK = BASE + 0x740, BASE + 0x780
-LINK = BASE + 0x7c0
+LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 
 
 def build():
@@ -140,6 +140,10 @@ def build():
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
     im.word(0)
+    im.at(TABLE)                                           # data that reads as a store, outside the code section
+    im.lui(S0, DEVICE >> 16)
+    im.sw(ZERO, S0, 0x314, None, rec=False)
+    im.ret()
     return im
 
 
@@ -173,7 +177,7 @@ def write(out):
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
         f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK))
-                + 'literals %s\n' % hexa(POOL))
+                + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
         f.write('argument\tFUN_%x\ta1\tregs\t64\n' % CALLER)
@@ -188,7 +192,7 @@ def write(out):
         f.write('function\t-\t%d\tnamed_by_seed\n' % LEAF)
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
         f.write('function\t-\t%d\tinside\n' % (TAIL + 4))
-        f.write('fill\n')
+        f.write('fill\t.text\t.lit8\n')
 
 
 def check(out):

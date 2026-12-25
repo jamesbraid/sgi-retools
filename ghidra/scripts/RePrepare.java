@@ -1,6 +1,6 @@
 // What the flow walk needs before it reads a program: immediates Ghidra left unrelocated, functions at the
 // addresses the caller names, and functions over code nothing reached. Used by ReXrefExport's seed lines
-// "hi16 SECTION OFFSET SYMBOL ADDEND", "function SECTION|- OFFSET NAME" and "fill".
+// "hi16 SECTION OFFSET SYMBOL ADDEND", "function SECTION|- OFFSET NAME" and "fill [SECTION]...".
 // @category RE
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;
@@ -83,14 +83,15 @@ public final class RePrepare {
         }
     }
 
-    /** Makes a function of every run of executable words that belongs to none, such as a stripped image's. */
-    public static void fill(Program program, TaskMonitor monitor) throws Exception {
+    /** Makes a function of every run of executable words that belongs to none, such as a stripped image's.
+     *  Given section names, only those blocks count. */
+    public static void fill(Program program, List<String> code, TaskMonitor monitor) throws Exception {
         // dead words inside a routine are holes in its body; a function there would take the rest of it
         AddressSet spans = new AddressSet();
         for (Function f : program.getFunctionManager().getFunctions(true))
             if (!f.isExternal()) spans.add(f.getEntryPoint(), f.getBody().getMaxAddress());
         for (MemoryBlock b : program.getMemory().getBlocks()) {
-            if (!b.isExecute() || !b.isInitialized()) continue;
+            if (!b.isExecute() || !b.isInitialized() || !code.isEmpty() && !code.contains(b.getName())) continue;
             for (long o = 0; o + 4 <= b.getSize(); o += 4) {
                 monitor.checkCancelled();
                 Address a = b.getStart().add(o);
