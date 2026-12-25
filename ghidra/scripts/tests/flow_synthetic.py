@@ -10,7 +10,7 @@ import sys
 
 from mips_synthetic import BASE, DEVICE, ZERO, A0, A1, T0, T1, T2, T3, Image, hexa, i_type, image_bytes
 
-S0, GP, SP = 16, 28, 29
+A2, S0, GP, SP = 6, 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
@@ -89,6 +89,11 @@ def build():
     im.sw(ZERO, A0, 4, None, rec=False)
     im.sw(ZERO, A0, 8, None, rec=False)
     im.addiu(A0, A0, 12)
+    im.addu(T2, A1, A2)                                    # a packet through buffer + index + 16
+    im.addiu(T2, T2, 16)
+    im.sw(T0, T2, 0, None, rec=False)
+    im.sw(ZERO, T2, 4, None, rec=False)
+    im.addiu(T2, T2, 8)
     im.ret()
     im.function(ACCESS)
     im.ret()
@@ -181,7 +186,7 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
-CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
+CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
 
 
 def write(out):
@@ -226,10 +231,10 @@ def check(out):
     if not any(p.startswith('FUN_%x regs ' % SINK) for p in passed):
         print('FAIL flow passes %s' % passed)
         return 1
-    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 3}:
+    if got != want or cursors != CURSORS or unplaced != {hexa(MAIN): 2, hexa(RULES): 4, hexa(STREAM): 5}:
         print('FAIL flow\n  got  %s %s %s\n  want %s %s' % (got, cursors, unplaced, want, CURSORS))
         return 1
-    print('PASS flow: %d stores, 9 unplaced' % len(got))
+    print('PASS flow: %d stores, 11 unplaced' % len(got))
     return 0
 
 

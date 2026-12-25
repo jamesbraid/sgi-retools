@@ -498,7 +498,10 @@ public final class ReBlockEval {
         Instruction at = memoryAt(in);
         if (at == null || Arrays.stream(at.getPcode()).noneMatch(x -> x.getOpcode() == PcodeOp.STORE)) return;
         Operand o = operand(at);
-        if (o == null || o.base.getName().equals("sp") || o.base.getName().equals("gp") || !untraced(register(o.base.getName()))) return;
+        if (o == null || o.base.getName().equals("sp") || o.base.getName().equals("gp")) return;
+        Val p = register(o.base.getName());
+        // An unknown buffer plus a small constant is still a fresh pointer; only a large constant is a table base.
+        if (!untraced(p) && !(p.partial && p.window == null && Long.compareUnsigned(p.value, ReAccessWalk.MIN_INDEXED) < 0)) return;
         seed(o.base.getName(), STREAM + Long.toHexString(at.getAddress().getOffset()), 0);
     }
 

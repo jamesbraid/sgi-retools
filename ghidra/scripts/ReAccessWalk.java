@@ -57,7 +57,7 @@ public final class ReAccessWalk {
 
     public static final int MAX_USES = 8;
     /** An unknown index added to a smaller constant than this is a structure offset, not a table base. */
-    private static final long MIN_INDEXED = 0x10000;
+    static final long MIN_INDEXED = 0x10000;
 
     private ReAccessWalk() {}
 
