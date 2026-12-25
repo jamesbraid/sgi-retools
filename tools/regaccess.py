@@ -415,13 +415,13 @@ def write_seeds(root, label, path, sha, gp=None):
         lines.extend(('literal', s) for s in r['sections'])
     for i, b in enumerate(filter(applies, cfg.get('bases', []))):
         kind, offset = b['type'], b.get('offset', 0)
-        sizes = '|'.join('8' if load == 'ld' else '4' for load in b.get('loads', []))
+        sizes = '|'.join(sorted({'8' if load == 'ld' else '4' for load in b.get('loads', [])}))
         if kind == 'argument' and 4 <= int(b['reg']) <= 7:
             lines.append(('argument', b['function'], 'a%d' % (int(b['reg']) - 4), b['window'], str(num(offset))))
         elif kind == 'return' and offset is not None:
             lines.append(('return', b['function'], b['window'], str(num(offset))))
         elif kind == 'field':
-            for size in sizes.split('|'):
+            for size in (sizes or '4|8').split('|'):   # no `loads`: the replay takes either
                 lines.append(('field', names_of(b), str(num(b['disp'])), size, b['window'], str(num(offset))))
         elif kind == 'global':
             lines.append(('global', b['symbol'], str(num(b.get('disp', 0))), sizes, b['window'], str(num(offset))))

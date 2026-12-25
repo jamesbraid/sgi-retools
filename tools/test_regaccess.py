@@ -118,14 +118,18 @@ class Seeds(unittest.TestCase):
     def test_a_binary_gets_the_rules_that_name_it(self):
         cfg = {'gp_literals': [{'binaries': ['*IP27'], 'sections': ['.sdata']}],
                'bases': [{'type': 'argument', 'function': 'f', 'reg': 4, 'window': 'HUB', 'binaries': ['*IP27']},
-                         {'type': 'return', 'function': 'g', 'window': 'IOC3'}]}
+                         {'type': 'return', 'function': 'g', 'window': 'IOC3'},
+                         {'type': 'field', 'disp': 8, 'window': 'X', 'binaries': ['*IP32']}]}
         with tempfile.TemporaryDirectory() as root:
             os.makedirs(os.path.join(root, 'tools', 'config'))
             with open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), 'w') as f:
                 json.dump(cfg, f)
             regaccess.write_seeds(root, 'unix.IP27', 'unix.IP27', 'a', 5)
             regaccess.write_seeds(root, 'unix.IP30', 'unix.IP30', 'b')
+            regaccess.write_seeds(root, 'unix.IP32', 'unix.IP32', 'c')
             seeds = os.path.join(root, regaccess.WORK, 'seeds')
+            with open(os.path.join(seeds, 'c.tsv')) as f:
+                self.assertEqual([l.split('\t')[3] for l in f if l.startswith('field')], ['4', '8'])
             with open(os.path.join(seeds, 'a.tsv')) as f, open(os.path.join(seeds, 'b.tsv')) as g:
                 self.assertEqual(f.read(), 'gp\t5\nliteral\t.sdata\nargument\tf\ta0\tHUB\t0\nreturn\tg\tIOC3\t0\n')
                 self.assertEqual(g.read(), 'return\tg\tIOC3\t0\n')
