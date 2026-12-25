@@ -116,6 +116,7 @@ public final class ReBlockEval {
     }
 
     private final Map<String, Slot> state = new HashMap<>();
+    private Map<String, Slot> notTaken;   // after a branch-likely: what its fall-through sees
     private final Map<Long, Integer> loadBlock = new HashMap<>();
     private Set<Address> targets = new HashSet<>();
     private int block;
@@ -224,7 +225,8 @@ public final class ReBlockEval {
             run(f, code, starts, k, in.get(k), quiet);
             for (int s : succ.get(k)) {
                 Map<String, Slot> old = in.get(s);
-                Map<String, Slot> merged = old == null ? new HashMap<>(state) : meet(old, state);
+                Map<String, Slot> from = notTaken != null && s == k + 1 ? notTaken : state;
+                Map<String, Slot> merged = old == null ? new HashMap<>(from) : meet(old, from);
                 if (old == null) early.set(s, merged);
                 if (old == null || !same(old, merged)) {
                     in.set(s, merged);
@@ -254,6 +256,7 @@ public final class ReBlockEval {
 
     private void run(Function f, List<Instruction> code, List<Integer> starts, int k, Map<String, Slot> from, Listener l) {
         state.clear();
+        notTaken = null;
         if (from != null) state.putAll(from);
         int end = k + 1 < starts.size() ? starts.get(k + 1) : code.size();
         for (int i = starts.get(k); i < end; i++) {
@@ -748,6 +751,11 @@ public final class ReBlockEval {
             Varnode out = op.getOutput();
             // Whatever follows a conditional branch inside one instruction runs only on one path: a predicated
             // IA-64 instruction, a MIPS branch-likely delay slot.
+            // A branch-likely's delay slot runs on the taken edge alone, so the two edges get their own states.
+            if (opc == PcodeOp.CBRANCH && in.getDelaySlotDepth() > 0 && in.getFlowType().isJump()) {
+                notTaken = new HashMap<>(state);
+                continue;
+            }
             if (opc == PcodeOp.CBRANCH) { guarded = true; continue; }
             if (opc == PcodeOp.BRANCH && op.getInput(0).isConstant()) continue;
             if (opc == PcodeOp.BRANCH) {

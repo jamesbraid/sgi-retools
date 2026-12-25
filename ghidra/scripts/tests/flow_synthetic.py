@@ -92,6 +92,10 @@ def build():
     im.lui(S0, DEVICE >> 16)
     im.word(i_type(0x14, A0, ZERO, 1))                     # beql a0, +1
     im.sw(ZERO, S0, 0x300, None, rec=False)
+    im.addiu(T3, S0, 0x310)
+    im.word(i_type(0x14, A0, ZERO, 1))                     # beql a0, +1: the slot sets t3 when taken only
+    im.addiu(T3, S0, 0x320)
+    im.sw(ZERO, T3, 0, None, rec=False)                    # the fall-through, the target being past it
     im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
@@ -114,7 +118,8 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping global+0x14'),
         (None, 4, '0x0', 'inferred', 'mapping chain+0x18'),
         (DEVICE, 4, '0x7', 'inferred', 'absolute'),
-        (DEVICE + 0x300, 4, '0x0', 'established', 'absolute')]
+        (DEVICE + 0x300, 4, '0x0', 'established', 'absolute'),
+        (DEVICE + 0x310, 4, '0x0', 'inferred', 'absolute')]    # the untaken likely branch
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
 
