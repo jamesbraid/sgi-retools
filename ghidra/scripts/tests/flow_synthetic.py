@@ -19,7 +19,7 @@ TAIL, BACK = BASE + 0x740, BASE + 0x780
 LINK, TABLE = BASE + 0x7c0, BASE + 0x800
 SLOT = BASE + 0x210
 BRANCHER, BRANCHED, HIGHSLOT = BASE + 0x40, BASE + 0x60, BASE + 0x80
-SWITCH = BASE + 0xa0
+SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
 
 
 def build():
@@ -47,6 +47,15 @@ def build():
     im.lui(S0, DEVICE >> 16)                               # the case
     im.sw(ZERO, S0, 0x328, None, rec=False)
     im.ret()
+    im.ret()
+    im.function(ALWAYS)                                    # bgezl zero never falls through
+    im.lui(S0, DEVICE >> 16)
+    im.word(i_type(5, A0, ZERO, (ALWAYS + 24 - (im.pc + 4)) >> 2))     # bne a0, past the next three
+    im.nop()
+    im.addu(S0, A1, ZERO)                                  # the base is lost on this path
+    im.word(i_type(1, ZERO, 3, (LEAF - (im.pc + 4)) >> 2))
+    im.nop()
+    im.sw(ZERO, S0, 0x32c, None, rec=False)
     im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
@@ -193,6 +202,7 @@ def build():
 WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x324, 4, '0x0', 'inferred', 'absolute'),
         (DEVICE + 0x328, 4, '0x0', 'established', 'absolute'),
+        (DEVICE + 0x32c, 4, '0x0', 'inferred', 'absolute'),
         (DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x100, 4, '0x1|0x2', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x28'),
@@ -223,7 +233,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)

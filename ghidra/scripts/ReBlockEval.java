@@ -237,7 +237,7 @@ public final class ReBlockEval {
             }
             if (!ft.isCall())
                 for (Address a : last.getFlows()) if (index.containsKey(a)) out.add(blockAt.get(index.get(a)));
-            if (ft.hasFallthrough() && end < plain) out.add(k + 1);
+            if (ft.hasFallthrough() && !alwaysTaken(last) && end < plain) out.add(k + 1);
             succ.add(out);
         }
         List<Map<String, Slot>> in = new ArrayList<>(Collections.nCopies(n, (Map<String, Slot>) null));
@@ -296,6 +296,12 @@ public final class ReBlockEval {
                 }
             }
         this.seeds = null;
+    }
+
+    // MIPS `bgezl zero` is how a compiler writes a likely unconditional branch; Ghidra gives it a fall-through.
+    private static boolean alwaysTaken(Instruction in) {
+        String m = in.getMnemonicString().replace("_", "");
+        return (m.equals("bgez") || m.equals("bgezl")) && Arrays.toString(in.getOpObjects(0)).equals("[zero]");
     }
 
     private void run(Function f, List<Instruction> code, List<Integer> starts, int k, Map<String, Slot> from, Listener l) {
