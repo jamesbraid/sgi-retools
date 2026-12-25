@@ -16,6 +16,7 @@ CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
 ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6c0
 TAIL, BACK = BASE + 0x740, BASE + 0x780
+LINK = BASE + 0x7c0
 
 
 def build():
@@ -129,6 +130,12 @@ def build():
     im.addiu(T3, ZERO, 1)                                  # not a jump first, or Ghidra makes a thunk
     im.word(i_type(4, ZERO, ZERO, (TAIL - (im.pc + 4)) >> 2))
     im.nop()
+    im.function(LINK)                                      # bgezall zero always calls, so its slot always runs
+    im.lui(S0, DEVICE >> 16)
+    im.addiu(A1, ZERO, 0xb)
+    im.word(i_type(1, ZERO, 0x13, (ACCESS - (im.pc + 4)) >> 2))
+    im.addiu(A0, S0, 0x30c)
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -154,7 +161,8 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x310, 4, '0x0', 'inferred', 'absolute'),    # the untaken likely branch
         (DEVICE + 0x304, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x308, 4, '0x0', 'established', 'absolute'),
-        (DEVICE, 4, '0x9', 'inferred', 'loop')]
+        (DEVICE, 4, '0x9', 'inferred', 'loop'),
+        (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
 
@@ -164,7 +172,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK))
                 + 'literals %s\n' % hexa(POOL))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)

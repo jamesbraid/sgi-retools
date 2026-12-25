@@ -773,6 +773,9 @@ public final class ReBlockEval {
                 notTaken = new HashMap<>(state);
                 continue;
             }
+            // bgezall zero always calls, so its "likely" delay slot always runs
+            if (seeds != null && opc == PcodeOp.CBRANCH && in.getFlowType().isCall()
+                && java.util.Arrays.toString(in.getOpObjects(0)).equals("[zero]")) continue;
             if (opc == PcodeOp.CBRANCH) { guarded = true; continue; }
             if (opc == PcodeOp.BRANCH && op.getInput(0).isConstant()) continue;
             if (opc == PcodeOp.BRANCH) {
