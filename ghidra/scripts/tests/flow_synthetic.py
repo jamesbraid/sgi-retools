@@ -15,6 +15,7 @@ MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x30
 CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
 ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6c0
+TAIL, BACK = BASE + 0x740, BASE + 0x780
 
 
 def build():
@@ -120,6 +121,14 @@ def build():
     im.word(i_type(5, S0, ZERO, (again - (im.pc + 4)) >> 2))
     im.nop()
     im.ret()
+    im.at(TAIL)                                            # code before the entry of the routine that owns it
+    im.nop()
+    im.nop()                                               # a seed names a function here
+    im.ret()
+    im.function(BACK)
+    im.addiu(T3, ZERO, 1)                                  # not a jump first, or Ghidra makes a thunk
+    im.word(i_type(4, ZERO, ZERO, (TAIL - (im.pc + 4)) >> 2))
+    im.nop()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -155,7 +164,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK))
                 + 'literals %s\n' % hexa(POOL))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
@@ -170,6 +179,7 @@ def write(out):
         f.write('hi16\t-\t%d\t.lit8\t%d\n' % (HIGH, DEVICE - POOL))
         f.write('function\t-\t%d\tnamed_by_seed\n' % LEAF)
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
+        f.write('function\t-\t%d\tinside\n' % (TAIL + 4))
         f.write('fill\n')
 
 

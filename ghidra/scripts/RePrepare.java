@@ -62,7 +62,10 @@ public final class RePrepare {
         if (holder != null) {
             for (Reference r : program.getReferenceManager().getReferencesTo(a))
                 if (r.getReferenceType().isJump() && holder.getBody().contains(r.getFromAddress())) return;
-            holder.setBody(holder.getBody().subtract(new AddressSet(a, holder.getBody().getMaxAddress())));
+            // a body can reach back before its entry, which it must keep
+            Address end = a.compareTo(holder.getEntryPoint()) < 0 ? holder.getEntryPoint().previous()
+                : holder.getBody().getMaxAddress();
+            holder.setBody(holder.getBody().subtract(new AddressSet(a, end)));
         }
         if (program.getListing().getInstructionAt(a) == null)
             new DisassembleCommand(a, null, true).applyTo(program, monitor);
