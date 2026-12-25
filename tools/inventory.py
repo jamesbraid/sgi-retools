@@ -1617,9 +1617,11 @@ class Unit:
                 continue
             if any(self.packet_reads_as_header(rule, self.pk_const[key].get(p)) for p in range(pos + 4, end, 4)):
                 continue
-            ok[(id(rule), key, pos)] = (rule, words, end, reg, same, addr)
-        for (rid, key, pos), (rule, words, end, reg, same, addr) in sorted(ok.items(), key=lambda kv: kv[1][5]):
-            if rule['min_chain'] > 1 and self.packet_chain(ok, rid, key, pos) < rule['min_chain']:
+            # two arms of a branch write their headers at one position
+            ok[(id(rule), key, pos, addr)] = (rule, words, end, reg, same, addr)
+        chain = {k[:3]: v for k, v in ok.items()}
+        for (rid, key, pos, _), (rule, words, end, reg, same, addr) in sorted(ok.items(), key=lambda kv: kv[1][5]):
+            if rule['min_chain'] > 1 and self.packet_chain(chain, rid, key, pos) < rule['min_chain']:
                 continue
             offs = [reg] if same else [reg + i * rule['index']['scale'] for i in range(words)]
             if rule['known'] is not None:

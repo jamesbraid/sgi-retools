@@ -1043,6 +1043,13 @@ class PacketHeaders(unittest.TestCase):
         self.assertEqual(self.replayed(two, rule), {0x2180: ['packet'], 0x221c: ['packet']})
         self.assertEqual(self.replayed(gap, rule), {})
 
+    def test_two_headers_written_at_one_position_are_both_sites(self):
+        """The two arms of a branch each write their own header into the same word."""
+        got = self.replayed([('li', ['$9', '0x860']), ('sw', ['$9', '0($11)']), ('sw', ['$5', '4($11)']),
+                             ('li', ['$10', '0x887']), ('sw', ['$10', '0($11)']), ('sw', ['$6', '4($11)']),
+                             ('addiu', ['$11', '$11', '8'])])
+        self.assertEqual(got, {0x2180: ['packet'], 0x221c: ['packet']})
+
     def test_function_patterns_limit_the_routines_that_count(self):
         body = [('li', ['$9', '0x860']), ('sw', ['$9', '0($11)']), ('sw', ['$5', '4($11)']),
                 ('addiu', ['$11', '$11', '8'])]
