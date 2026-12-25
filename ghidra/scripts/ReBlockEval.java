@@ -193,6 +193,16 @@ public final class ReBlockEval {
         if (code.isEmpty()) return;
         Map<Address, Integer> index = new HashMap<>();
         for (int i = 0; i < code.size(); i++) index.put(code.get(i).getAddress(), i);
+        // A branch may land on another branch's delay slot: that instruction runs alone, then what follows it.
+        int plain = code.size();
+        for (int i = 0; i < plain; i++)
+            for (Address a : code.get(i).getFlows()) {
+                Instruction slot = program.getListing().getInstructionAt(a);
+                if (code.get(i).getFlowType().isCall() || index.containsKey(a) || slot == null
+                    || !slot.isInDelaySlot() || !f.getBody().contains(a)) continue;
+                index.put(a, code.size());
+                code.add(slot);
+            }
         TreeSet<Integer> leaders = new TreeSet<>();
         leaders.add(0);
         for (int i = 0; i < code.size(); i++) {
@@ -200,6 +210,11 @@ public final class ReBlockEval {
             if (ft.isCall() || (!ft.isJump() && !ft.isTerminal())) continue;
             if (i + 1 < code.size()) leaders.add(i + 1);
             for (Address a : code.get(i).getFlows()) if (index.containsKey(a)) leaders.add(index.get(a));
+        }
+        for (int i = plain; i < code.size(); i++) {
+            Integer next = index.get(code.get(i).getMaxAddress().next());
+            leaders.add(i);
+            if (next != null) leaders.add(next);
         }
         List<Integer> starts = new ArrayList<>(leaders);
         int n = starts.size();
@@ -211,9 +226,15 @@ public final class ReBlockEval {
             Instruction last = code.get(end - 1);
             FlowType ft = last.getFlowType();
             List<Integer> out = new ArrayList<>();
+            if (starts.get(k) >= plain) {
+                Integer next = index.get(last.getMaxAddress().next());
+                if (next != null) out.add(blockAt.get(next));
+                succ.add(out);
+                continue;
+            }
             if (!ft.isCall())
                 for (Address a : last.getFlows()) if (index.containsKey(a)) out.add(blockAt.get(index.get(a)));
-            if (ft.hasFallthrough() && k + 1 < n) out.add(k + 1);
+            if (ft.hasFallthrough() && end < plain) out.add(k + 1);
             succ.add(out);
         }
         List<Map<String, Slot>> in = new ArrayList<>(Collections.nCopies(n, (Map<String, Slot>) null));
@@ -261,7 +282,8 @@ public final class ReBlockEval {
                     }
                 });
         // A block no path reaches (an unresolved switch case) starts from nothing.
-        for (block = 0; block < n; block++) run(f, code, starts, block, in.get(block), l);
+        for (block = 0; block < n; block++)
+            if (starts.get(block) < plain || in.get(block) != null) run(f, code, starts, block, in.get(block), l);
         this.seeds = null;
     }
 

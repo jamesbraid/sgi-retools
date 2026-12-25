@@ -85,6 +85,9 @@ public final class ReAccessWalk {
         Set<String> block = new HashSet<>();
         for (Access x : walk(program, f)) block.add(x.site + " " + x.address + " " + x.width + " " + x.value);
         List<Access> out = walk(program, f, seeds, unplaced);
+        // A delay slot that is also a branch target is walked twice, often to the same record.
+        Set<String> seen = new HashSet<>();
+        out.removeIf(x -> !seen.add(x.site + " " + x.address + " " + x.window + " " + x.width + " " + x.op + " " + x.value));
         for (Access x : out)
             x.block = x.window.isEmpty() && block.contains(x.site + " " + x.address + " " + x.width + " " + x.value);
         return out;

@@ -17,6 +17,7 @@ RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE +
 ORPHAN, HIGH, STRAY, LOOP = BASE + 0x600, BASE + 0x640, BASE + 0x680, BASE + 0x6c0
 TAIL, BACK = BASE + 0x740, BASE + 0x780
 LINK, TABLE = BASE + 0x7c0, BASE + 0x800
+SLOT = BASE + 0x210
 
 
 def build():
@@ -136,6 +137,16 @@ def build():
     im.word(i_type(1, ZERO, 0x13, (ACCESS - (im.pc + 4)) >> 2))
     im.addiu(A0, S0, 0x30c)
     im.ret()
+    im.function(SLOT)                                      # a branch into another branch's delay slot
+    im.lui(S0, DEVICE >> 16)
+    head = im.pc + 8
+    im.beq(ZERO, ZERO, head + 4)
+    im.word(i_type(5, A0, ZERO, 5))                        # bnez a0, out: only the back edge reaches it
+    im.sw(ZERO, S0, 0x31c, None, rec=False)
+    im.sw(ZERO, S0, 0x320, None, rec=False)
+    im.word(i_type(5, A1, ZERO, (head - (im.pc + 4)) >> 2))
+    im.nop()
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -154,6 +165,8 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x104, 4, '0x0', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x44'),     # through the spilled pointer
         (None, 4, '0x0', 'inferred', 'mapping regs+0x60'),     # the loop's first iteration
+        (DEVICE + 0x31c, 4, '0x0', 'inferred', 'absolute'),
+        (DEVICE + 0x320, 4, '0x0', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x48'),     # the derived argument
         (DEVICE + 0x200, 4, '0x0', 'established', 'base+offset'),
         (DEVICE + 0x204, 4, '0x0', 'inferred', 'base+offset'),
@@ -176,7 +189,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
