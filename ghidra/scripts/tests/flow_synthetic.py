@@ -96,6 +96,8 @@ def build():
     im.lui(S0, DEVICE >> 16)
     im.beq(A0, ZERO, im.pc + 8)
     im.sw(ZERO, S0, 0x330, None, rec=False)
+    im.lw(T0, GP, 4)                                       # gp holds in code nothing is seen to reach
+    im.sw(ZERO, T0, 8, None, rec=False)
     im.ret()
     im.function(MAIN)
     im.lui(S0, DEVICE >> 16)
@@ -253,6 +255,7 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x320, 4, '0x0', 'inferred', 'absolute'),
         (None, 4, '0x0', 'inferred', 'mapping regs+0x48'),     # the derived argument
         (DEVICE + 0x330, 4, '0x0', 'inferred', 'absolute'),
+        (DEVICE + 0x20c, 4, '0x0', 'inferred', 'base+offset'),
         (DEVICE + 0x200, 4, '0x0', 'established', 'base+offset'),
         (DEVICE + 0x204, 4, '0x0', 'inferred', 'base+offset'),
         (DEVICE + 0x340, 4, '0x0', 'established', 'absolute'),

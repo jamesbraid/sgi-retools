@@ -279,7 +279,9 @@ public final class ReBlockEval {
             // what follows it. A cycle with no way in starts at its first block.
             work = unentered(code, starts, succ, in, plain);
             for (int k : work) {
-                in.set(k, new HashMap<>());
+                state.clear();
+                seedGp(f);
+                in.set(k, new HashMap<>(state));
                 early.set(k, in.get(k));
                 edges.get(k).put(-1, in.get(k));
             }
