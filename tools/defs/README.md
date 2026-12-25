@@ -9,7 +9,7 @@ sources, check them, write the outputs and prove the outputs build.
 |---|---|
 | `defs-check [--build]` | loads the register maps, runs every check, confirms the generated tree is fresh and that no register is defined in two sibling repositories; `--build` also compiles and runs the outputs |
 | `defs-gen [--check] [--profile NAME]` | writes the generated tree and the register tables; `--check` writes nothing and fails on a stale tree; `--profile` limits either to one export profile |
-| `defs-import` | converts a repo's annotated headers (`*_DECODE.h`, census headers) to register-map sources |
+| `defs-import` | converts a repo's annotated headers (`*_DECODE.h`, census headers) or an hwr2perl register table to register-map sources |
 | `defs-names dups REPO...` | fails when two QEMU headers, in one repository or several, define the same name |
 | `defs-names unchecked [--count]` | lists every register, word, field and constant whose name is still `imported-unchecked`, for the identifier audit before a public release |
 | `defs-overlap REPO...` | report only, for several repositories at once: where units that describe the same hardware (same unit name, or three shared register names) differ in a register's rating, name, width, reset value or access, or in a field's bits, name or rating; `--check` exits 1 on any difference |
@@ -524,6 +524,35 @@ so, and a bare numeric expression is never turned into an alias.
 What `defs-compare` does not see: C code in the old header that is not a macro (a
 table or inline function). The build step compiles the helpers that carry it, but
 nothing compares their contents with the old text.
+
+## hwr2perl tables
+
+SGI's support tools carry register tables written by a generator called hwr2perl, one
+Perl file per chip (`<chip>_mmrs.pm`). This turns one into a registers.toml without
+running any Perl:
+
+    defs-import --format hwr2perl chip_mmrs.pm --unit NAME --prefix PFX --base ADDR \
+                --only REGEX --output devices/NAME/registers.toml
+
+`--prefix` is stripped from register names that start with it, `--base` turns table
+addresses into offsets and `--only` picks one block out of a chip. Every register cites
+the file and its sha256. Raise `[checks] address_bits` and `max_reg_offset` if offsets
+are large.
+
+What the data does and does not say:
+
+- Mode: the column's meaning is not defined by the tool that reads the tables, and the
+  tables seen so far hold 0x00 in every field. Every register gets `access = "unknown"`;
+  a mode other than 0x00 is copied into `notes`.
+- F: read as "this field's reset value is stated". Inferred: no field with 0 has a
+  nonzero reset. A register with no stated and no nonzero reset gets no `reset`; bits
+  with 0 in a register that has one are listed in `notes`.
+- Width is not in the table. It is the widest aligned access that holds the fields and
+  stops short of the next register.
+- Reserved fields become the `rsvd` mask.
+- Overlapping or impossible fields are left out, listed in `notes` and warned about.
+  Two registers at one address are both kept and warned about; defs-check will report
+  the overlap until one is removed or moved to its own space.
 
 ## Adopting it in CI
 
