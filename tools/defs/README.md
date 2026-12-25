@@ -554,6 +554,17 @@ What the data does and does not say:
   Two registers at one address are both kept and warned about; defs-check will report
   the overlap until one is removed or moved to its own space.
 
+To check maps a repo already has:
+
+    defs-compare --format hwr2perl chip_mmrs.pm --prefix PFX --only REGEX \
+                 --registers devices/a/registers.toml@ADDR --registers devices/b/registers.toml@ADDR
+
+`@ADDR` is added to that file's offsets, and a
+`registers.<rev>.toml` overlay is applied to the `registers.toml` beside it. Registers are matched by name, with or without
+the prefix, then by address. The report lists registers missing on either side and
+differences in address, field bits and reset value, comparing only reset bits the table
+states. Exit status is 1 when something differs.
+
 ## Adopting it in CI
 
 Copy `forgejo-workflow.yml` to `.forgejo/workflows/re-check.yml`. The job runs on

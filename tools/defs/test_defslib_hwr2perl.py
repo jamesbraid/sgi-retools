@@ -56,6 +56,55 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(model["registers"]["control"]["offset"], 0)
         self.assertEqual(modelcheck.check_unit(model, repo.settings), [])
 
+REPO = """unit = "demo"
+prefix = "DM"
+
+[registers.control]
+offset = 0x0
+access = "rw"
+width = 64
+reset = 0x60
+grade = "inferred"
+[registers.control.fields]
+count = { bits = [8, 4], grade = "inferred" }
+go_1_0 = { bits = [3, 2], grade = "inferred" }
+
+[registers.pair]
+offset = 0x10
+access = "r"
+width = 16
+count = 2
+grade = "inferred"
+
+[registers.extra]
+offset = 0x100
+access = "r"
+width = 64
+grade = "inferred"
+"""
+
+
+class CompareTest(unittest.TestCase):
+    def test_reports_each_kind_of_difference(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, "registers.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(REPO)
+        p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", FIXTURE, "--prefix", "DM",
+                "--registers", path + "@0x1000")
+        self.assertEqual(p.returncode, 1, p.stderr)
+        for line in ("only in table: 1\n  0x1008 DM_STATUS", "only in repo: 1\n  0x1100 demo.extra",
+                     "DM_CONTROL field count: table 7:4, repo 8:4", "DM_CONTROL: table 0x50, repo 0x60, compared bits 0xf0",
+                     "name differs: 2\n  0x1010 table DM_PAIR_LOW, repo demo.pair_0"):
+            self.assertIn(line, p.stdout)
+        self.assertIn("address differs: 0", p.stdout)
+        with open(os.path.join(tmp, "registers.b.toml"), "w", encoding="utf-8") as f:
+            f.write('[patch."registers.extra"]\noffset = 0x8\n')
+        p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", FIXTURE, "--prefix", "DM",
+                "--registers", os.path.join(tmp, "registers.b.toml") + "@0x1000")
+        self.assertIn("only in table: 0", p.stdout, p.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

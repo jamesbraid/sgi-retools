@@ -3,6 +3,10 @@
 
     defs-compare [--root DIR] [--old-rev REV] [--unit U ...] [--dropped FILE]
     defs-compare --old FILE --new FILE [--dropped FILE] [-I DIR ...]
+    defs-compare --format hwr2perl FILE.pm --registers TOML[@BASE] [...] [--prefix PFX] [--only REGEX]
+
+The third form reports how registers.toml files differ from an hwr2perl register table; see
+"hwr2perl tables" in README.md. Exit 1 when they disagree.
 
 The first form is for a migration. Every unit that names the header it replaces
 ([c] legacy_header) is compared: the old text comes from git at REV (default HEAD,
@@ -22,7 +26,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from defslib import compare, loader  # noqa: E402
+from defslib import compare, hwr2perl_compare, loader  # noqa: E402
 from _layout import Layout  # noqa: E402
 
 
@@ -40,6 +44,11 @@ def report(out, quiet=False):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("file", nargs="?", help="the register table (with --format hwr2perl)")
+    ap.add_argument("--format", choices=("hwr2perl",), help="compare against a register table instead of old headers")
+    ap.add_argument("--registers", action="append", metavar="TOML[@BASE]", help="hwr2perl: a registers.toml; BASE is added to its offsets (repeatable)")
+    ap.add_argument("--prefix", help="hwr2perl: also match table names with this prefix removed")
+    ap.add_argument("--only", metavar="REGEX", help="hwr2perl: only table registers whose name matches")
     ap.add_argument("--root", default=".", help="repo root holding devices/ or defs/ (default: current directory)")
     ap.add_argument("--old-rev", default="HEAD", help="git revision holding the old headers (default HEAD)")
     ap.add_argument("--unit", action="append", help="compare only this unit (repeatable)")
@@ -48,6 +57,16 @@ def main(argv=None):
     ap.add_argument("--new", help="its replacement (with --old)")
     ap.add_argument("-I", dest="includes", action="append", default=[], help="include directory for the compiler")
     args = ap.parse_args(argv)
+    if bool(args.format) != bool(args.file) or bool(args.format) != bool(args.registers):
+        ap.error("--format hwr2perl takes a FILE and --registers, and the other forms take neither")
+    if args.format:
+        try:
+            text, differs = hwr2perl_compare.compare(args.file, args.registers, args.prefix, args.only)
+        except (OSError, ValueError) as e:
+            print("error: %s" % e, file=sys.stderr)
+            return 2
+        sys.stdout.write(text)
+        return 1 if differs else 0
     lay = Layout(args.root)
     dropped = compare.load_dropped(args.dropped or lay.path(lay.legacy_dropped_file))
     try:
