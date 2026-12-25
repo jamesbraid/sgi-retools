@@ -328,14 +328,14 @@ def ghidra_dir(root, path):
 
 
 def plan(a, root):
-    """Write the list of files to walk: path inside the workspace, label, sha256."""
+    """Write the list of files to walk: path inside the workspace, label, sha256, Ghidra switches."""
+    import inventory as inv
     entries = []
     if a.objects:
         for p in a.objects:
             p = os.path.relpath(os.path.abspath(p), root)
-            entries.append((p, p))
+            entries.append((p, p, None))
     else:
-        import inventory as inv
         cfg = json.load(open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), encoding='utf-8'))
         for img in inv.scope(cfg):
             if img.get('fw') or img['group'].get('scan') is False or img['data'][:4] != b'\x7fELF':
@@ -348,20 +348,42 @@ def plan(a, root):
                 os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
                 with open(os.path.join(root, path), 'wb') as f:
                     f.write(img['data'])
-            entries.append((path, img['label']))
+            entries.append((path, img['label'], img))
     os.makedirs(os.path.join(root, WORK), exist_ok=True)
     rules = walk_rules(root)
     with open(os.path.join(root, WORK, 'plan.tsv'), 'w', encoding='utf-8') as f:
-        for path, label in entries:
+        for path, label, img in entries:
             with open(os.path.join(root, path), 'rb') as obj:
-                f.write('%s\t%s\t%s\t%s\n' % (path, label, hashlib.sha256(obj.read()).hexdigest(),
-                                              walk_options(rules, path)))
-    for path, label in entries:
-        with open(os.path.join(root, path), 'rb') as obj:
-            data = obj.read()
-        write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path,
-                    hashlib.sha256(data).hexdigest(), linked_gp(data))
+                data = obj.read()
+            sha, options = hashlib.sha256(data).hexdigest(), walk_options(rules, path)
+            if data[:4] == b'\x7fELF':
+                extra = elf_seeds(data, img, os.path.join(root, path))
+            else:
+                extra = []
+            f.write('%s\t%s\t%s\t%s\n' % (path, label, sha, options))
+            write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path, sha,
+                        linked_gp(data), extra)
     return 0
+
+
+def elf_seeds(data, img, path):
+    """Seed lines that make Ghidra see an ELF as the inventory does: its functions and the rest of its code."""
+    from elftools.elf.elffile import ELFFile
+    import inventory as inv
+    elf = ELFFile(io.BytesIO(data))
+    out = []
+    if elf['e_machine'] != 'EM_MIPS':
+        return out
+    relocatable = elf['e_type'] == 'ET_REL'
+    functions, _ = inv.functions_of(img or {'group': {}, 'data': data}, inv.elf_of(data), path)
+    for name, (section, address, *_) in sorted(functions.items(), key=lambda kv: (kv[1][0], kv[1][1] or 0, kv[0])):
+        sec = elf.get_section_by_name(section) if section else None
+        if address is None or sec is None or not sec['sh_flags'] & 4:
+            continue
+        out.append(('function', section, str(address - sec['sh_addr']), name) if relocatable else
+                   ('function', '-', str(address), name))
+    out.append(('fill',))
+    return out
 
 
 def walk_rules(root):
@@ -398,7 +420,7 @@ def linked_gp(data):
     return info.gp0 & ((1 << 64) - 1) if info.gp0 else None
 
 
-def write_seeds(root, label, path, sha, gp=None):
+def write_seeds(root, label, path, sha, gp=None, extra=()):
     """The config's base and literal-pool rules for one binary, in the form ReXrefExport reads."""
     cfg = {}
     path = os.path.join(root, 'tools', 'config', 'inventory-config.json')
@@ -435,6 +457,7 @@ def write_seeds(root, label, path, sha, gp=None):
                       str(int(a['value_reg']) - 4) if 'value_reg' in a else '-', a['access'], str(a.get('width', 4))))
     if any(map(applies, cfg.get('packets', []))):
         lines.append(('streams',))
+    lines.extend(extra)
     os.makedirs(os.path.join(root, WORK, 'seeds'), exist_ok=True)
     with open(os.path.join(root, WORK, 'seeds', sha + '.tsv'), 'w', encoding='utf-8') as f:
         f.writelines('\t'.join(x) + '\n' for x in lines)

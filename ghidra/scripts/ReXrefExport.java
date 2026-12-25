@@ -10,7 +10,8 @@
 // Accesses come from the flow walk: grade established when the block walk alone finds the record, else inferred.
 // Args: DIRECTORY [SEEDS]   SEEDS: tab-separated window pointer sources and rules, the fields of each line as
 //                           ReBlockEval.Seeds documents them: argument, return, field, global, chain, accessor,
-//                           "literal BLOCK", "gp DECIMAL" or "streams" (add cursor rows for command streams)
+//                           "literal BLOCK", "gp DECIMAL", "streams" (add cursor rows for command streams)
+//                           or RePrepare's lines
 // @category RE
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -50,8 +51,9 @@ public class ReXrefExport extends GhidraScript {
     protected void run() throws Exception {
         long start = System.currentTimeMillis();
         String dir = getScriptArgs()[0];
-        List<ReCallWalk.Call> calls = ReCallWalk.walk(currentProgram, monitor);
         ReBlockEval.Seeds seeds = new ReBlockEval.Seeds();
+        List<String[]> functions = new ArrayList<>();
+        boolean fill = false;
         if (getScriptArgs().length > 1)
             for (String line : Files.readAllLines(Paths.get(getScriptArgs()[1]))) {
                 String[] c = line.split("\t");
@@ -61,6 +63,14 @@ public class ReXrefExport extends GhidraScript {
                 }
                 if (c[0].equals("literal")) {
                     seeds.literals.add(c[1]);
+                    continue;
+                }
+                if (c[0].equals("fill")) {
+                    fill = true;
+                    continue;
+                }
+                if (c[0].equals("function")) {
+                    functions.add(Arrays.copyOfRange(c, 1, c.length));
                     continue;
                 }
                 if (c[0].equals("streams")) {
@@ -73,6 +83,9 @@ public class ReXrefExport extends GhidraScript {
                 if (to == null) throw new IllegalArgumentException("unknown seed: " + line);
                 to.add(Arrays.copyOfRange(c, 1, c.length));
             }
+        RePrepare.functions(currentProgram, functions, monitor);
+        if (fill) RePrepare.fill(currentProgram, monitor);
+        List<ReCallWalk.Call> calls = ReCallWalk.walk(currentProgram, monitor);
         ReAccessWalk.derive(currentProgram, seeds, monitor);
         List<ReAccessWalk.Access> accesses = new ArrayList<>();
         Map<Long, Integer> unplaced = new HashMap<>();

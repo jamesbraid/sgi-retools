@@ -14,7 +14,7 @@ S0, GP, SP = 16, 28, 29
 MAIN, LEAF, POOLED, POOL = BASE + 0x100, BASE + 0x200, BASE + 0x280, BASE + 0x300
 CALLER, SINK = BASE + 0x180, BASE + 0x240
 RULES, STREAM, ACCESS, LIKELY = BASE + 0x400, BASE + 0x500, BASE + 0x580, BASE + 0x5c0
-LOOP = BASE + 0x6c0
+ORPHAN, LOOP = BASE + 0x600, BASE + 0x6c0
 
 
 def build():
@@ -98,6 +98,10 @@ def build():
     im.addiu(T3, S0, 0x320)
     im.sw(ZERO, T3, 0, None, rec=False)                    # the fall-through, the target being past it
     im.ret()
+    im.function(ORPHAN)                                    # no function is named here: only fill finds it
+    im.lui(S0, DEVICE >> 16)
+    im.sw(ZERO, S0, 0x304, None, rec=False)
+    im.ret()
     im.function(LOOP)                                      # an accessor in a loop: the first register is known
     im.addiu(S0, ZERO, 0)
     im.lui(S0, DEVICE >> 16)
@@ -132,6 +136,7 @@ WANT = [(DEVICE + 0x10, 4, '0x0', 'established', 'absolute'),
         (DEVICE, 4, '0x7', 'inferred', 'absolute'),
         (DEVICE + 0x300, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x310, 4, '0x0', 'inferred', 'absolute'),    # the untaken likely branch
+        (DEVICE + 0x304, 4, '0x0', 'established', 'absolute'),
         (DEVICE, 4, '0x9', 'inferred', 'loop')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8')]
@@ -153,6 +158,9 @@ def write(out):
         f.write('chain\t0\t4\t64\t436\t8:chain:0\n')
         f.write('accessor\tFUN_%x\t0\t1\tw\t4\n' % ACCESS)
         f.write('streams\n')
+        f.write('function\t-\t%d\tnamed_by_seed\n' % LEAF)
+        f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
+        f.write('fill\n')
 
 
 def check(out):

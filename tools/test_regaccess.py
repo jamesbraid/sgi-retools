@@ -6,6 +6,7 @@ Run: tools/re-run python3 retools/tools/test_regaccess.py
 """
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -112,6 +113,36 @@ class Rules(unittest.TestCase):
         rules = regaccess.walk_rules('/nonexistent')
         self.assertEqual(regaccess.walk_options(rules, 'root/x/unix.IP30'), '--returning cmn_err,icmn_err')
         self.assertIn('IrixGp.java', regaccess.walk_options(rules, 'root/x/libGLcore.so.1'))
+
+
+def relocatable():
+    """An n32 ET_REL: a global function `f` in .text whose first word has a RELA HI16 against `g` + 4."""
+    names = [b'', b'.text', b'.rela.text', b'.symtab', b'.strtab', b'.shstrtab']
+    shstr = b'\0'.join(names) + b'\0'
+    strtab = b'\0f\0g\0'
+    symtab = bytes(16) + struct.pack('>IIIBBH', 1, 0, 8, 0x12, 0, 1) + struct.pack('>IIIBBH', 3, 0, 0, 0x10, 0, 0)
+    bodies = [b'', struct.pack('>II', 0x3c020000, 0x03e00008), struct.pack('>IIi', 0, (2 << 8) | 5, 4), symtab, strtab, shstr]
+    offsets, pos = [], 52
+    for b in bodies:
+        offsets.append(pos)
+        pos += len(b)
+    head = [(0, 0, 0, 0, 0), (1, 6, 0, 0, 0), (4, 0, 3, 1, 12), (2, 0, 4, 1, 16), (3, 0, 0, 0, 0), (3, 0, 0, 0, 0)]
+    sections = b''.join(struct.pack('>10I', shstr.index(n + b'\0') if n else 0, kind, flags, 0, o, len(b), link, info, 4, size)
+                        for n, b, o, (kind, flags, link, info, size) in zip(names, bodies, offsets, head))
+    return (b'\x7fELF\x01\x02\x01' + bytes(9) +
+            struct.pack('>HHIIIIIHHHHHH', 1, 8, 1, 0, 0, pos, 0x20000020, 52, 0, 0, 40, len(names), 5)
+            + b''.join(bodies) + sections)
+
+
+@unittest.skipUnless(grade, 'no pyelftools here')
+class Preparing(unittest.TestCase):
+    def test_an_object_names_its_functions(self):
+        data = relocatable()
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(data)
+            f.flush()
+            lines = regaccess.elf_seeds(data, None, f.name)
+        self.assertEqual(lines, [('function', '.text', '0', 'f'), ('fill',)])
 
 
 class Seeds(unittest.TestCase):
