@@ -78,6 +78,26 @@ class ChecksTest(RepoTest):
         for rel in ("gen/c/uart.h", "gen/docs/uart.md", "gen/rust/src/uart.rs", "gen/genxml/uart.xml"):
             self.assertIn(rel, r.stdout)
 
+    def kernel_range_register(self):
+        self.edit("defs/check.toml", "[gen]\n", "[checks]\naddress_bits = 32\nmax_reg_offset = 0xffffffff\n\n[gen]\n")
+        self.edit("defs/uart.rev2.toml", "offset = 0x18", "offset = 0x90000300")
+
+    def test_register_offset_in_the_kernel_address_range_passes(self):
+        self.kernel_range_register()
+        self.generate()
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # an undeclared address still fails, even on a line that also prints the offset
+        self.edit("defs/uart.rev2.toml", "offset = 0x90000300", 'offset = 0x90000300\ndoc = "Seen at 0x90001234."')
+        self.assert_fails("'0x90001234'")
+
+    def test_register_offset_outside_the_generated_files_still_fails(self):
+        self.kernel_range_register()
+        self.edit("defs/check.toml", "[gen]\n",
+                  '[docs_scan]\npaths = ["page.md"]\nrules = ["N32 or kernel virtual address"]\n\n[gen]\n')
+        self.write("page.md", "The handler is at 0x90000300.\n")
+        self.assert_fails("page.md:1: banned content")
+
     def test_private_source_does_not_leak_into_public_output(self):
         self.edit("defs/uart.toml", 'from = "fixture notes (status page)"', 'from = "libfoo.so, mixedCase(0)"')
         self.generate()

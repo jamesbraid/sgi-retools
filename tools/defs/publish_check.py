@@ -53,6 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # The 'header file name other than ours' rule is built per repo.
 # ---------------------------------------------------------------------------
 HEADER_NAME_LABEL = 'header file name other than ours'
+ADDRESS_LABEL = 'N32 or kernel virtual address'
 DEFAULT_BANNED = [
     ('vendor source path', r'\b(?:stand|irix|builds|refs|root)/[\w./+-]+'),
     ('vendor install path', r'\busr/(?:cpu|gfx|lib|diags)\b'),
@@ -61,7 +62,7 @@ DEFAULT_BANNED = [
     ('vendor release cite', r'\b6\.5\.\d+m?\b'),
     ('SGI build or board token', r'\bIP\d{2}[A-Z0-9]*\b'),
     ('RE tool name', r'\bDWARF\b|\bGhidra\b|\bm2c\b|\bspimdisasm\b'),
-    ('N32 or kernel virtual address', r'\b0x0d[0-9a-f]{6}\b|\b0x1fc[0-9a-f]+\b|\b0xbfc[0-9a-f]+\b|\b0xa8[0-9a-f]{6}\b|\b0x9[0-9a-f]{7}\b'),
+    (ADDRESS_LABEL, r'\b0x0d[0-9a-f]{6}\b|\b0x1fc[0-9a-f]+\b|\b0xbfc[0-9a-f]+\b|\b0xa8[0-9a-f]{6}\b|\b0x9[0-9a-f]{7}\b'),
     ('N32 code address without the leading zero', r'\b0x0?d[89a][0-9a-f]{5}\b'),
     ('binary offset', r'\+0x[0-9a-fA-F]+|\bat 0x[0-9a-fA-F]{4,}|\boffset 0x[0-9a-fA-F]{3,}|\bboard \+'),
     ('record or context offset', r'\b(?:context|record|object|mirror|shadow)\s+\+\s*\d+'),
@@ -202,16 +203,20 @@ def allowed_match(ctx, label, tok):
     return any(t and t in tok for t in ctx.allow_terms)
 
 
-def check_banned(ctx, header, text, skip_first_line=False):
+def check_banned(ctx, header, text, skip_first_line=False, offsets=()):
     rep = ctx.rep
     for n, line in enumerate(text.splitlines(), 1):
         if skip_first_line and n == 1:
             continue
         for label, rx in ctx.rules:
-            m = re.search(rx, line)
-            if m and not allowed_match(ctx, label, m.group(0)):
-                rep.fail('%s:%d' % (header, n),
-                         'banned content (%s) %r in: %s' % (label, m.group(0), line.strip()))
+            for m in re.finditer(rx, line):
+                # a declared register offset is not a leaked address
+                if label == ADDRESS_LABEL and int(m.group(0), 16) in offsets:
+                    continue
+                if not allowed_match(ctx, label, m.group(0)):
+                    rep.fail('%s:%d' % (header, n),
+                             'banned content (%s) %r in: %s' % (label, m.group(0), line.strip()))
+                    break
 
 
 def check_docs_scan(ctx):

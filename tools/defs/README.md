@@ -695,7 +695,9 @@ already has one. odsy's `BUZZ_DECODE.h` is the example.
    `stdint.h`, mixed-case calls, a vendor release cite, an `IPnn` board token,
    an RE tool name, N32 or kernel virtual addresses, a binary offset (`+0x...`,
    `at 0x...`), a record offset and a source-line cite. A repo adds its own
-   rules under `[[banned.extra]]`.
+   rules under `[[banned.extra]]`. In `defs-check`, a number that
+   `registers.toml` declares as a register offset is not taken for an address in the
+   generated files.
 2. Consistency. Field overlap and ranges, macros against FIELD lines, enum
    values against macros, TESTVEC decodes, register overlap (within one address space) across all REG
    headers, and the REG-offsets-only-in-REG-lines rule (with `[checks]`
