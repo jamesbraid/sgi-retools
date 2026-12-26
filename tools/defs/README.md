@@ -553,8 +553,10 @@ What the data does and does not say:
 - Width is not in the table. It is the widest aligned access that holds the fields and
   stops short of the next register.
 - Reserved fields become the `rsvd` mask.
-- Overlapping or impossible fields are left out, listed in `notes` and warned about.
-  Two registers at one address are both kept and warned about; defs-check will report
+- Impossible fields are left out, as is a field whose position or length disagrees with its
+  mask and that overlaps one where they agree. Other overlapping fields are all kept, and
+  defs-check reports them until the wrong one is removed. All are listed in `notes` and
+  warned about. Two registers at one address are both kept and warned about; defs-check will report
   the overlap until one is removed or moved to its own space.
 
 For a chip revision, write a [revision overlay](#revision-overlays) instead of a whole unit:

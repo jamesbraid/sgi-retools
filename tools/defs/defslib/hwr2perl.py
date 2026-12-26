@@ -7,6 +7,7 @@ The Perl is parsed as data and never run. Anything the data does not settle is
 kept raw in `notes` or left unknown, and everything changed on the way is warned about.
 """
 import hashlib
+import itertools
 import os
 import re
 
@@ -159,7 +160,7 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
         out = {"offset": r.address - base, "access": "unknown", "width": width, "grade": grade, "cite": cite}
         if r.doc:
             out["doc"] = r.doc
-        fields, spans, reserved, notes = {}, {}, 0, []
+        fields, spans, reserved, notes, repaired = {}, {}, 0, [], set()
         for f in r.fields:
             where = "%s.%s" % (r.name, f.name)
             if RESERVED.match(f.name):
@@ -177,16 +178,22 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
                 warn("%s: duplicate field name, imported as %s" % (where, name))
             fields[name] = {"bits": bits, "grade": grade}
             spans[name] = mask(bits[0] - bits[1] + 1) << bits[1]
+            if bits != [f.pos + f.length - 1, f.pos]:
+                repaired.add(name)
             if f.doc:
                 fields[name]["doc"] = f.doc
             if f.mode:
                 notes.append("field %s mode 0x%02x" % (name, f.mode))
-        # Which of two overlapping fields is wrong is not in the data, so neither is kept.
-        clash = [n for n in fields if any(n != o and spans[n] & spans[o] for o in fields)]
-        for n in clash:
+        # A field whose own numbers disagreed gives way; otherwise the data cannot say which is wrong.
+        worse = [n for n in repaired if any(spans[n] & spans[o] for o in fields if o not in repaired)]
+        for n in worse:
             hi, lo = fields.pop(n)["bits"]
-            notes.append("field %s not imported: bits %d:%d overlap another field" % (n, hi, lo))
-            warn("%s.%s: dropped, bits %d:%d overlap another field" % (r.name, n, hi, lo))
+            notes.append("field %s not imported: bits %d:%d overlap a consistent field" % (n, hi, lo))
+            warn("%s.%s: dropped, bits %d:%d overlap a field whose position and mask agree" % (r.name, n, hi, lo))
+        for n, o in itertools.combinations(fields, 2):
+            if spans[n] & spans[o]:
+                notes.append("fields %s and %s overlap" % (n, o))
+                warn("%s: fields %s and %s overlap; both kept, remove the wrong one" % (r.name, n, o))
         composed = 0
         for f in r.fields:
             composed |= (f.reset << f.pos) & f.mask

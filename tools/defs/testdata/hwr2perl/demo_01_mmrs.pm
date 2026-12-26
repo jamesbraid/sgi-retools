@@ -57,6 +57,21 @@ $demo_01_defined = 1;
   FIELDS  => \%demo_01_00002_flds
 );
 
+# A good field and a one-bit entry inside it whose position and mask disagree.
+%demo_01_00004_flds =
+(
+   "DEVICE"   => [   0,   0,   3, 0x0000000000000007, 0x00, 0, 0x0000000000000000, "" ],
+   "PCI"      => [   1,   8,   1, 0x0000000000000002, 0x00, 0, 0x0000000000000000, "" ],
+);
+
+%demo_01_00004_def =
+( NAME    => "DM_FAULT",
+  ADDRESS => 0x0000000000001018,
+  NOTE    => "Fault",
+  RESET   => 0x0000000000000000,
+  FIELDS  => \%demo_01_00004_flds
+);
+
 %demo_01_mmr_by_name = (
    DM_CONTROL => \%demo_01_00000_def,
 );

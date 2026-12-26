@@ -44,7 +44,9 @@ class ImportTest(unittest.TestCase):
         u, warnings = self.unit()
         status = u["registers"]["dm_status"]
         self.assertNotIn("reset", status)
-        self.assertEqual(list(status["fields"]), ["high"])
+        self.assertEqual(sorted(status["fields"]), ["bit", "high", "low"])
+        self.assertIn("fields low and bit overlap", status["notes"])
+        self.assertEqual(list(u["registers"]["dm_fault"]["fields"]), ["device"])
         self.assertEqual(len([w for w in warnings if "overlap" in w]), 2)
         self.assertEqual([u["registers"][n]["width"] for n in ("dm_pair_low", "dm_pair_high")], [16, 16])
 
@@ -59,7 +61,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(repo.errors, [])
         model = repo.units["demo"].model
         self.assertEqual(model["registers"]["control"]["offset"], 0)
-        self.assertEqual(modelcheck.check_unit(model, repo.settings), [])
+        problems = modelcheck.check_unit(model, repo.settings)
+        self.assertEqual(problems, ["demo.status.bit: overlaps field low"])
 
 REPO = """unit = "demo"
 prefix = "DM"
@@ -126,7 +129,7 @@ class OverlayTest(unittest.TestCase):
         repo = loader.load_repo(tmp)
         self.assertEqual(repo.errors, [])
         model = repo.units["demo_b"].model
-        self.assertEqual(modelcheck.check_unit(model, repo.settings), [])
+        self.assertEqual(modelcheck.check_unit(model, repo.settings), ["demo_b.status.bit: overlaps field low"])
         control = model["registers"]["control"]
         # count overlaps wide, which goes; old does not and stays
         self.assertEqual(sorted(control["fields"]), ["count", "old", "start"])
@@ -146,7 +149,7 @@ class CompareTest(unittest.TestCase):
         p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", FIXTURE, "--prefix", "DM",
                 "--registers", path + "@0x1000")
         self.assertEqual(p.returncode, 1, p.stderr)
-        for line in ("only in table: 1\n  0x1008 DM_STATUS", "only in repo: 1\n  0x1100 demo.extra",
+        for line in ("only in table: 2\n  0x1008 DM_STATUS\n  0x1018 DM_FAULT", "only in repo: 1\n  0x1100 demo.extra",
                      "DM_CONTROL field count: table 7:4, repo 8:4", "DM_CONTROL: table 0x50, repo 0x60, compared bits 0xf0",
                      "name differs: 2\n  0x1010 table DM_PAIR_LOW, repo demo.pair_0"):
             self.assertIn(line, p.stdout)
@@ -155,7 +158,7 @@ class CompareTest(unittest.TestCase):
             f.write('[patch."registers.extra"]\noffset = 0x8\n')
         p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", FIXTURE, "--prefix", "DM",
                 "--registers", os.path.join(tmp, "registers.b.toml") + "@0x1000")
-        self.assertIn("only in table: 0", p.stdout, p.stderr)
+        self.assertIn("only in table: 1\n  0x1018 DM_FAULT", p.stdout, p.stderr)
 
 
 if __name__ == "__main__":
