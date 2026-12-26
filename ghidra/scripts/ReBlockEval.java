@@ -364,6 +364,7 @@ public final class ReBlockEval {
         state.clear();
         seed("sp", STACK, 0);
         seedGp(f);
+        seedT9(f);
         for (String[] a : seeds.arguments)
             if (f.getName().matches(a[0])) seed(a[1], a[2], Long.decode(a[3]));
         return new HashMap<>(state);
@@ -379,6 +380,14 @@ public final class ReBlockEval {
         if (value != null)
             write(new Varnode(gp.getAddress(), gp.getMinimumByteSize()),
                 new Val(true, false, mask(value.longValue(), gp.getMinimumByteSize()), -1, false, NONE), false);
+    }
+
+    // PIC code computes its gp from t9, which a MIPS caller leaves holding the callee's address.
+    private void seedT9(Function f) {
+        Register t9 = program.getRegister("t9");
+        if (t9 == null) return;
+        write(new Varnode(t9.getAddress(), t9.getMinimumByteSize()),
+            new Val(true, false, mask(f.getEntryPoint().getOffset(), t9.getMinimumByteSize()), -1, false, NONE), false);
     }
 
     private void seed(String register, String window, long offset) {

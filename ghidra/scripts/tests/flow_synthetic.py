@@ -23,6 +23,7 @@ SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
 DEAD, UNENTERED = BASE + 0x2c0, BASE + 0x250
 RESTREAM = BASE + 0x340
 STUB = BASE + 0x3b0
+PIC = BASE + 0x900
 
 
 def build():
@@ -229,6 +230,13 @@ def build():
     im.word(i_type(5, A1, ZERO, (head - (im.pc + 4)) >> 2))
     im.nop()
     im.ret()
+    im.function(PIC)                                       # an address computed from t9, the way PIC finds gp
+    rel = (DEVICE + 0x338 - PIC) & 0xffffffff
+    im.lui(T0, (rel + 0x8000) >> 16)
+    im.addiu(T0, T0, rel & 0xffff)
+    im.addu(T0, T0, 25)
+    im.sw(ZERO, T0, 0, None, rec=False)
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -268,7 +276,8 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x304, 4, '0x0', 'established', 'absolute'),
         (DEVICE + 0x308, 4, '0x0', 'established', 'absolute'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
-        (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute')]
+        (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute'),
+        (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x0', '0 8 0'), ('0x10010', '0 8 0'), ('0x0', '4 8 0'),
            ('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
@@ -279,7 +288,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
                 + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
