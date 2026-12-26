@@ -198,6 +198,8 @@ public final class ReAccessWalk {
                 } else if (a.choices != null) {
                     for (long c : a.choices)
                         if (!eval.inImage(c, space)) places.add(new String[] {Long.toString(c), "absolute", ""});
+                } else if (flow && a.window != null && a.window.startsWith(ReBlockEval.UNPLACED)) {
+                    places.add(new String[] {"0", "unplaced", a.window.substring(ReBlockEval.UNPLACED.length())});
                 } else if (flow && a.window != null && !ReBlockEval.internal(a.window)) {
                     places.add(new String[] {Long.toString(a.value), "mapping", a.window});
                 } else if (flow && a.partial && Long.compareUnsigned(a.value, MIN_INDEXED) >= 0 && !eval.inImage(a.value, space)) {
@@ -227,13 +229,14 @@ public final class ReAccessWalk {
             private List<String[]> placesAt(ReBlockEval.Val first, ReBlockEval.Val a) {
                 ReBlockEval.Val early = flow ? first : null;
                 // A constant plus a lost index is a worse answer than the window pointer the first pass had.
-                boolean lost = !a.known && a.choices == null && (a.window == null || a.window.startsWith(ReBlockEval.STREAM));
+                boolean lost = !a.known && a.choices == null && (a.window == null || a.window.startsWith(ReBlockEval.STREAM)
+                    || a.window.startsWith(ReBlockEval.UNPLACED));
                 if (early == null || !(lost && early.window != null)) {
                     List<String[]> places = places(a);
                     if (!places.isEmpty() || early == null || !early.known) return places;
                 }
                 List<String[]> places = places(early);
-                for (String[] place : places) if (!place[1].equals("mapping")) place[1] = "loop";
+                for (String[] place : places) if (!place[1].equals("mapping") && !place[1].equals("unplaced")) place[1] = "loop";
                 return places;
             }
 

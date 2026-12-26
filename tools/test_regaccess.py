@@ -75,12 +75,13 @@ class Rows(unittest.TestCase):
                         ('0xa0380004', 'absolute'),            # memory through its uncached alias
                         ('0x12345678', 'absolute'),            # plain memory
                         ('', 'mapping ge+0x40'),
+                        ('', 'unplaced ge'),
                         ('0x14000010', 'indexed'),             # a structure field that looks like a window
                         ('0x15000000', 'indexed')])            # a window's bare base: no register is known
             rows, counts = regaccess.rows_of(root, 'IP27/unix', 'ab' * 32, regaccess.Names(root, CFG))
         self.assertEqual([(r.get('window'), r.get('offset'), r['registers']) for r in rows],
                          [('CRIME', '0x8', []), (None, None, ['hub.pi_cpu_num[1]']), (None, None, []), ('ge', '0x40', []),
-                      (None, None, [])])
+                          ('ge', None, []), (None, None, [])])
         self.assertEqual((counts['memory'], counts['unaddressed']), (4, 2))
 
     def test_a_sent_number_outside_the_ranges_is_not_an_ioctl(self):

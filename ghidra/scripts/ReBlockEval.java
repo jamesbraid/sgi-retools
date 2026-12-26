@@ -104,6 +104,8 @@ public final class ReBlockEval {
     public static final String STACK = "$sp";
     /** A window named with $ is the walk's own: the stack, a step of a record chain or a stored-through pointer. */
     public static final String STREAM = "$pk:";
+    /** A pointer into the named window after an unknown index: the window holds, the offset does not. */
+    public static final String UNPLACED = "$any:";
     private static final int LATEST_STATES = 8;
 
     public static boolean internal(String window) {
@@ -484,6 +486,12 @@ public final class ReBlockEval {
         return r;
     }
 
+    private static String into(Val v) {
+        if (v.window == null) return null;
+        if (v.window.startsWith(UNPLACED)) return v.window.substring(UNPLACED.length());
+        return internal(v.window) ? null : v.window;
+    }
+
     private static Map<String, Slot> meet(Map<String, Slot> a, Map<String, Slot> b) {
         Map<String, Slot> out = new HashMap<>();
         for (Map.Entry<String, Slot> e : a.entrySet()) {
@@ -498,6 +506,9 @@ public final class ReBlockEval {
                 Val r = choose(set, union(x.val.loads, y.val.loads));
                 r.modified = x.val.modified || y.val.modified;
                 if (r.known || r.choices != null) out.put(e.getKey(), new Slot(x.space, x.offset, x.size, r));
+            } else if (into(x.val) != null && into(x.val).equals(into(y.val))) {
+                // paths that agree on the window but not the offset keep the window
+                out.put(e.getKey(), new Slot(x.space, x.offset, x.size, window(UNPLACED + into(x.val), 0)));
             }
         }
         return out;
@@ -690,10 +701,13 @@ public final class ReBlockEval {
         }
         if (a.window != null || b.window != null) {
             Val w = a.window != null ? a : b, k = w == a ? b : a;
+            boolean moves = c == PcodeOp.INT_ADD || c == PcodeOp.INT_OR || (c == PcodeOp.INT_SUB && w == a);
+            if (moves && w.window.startsWith(UNPLACED)) return window(w.window, 0);
             long offset;
             if (copy && a.window != null) offset = w.value;
             else if ((c == PcodeOp.INT_ADD || c == PcodeOp.INT_OR) && k.known) offset = w.value + signed(k.value, size);
             else if (c == PcodeOp.INT_SUB && k.known && w == a) offset = w.value - signed(k.value, size);
+            else if (moves && !k.known && k.window == null && !internal(w.window)) return window(UNPLACED + w.window, 0);
             else return null;
             Val r = new Val(false, false, offset, -1, false, union(a.loads, b.loads));
             r.window = w.window;

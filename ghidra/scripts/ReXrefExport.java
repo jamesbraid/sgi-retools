@@ -187,7 +187,8 @@ public class ReXrefExport extends GhidraScript {
                 if (x.at >= 0) row.put("block", x.at);
                 row.put("uses", x.uses);
                 row.put("grade", x.block ? "established" : "inferred");
-                row.put("how", x.window.isEmpty() ? x.addressing : "mapping " + x.window + "+0x" + Long.toHexString(x.address));
+                row.put("how", x.window.isEmpty() ? x.addressing : x.addressing.equals("unplaced") ? "unplaced " + x.window
+                    : "mapping " + x.window + "+0x" + Long.toHexString(x.address));
                 if (!x.window.isEmpty()) {
                     row.put("address", "");
                     row.put("physical", "");

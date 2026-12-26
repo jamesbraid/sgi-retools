@@ -2077,7 +2077,7 @@ def apply_access(path, out, problems):
         return
     seen = collections.defaultdict(list)
     for r in rows:
-        if 'window' in r:
+        if 'window' in r and 'offset' in r:
             seen[(r['window'], num(r['offset']))].append(r)
     for table in ('mmio', 'spec-registers'):
         for row in out[table]:

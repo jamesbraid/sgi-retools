@@ -25,6 +25,7 @@ RESTREAM = BASE + 0x340
 STUB = BASE + 0x3b0
 PIC, SEND, SENDS = BASE + 0x900, BASE + 0x940, BASE + 0x980
 PARTIAL = BASE + 0x9c0
+LOST = BASE + 0xa00
 SPLINTER = BASE + 0x9ac
 
 
@@ -260,6 +261,22 @@ def build():
     im.ori(T1, T1, 0x61)
     im.sw(T1, S0, 0x400, None, rec=False)
     im.ret()
+    im.function(LOST)                                      # an unknown index, and two paths, keep the window
+    im.addu(T0, A0, 7)
+    im.sw(ZERO, T0, 0x20, None, rec=False)
+    q = im.pc                                              # one path enters late, and the body is only reached later still
+    im.word(i_type(4, A1, ZERO, 7))
+    im.addiu(T0, A0, 0x10)
+    im.word(i_type(4, ZERO, ZERO, 7))
+    im.nop()
+    im.addu(T1, T0, 7)
+    im.sw(ZERO, T1, 0, None, rec=False)
+    im.ret()
+    im.word(i_type(4, ZERO, ZERO, -7 & 0xffff))
+    im.addiu(T0, A0, 0x30)
+    im.word(i_type(4, ZERO, ZERO, -7 & 0xffff))
+    im.nop()
+    assert im.pc == q + 48
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -301,7 +318,9 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute'),
         (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute'),
-        (DEVICE + 0x400, 4, 'load@0x%x' % (PARTIAL + 4), 'established', 'absolute')]
+        (DEVICE + 0x400, 4, 'load@0x%x' % (PARTIAL + 4), 'established', 'absolute'),
+        (None, 4, '0x0', 'inferred', 'unplaced regs'),
+        (None, 4, '0x0', 'inferred', 'unplaced regs')]
 IOCTLS = [('0x123', 'handled'), ('0x124', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
           ('0x6f640001', 'constant')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
@@ -314,13 +333,14 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS, SPLINTER, PARTIAL))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS, SPLINTER, PARTIAL, LOST))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
                 + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
         f.write('argument\tFUN_%x\ta1\tregs\t32\n' % MAIN)
         f.write('argument\tFUN_%x\ta1\tregs\t64\n' % CALLER)
         f.write('argument\tFUN_%x\ta1\tregs\t96\n' % BRANCHER)
+        f.write('argument\tFUN_%x\ta0\tregs\t128\n' % LOST)
         f.write('gp\t%d\n' % (POOL | 0xffffffff00000000))
         f.write('field\t(?:FUN_%x)\t656\t4\tfield\t0\n' % RULES)
         f.write('global\t.lit8\t8\t\tglobal\t0\n')

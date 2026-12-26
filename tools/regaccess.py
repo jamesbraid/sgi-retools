@@ -19,6 +19,7 @@ One JSON object per access, after a meta row with the counts:
               base+offset   a base loaded from a word of the image, plus a displacement
               indexed       a constant base plus an index that is not known: the address is the base
               loop          the first iteration's address of a loop whose offset is then forgotten
+              unplaced      a window pointer under an unknown index: a window and no offset
               mapping       a pointer traced to a window: the config's `bases` argument, return and field rules
     grade     established   the block walk alone finds it; inferred: it needs values carried across blocks
     value     on a store: 0xN, 0xN|0xM (the constants paths give), load@SITE, or ? (not constant)
@@ -233,6 +234,9 @@ class Names:
             base, offset = row['how'].split()[1].rsplit('+', 1)
             row['how'] = 'mapping'
             return [] if base in self.memory else self.place(row, base, num(offset))
+        if row['how'].startswith('unplaced '):
+            base, row['how'] = row['how'].split()[1], 'unplaced'
+            return [] if base in self.memory else [dict(row, window=base, registers=[])]    # no offset to name
         address = num(row['address'])
         indexed = row['how'] == 'indexed'
         uncached = any(lo <= address < hi for lo, hi in UNCACHED)
