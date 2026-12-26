@@ -8,8 +8,10 @@ Usage: retools/tools/inventory.py checklist [--check] [--jobs N] [--force] [--up
 The inventory has two halves. `checklist` reads the binaries in root/ (inside
 the toolchain environment of AGENTS.md: MIPS objdump, dwarfdump, pyelftools)
 and writes the rows found in them, one JSON object per line: binaries,
-functions, mmio, tokens, ioctls, ucode and spec-registers. It is keyed by the
-root manifest, the config and this tool's code, and does nothing when the
+functions, mmio, tokens, ioctls, ucode and spec-registers. The register accesses,
+command tokens and ioctl numbers of MIPS binaries come from the committed
+access.jsonl (`re-run --regaccess`); those of other firmware from a routine scan
+here. It is keyed by the root manifest, the config, access.jsonl and this tool's code, and does nothing when the
 committed key matches; `checklist --check` says whether it is current and
 needs no root/. `status` grades those rows against the repository's
 pages and headers; it needs neither root/ nor the toolchain, only python3. It
@@ -64,9 +66,9 @@ from _layout import Layout  # noqa: E402
 from _families import scan_families  # noqa: E402
 from _rules import cond_ok, packet_rule  # noqa: E402
 from inventory_common import (  # noqa: E402
-    CHECKLIST_META, FAMILY_CHECK, TABLES, config_strings, doc_files, file_sha256, globs_match,
+    CHECKLIST_META, FAMILY_CHECK, TABLES, access_path, config_strings, doc_files, file_sha256, globs_match,
     key_parts, num, read_checklist_meta, read_tsv, root_manifest, sibling_pins, spec_span,
-    toolchain_objdump, write_text
+    toolchain_objdump, walk_digest, write_text
 )
 
 # The workspace is the repository whose root/ and generated/ this reads, found from the current directory
@@ -1243,7 +1245,7 @@ def window_at(model, addr):
 # ===================================================================== worker
 
 def analyse_unit(args):
-    """Symbols, register accesses, tokens and ioctls of one file in scope."""
+    """Symbols, dispatch tables and firmware register accesses of one file in scope."""
     cfg, imgs, tmpdir, repo = args
     global REPO
     REPO = repo     # a spawned worker re-imports this file and would otherwise find the workspace again
@@ -1283,13 +1285,13 @@ def analyse_unit(args):
                                          else kind_of(img['data'], elf))
             res['funcs'][img['label']], res['finfo'][img['label']] = pe_funcs or functions_of(img, elf, path)
             img['functab'] = res['funcs'][img['label']]
-        from _replay import Replay
-        u = Replay(model, cfg, imgs).run()
+        u = Unit(model, cfg, imgs)
         for img in imgs:
             if img.get('fw'):
                 res['funcs'][img['label']] = u.firmware(img, img['tmp'])
                 res['finfo'][img['label']]['address_source'] = 'firmware entries'
         # kernel dispatch tables
+        touch = u.touch
         for d in cfg.get('ioctls', {}).get('dispatchers', []):
             for img in imgs:
                 if img['elf'] is None or not u.applies(d, img):
@@ -1297,21 +1299,19 @@ def analyse_unit(args):
                 if d.get('member') and img['member'] != d['member']:
                     continue
                 rows = []
-                if d['type'] == 'jump-table':
-                    funcs = next((f for (i2, info, f) in u.code if i2 is img), [])
+                if d['type'] == 'jump-table' and img['elf']['e_machine'] == 'EM_MIPS' and \
+                        img['group'].get('scan') is not False:
+                    funcs = split_runs(run_objdump(img['tmp']), img['functab'])
                     rows = jump_table(img, img['elf'], funcs, d)
                 elif d['type'] == 'pointer-table':
                     rows = pointer_table(img, img['elf'], d)
                 for number, handler in rows:
                     res['tables'].append((d['name'], number, handler, img['label'], d.get('strip', '')))
                     if handler:
-                        u.touch.add((img['label'], handler))
+                        touch.add((img['label'], handler))
         res['mmio'] = u.out_mmio
-        res['unresolved'] = dict(u.unresolved)
         res['sites'] = dict(u.sites)
-        res['tokens'] = u.tokens
-        res['ioctl'] = u.ioctl
-        res['touch'] = u.touch
+        res['touch'] = touch
     finally:
         shutil.rmtree(work, ignore_errors=True)
     for img in imgs:
@@ -1380,6 +1380,12 @@ def merge_unit(r, acc):
     acc['finfo'].update(r['finfo'])
     acc['abi'].update(r['abi'])
     acc['kinds'].update(r['kind'])
+    merge_accesses(r, acc)
+    acc['tables'] += r['tables']
+
+
+def merge_accesses(r, acc):
+    """Fold register accesses, and any tokens and ioctl numbers with them, into the running totals."""
     mmio = acc['mmio']
     for k, e in r['mmio'].items():
         t = mmio.setdefault(k, {'acc': set(), 'sites': 0, 'funcs': set(), 'bins': set(), 'ev': set(), 'ex': None})
@@ -1389,22 +1395,93 @@ def merge_unit(r, acc):
         t['bins'] |= e['bins']
         t['ev'] |= e['ev']
         t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-    acc['unresolved'].update(r['unresolved'])
     acc['sites'].update(r['sites'])
-    for k, e in r['tokens'].items():
+    for k, e in r.get('tokens', {}).items():
         t = acc['tokens'].setdefault(k, {'sites': 0, 'bins': set(), 'ex': None, 'src': set(),
                                          'known_only': e['known_only']})
         t['sites'] += e['sites']
         t['bins'] |= e['bins']
         t['src'] |= e['src']
         t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-    for k, e in r['ioctl'].items():
+    for k, e in r.get('ioctl', {}).items():
         t = acc['ioctl'].setdefault(k, {'roles': set(), 'funcs': set(), 'bins': set(), 'ex': None})
         t['roles'] |= e['roles']
         t['funcs'] |= e['funcs']
         t['bins'] |= e['bins']
         t['ex'] = min(x for x in (t['ex'], e['ex']) if x is not None)
-    acc['tables'] += r['tables']
+
+
+def walked(img):
+    """Whether the register-access walk (regaccess.py) reads this image: a MIPS ELF or firmware image of a
+    group that is scanned."""
+    if img['group'].get('scan') is False:
+        return False
+    if img.get('fw'):
+        return img['fw']['arch'].startswith('mips')
+    head = img['data'][:20]
+    return head[:4] == b'\x7fELF' and int.from_bytes(head[18:20], 'big' if head[5:6] == b'\x02' else 'little') == 8
+
+
+def walk_accesses(cfg, imgs):
+    """The walk's rows for the images in scope, in the shape of a worker's result. Fails when access.jsonl is
+    not of these binaries under this config."""
+    last, want = {}, {}
+    for img in imgs:
+        if walked(dict(img, data=image_bytes(img, last))):
+            want[img['label']] = img['sha'][:16]
+    res = {'mmio': {}, 'sites': collections.Counter(), 'tokens': {}, 'ioctl': {}, 'touch': set()}
+    if not want:
+        return res
+    path = access_path(REPO)
+    meta, *rows = inventory_io.read_jsonl(path) if os.path.isfile(path) else [{}]
+    stale = sorted(x for x, sha in want.items() if meta.get('walked', {}).get(x) != sha)
+    if stale or meta.get('config') != walk_digest(cfg):
+        sys.exit('inventory: %s is stale or missing (%s): rebuild it with `re-run --regaccess`' % (
+            os.path.relpath(path, REPO), 'not walked: ' + ', '.join(stale[:SHOWN]) if stale else
+            'the walk config changed'))
+
+    def entry(table, key, row, **sets):
+        e = table.get(key)
+        if e is None:
+            e = table[key] = dict({k: set() for k in sets}, bins=set(), ex=None)
+        for k, v in sets.items():
+            e[k].add(v)
+        e['bins'].add(row['binary'])
+        ex = '%s:%s' % (row['binary'], row['function'])
+        e['ex'] = ex if e['ex'] is None else min(e['ex'], ex)
+        return e
+
+    sites = collections.defaultdict(set)    # an mmio key to its (binary, site, access)
+    for r in rows:
+        if r['binary'] not in want:
+            continue
+        # the walk leaves an unnamed routine's name empty; the disassembly names one by its address
+        r['function'] = r['name'] or 'routine@0x%x' % int(r['function'], 16)
+        # an uncached address outside every window is a device access, but no register the inventory lists
+        if 'window' in r or r['access'] in ('token', 'ioctl'):
+            res['touch'].add((r['binary'], r['function']))
+        if r['access'] == 'token':
+            key = (r['how'], int(r['offset'], 16) if r['offset'] else None, int(r['value'], 16))
+            e = entry(res['tokens'], key, r)
+            e.setdefault('src', set()).update(r['decoder'].split(','))
+            e['sites'] = e.get('sites', 0) + r['sites']
+            e['known_only'] = r['known_only']
+        elif r['access'] == 'ioctl':
+            entry(res['ioctl'], int(r['value'], 16), r, roles=r['how'], funcs=r['function'])
+        elif 'offset' in r:
+            packet = r['access'] == 'packet'
+            key = (r['window'], int(r['offset'], 16))
+            for a in ('r', 'w') if r['access'] == 'rw' else (r['access'],):
+                text = ''.join((a, '' if packet else str(r['width']), ' alias' if r.get('alias') else '',
+                                ' ' + r['decoder'] if r.get('decoder') else ''))
+                entry(res['mmio'], key, r, acc=text, funcs=r['function'],
+                      ev=r['decoder'] if packet else r['how'])
+                sites[key].add((r['binary'], r['site'], a))
+    for key, e in res['mmio'].items():
+        e['sites'] = len(sites[key])
+    for label, _site, _a in set().union(*sites.values()):
+        res['sites'][label] += 1
+    return res
 
 
 # Input bytes of the units handed to workers and not yet merged; a unit larger than this goes alone. A worker
@@ -1435,8 +1512,7 @@ def run_units(cfg, jobs_n, tmp, imgs):
     jobs = [(cfg, [dict(i) for i in u], tmp, REPO) for u in units.values()]
     jobs.sort(key=lambda j: -sum(i['size'] for i in j[1]))
     acc = {'touch': set(), 'funcs': {}, 'finfo': {}, 'abi': {}, 'kinds': {}, 'mmio': {},
-           'unresolved': collections.Counter(), 'sites': collections.Counter(), 'tokens': {}, 'ioctl': {},
-           'tables': []}
+           'sites': collections.Counter(), 'tokens': {}, 'ioctl': {}, 'tables': []}
     if jobs_n > 1:
         with multiprocessing.get_context('spawn').Pool(jobs_n, maxtasksperchild=4) as pool:
             sizes = [sum(i['size'] for i in j[1]) for j in jobs]
@@ -1478,10 +1554,13 @@ def build_checklist(cfg, a, tmp, emit=None, keep=lambda row, copies: True):
     print('%d distinct images in scope (%d byte-identical copies folded)' %
           (len(imgs), sum(len(i['copies']) for i in imgs)), file=sys.stderr)
     meta = {i['label']: i for i in imgs}
+    walk = walk_accesses(cfg, imgs)
     acc = run_units(cfg, a.jobs, tmp, imgs)
+    merge_accesses(walk, acc)
+    acc['touch'] |= walk['touch']
     funcs, finfo, abi, kinds = acc['funcs'], acc['finfo'], acc['abi'], acc['kinds']
-    mmio, unresolved, sites, tokens_code, ioctl_code, tables = (acc['mmio'], acc['unresolved'], acc['sites'],
-                                                                 acc['tokens'], acc['ioctl'], acc['tables'])
+    mmio, sites, tokens_code, ioctl_code, tables = (acc['mmio'], acc['sites'], acc['tokens'], acc['ioctl'],
+                                                     acc['tables'])
     touch = acc['touch']
     out = {}
     # ---------------------------------------------------------------- spec registers
@@ -1708,25 +1787,19 @@ def build_checklist(cfg, a, tmp, emit=None, keep=lambda row, copies: True):
                 emit(row)
             if keep(row, img['copies']):
                 rows.append(row)
-        unr = sum(v for (b, w), v in unresolved.items() if b == lab)
         brows.append({'binary': lab, 'group': g['group'], 'role': g['role'], 'kind': kinds.get(lab, 'data'),
                       'abi': abi.get(lab, '-'), 'bytes': meta[lab].get('size', ''), 'sha256': img['sha'][:16],
                       'copies': ';'.join(img['copies']), 'functions': len(fl),
                       'address_source': fi.get('address_source', ''), 'access_sites': sites.get(lab, 0),
-                      'unresolved_sites': unr, '_path': img['path'], '_member': img['member'],
+                      '_path': img['path'], '_member': img['member'],
                       '_copies': list(img['copies']), **({'_load': '0x%x' % img['fw']['load']} if img['fw'] else {})})
     scope_report, scope_problems = rules.finish()
     if scope_problems:
         sys.exit('inventory: refusing to write tables, the scope rules are wrong:\n  ' + '\n  '.join(scope_problems))
     out['functions'] = rows
     out['binaries'] = brows
-    total_unres = sum(unresolved.values())
-    by_win = collections.Counter()
-    for (b, w), v in unresolved.items():
-        by_win[w] += v
     info = {'images': len(imgs), 'elf_images': sum(1 for i in imgs if kinds.get(i['label'], 'data') != 'data'),
-            'resolved_sites': sum(e['sites'] for e in mmio.values()), 'unresolved_sites': total_unres,
-            'unresolved_by_window': dict(sorted(by_win.items())), 'scope_report': scope_report,
+            'resolved_sites': sum(e['sites'] for e in mmio.values()), 'scope_report': scope_report,
             'truncated': truncated}
     return out, info, imgs, funcs
 

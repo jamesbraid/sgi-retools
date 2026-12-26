@@ -36,6 +36,27 @@ def globs_match(path, pats):
     return any(fnmatch.fnmatch(path, p) for p in pats)
 
 
+def access_path(base):
+    return os.path.join(base, Layout(base).inventory_dir, 'access.jsonl')
+
+
+# what the register-access walk reads of the config, so a change to it makes access.jsonl stale
+WALK_CONFIG = ('windows', 'bases', 'accessors', 'aliases', 'decoders', 'packets', 'gp_literals', 'walk', 'tokens',
+               'ioctls')
+
+
+def walk_digest(cfg):
+    part = without_paths({k: v for k, v in cfg.items() if k in WALK_CONFIG}, STATUS_ONLY_CONFIG)
+    tokens, ioctls = part.get('tokens', {}), part.get('ioctls', {})
+    if tokens:
+        part['tokens'] = {'sources': [s for s in tokens.get('sources', []) if s.get('type') == 'stores'],
+                          'families': tokens.get('families', [])}
+    if ioctls:
+        part['ioctls'] = dict(ioctls, dispatchers=[d for d in ioctls.get('dispatchers', [])
+                                                   if d['type'] == 'compare'])
+    return inventory_io.sha256_text(inventory_io.dumps(part))
+
+
 def toolchain_objdump():
     import toolchain
     return toolchain.objdump()
@@ -245,11 +266,13 @@ def without_paths(x, paths):
 def key_parts(repo, cfg, fams, toolchain=True):
     lay = Layout(repo)
     mpath = os.path.join(repo, lay.root_manifest)
+    apath = access_path(repo)
     return {'schema': inventory_io.KEY_SCHEMA,
             'manifest': file_sha256(mpath) if os.path.isfile(mpath) else '',
             'config': inventory_io.sha256_text(inventory_io.dumps(without_paths(cfg, STATUS_ONLY_CONFIG))),
             'inputs': inventory_io.sha256_text(inventory_io.dumps([[r, file_sha256(os.path.join(repo, r))]
                                                                   for r in repo_inputs(repo, cfg)])),
+            'access': file_sha256(apath) if os.path.isfile(apath) else '',
             'families': inventory_io.sha256_text(inventory_io.dumps(sorted(k for _f, k in fams))),
             'tool': tool_digest(repo, cfg),
             'toolchain': toolchain_version() if toolchain else None}

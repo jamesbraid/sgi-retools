@@ -2226,7 +2226,7 @@ def inputs_json(inputs):
 def row_json(r):
     """A summary row as JSON: the three states first, then the finer grades behind them."""
     keep = ('table', 'rows', 'out_of_scope', 'to_do', 'partial', 'done', 'pct_done', 'pct_partial_or_done',
-            'pct_mentioned', 'understood_with_open', 'understood_distinct', 'templated', 'reused', 'unresolved_sites',
+            'pct_mentioned', 'understood_with_open', 'understood_distinct', 'templated', 'reused',
             'truncated', 'computes', 'multi_unit', 'shared_address', 'address_unknown', 'audited_real_pct',
             'audited_sample', 'audited_date', 'copies', 'copies_done', 'pct_done_copies', 'not_hardware')
     d = {k: r[k] for k in keep if k in r and r[k] != ''}
@@ -2238,8 +2238,7 @@ def summarise(a, out, meta):
     audits = read_audits(os.path.join(a.out, 'audits.jsonl'))
     srows = []
     for t in TABLES:
-        srows.append(summary_row(t, out[t], meta['unresolved_sites'] if t == 'mmio' else '',
-                                 sum(1 for r in out[t] if r.get('_out')),
+        srows.append(summary_row(t, out[t], sum(1 for r in out[t] if r.get('_out')),
                                  by_code=bool(out[t]) and 'code_sha' in out[t][0]))
         if t == 'ucode':
             srows[-1]['truncated'] = '; '.join(meta['truncated'])
@@ -2252,7 +2251,7 @@ def summarise(a, out, meta):
                 if r['name'] not in best or RANK[r['status']] > RANK[best[r['name']]['status']]:
                     best[r['name']] = r
             out_names = {r['name'] for r in out['functions'] if r.get('_out')} - set(best)
-            srows.append(summary_row('functions (distinct names)', list(best.values()), '', len(out_names)))
+            srows.append(summary_row('functions (distinct names)', list(best.values()), len(out_names)))
             srows[-1]['multi_unit'] = srows[-1]['shared_address'] = srows[-1]['address_unknown'] = ''
     for r in srows:
         au = audits.get(r['table'])
@@ -2261,7 +2260,7 @@ def summarise(a, out, meta):
     by_bin = collections.OrderedDict()
     for r in out['functions']:
         by_bin.setdefault(r['binary'], []).append(r)
-    bin_rows = [summary_row('functions in ' + b, rs, '', sum(1 for r in rs if r.get('_out')))
+    bin_rows = [summary_row('functions in ' + b, rs, sum(1 for r in rs if r.get('_out')))
                 for b, rs in by_bin.items()]
     return srows, bin_rows
 
@@ -2596,7 +2595,7 @@ def routines(rows):
     return list(best.values())
 
 
-def summary_row(name, rows, unresolved, out_of_scope=0, by_code=False):
+def summary_row(name, rows, out_of_scope=0, by_code=False):
     """The counts of one table. Rows a scope rule excluded (`_out`) are left out of every count and are
     reported in `out_of_scope`, so the denominator never hides them. A function row with no recoverable
     address (`_unknown`, `rejected` = address-unknown) cannot be read or credited by address, so it is left
@@ -2638,8 +2637,7 @@ def summary_row(name, rows, unresolved, out_of_scope=0, by_code=False):
            'pct_located_or_better': pct(c['understood'] + c['located'] + nsd),
            'pct_mentioned': pct(n - c['undocumented']),
            'pct_done': pct(c['understood'] + nsd), 'pct_partial_or_done': pct(c['understood'] + c['located'] + nsd),
-           'to_do': c['undocumented'] + c['named-only'], 'partial': c['located'], 'done': c['understood'] + nsd,
-           'unresolved_sites': unresolved}
+           'to_do': c['undocumented'] + c['named-only'], 'partial': c['located'], 'done': c['understood'] + nsd}
     if skipped:
         out['not_hardware'], out['not_hardware_copies'] = skipped, dropped
     if by_code:
@@ -2746,16 +2744,7 @@ def coverage_text(repo, text, srows, meta, sib, inputs, families=(0, ())):
     lines += ['', '\n\n'.join(checks)]
     for r in [r for r in srows if r.get('truncated')]:
         lines += ['', 'Read in part: %s (%s).' % (r['table'], r['truncated'])]
-    unres, resolved = meta['unresolved_sites'], meta['resolved_sites']
-    tot = resolved + unres
-    by_win = meta['unresolved_by_window']
-    lines += ['',
-              'Register access sites: %d found, %d resolved to an offset and %d (%s%%) unresolved, where the base '
-              'is a known register window but the offset could not be traced.%s' % (
-                  tot, resolved, unres, ('%.1f' % (100.0 * unres / tot)) if tot else '0.0',
-                  (' Unresolved by window: %s.' % ', '.join('%s %d' % kv for kv in sorted(by_win.items())))
-                  if by_win else ''),
-              '', MARK_END]
+    lines += ['', 'Register access sites in the configured windows: %d.' % meta['resolved_sites'], '', MARK_END]
     block = '\n'.join(lines)
     span = generated_span(text)
     if span:

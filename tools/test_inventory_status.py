@@ -46,7 +46,7 @@ def frow(name, addr, sha=None):
 
 BROW = {'binary': 'usr/lib/crm.o', 'group': 'g', 'role': 'board-library', 'kind': 'object', 'abi': 'n32', 'bytes': 9,
         'sha256': '00', 'copies': '', 'functions': 2, 'address_source': 'symtab', 'access_sites': 0,
-        'unresolved_sites': 0, '_path': 'usr/lib/crm.o', '_member': '', '_copies': []}
+        '_path': 'usr/lib/crm.o', '_member': '', '_copies': []}
 
 
 def git(*args, cwd):
@@ -83,7 +83,7 @@ class Workspace(unittest.TestCase):
         tables['binaries'] = binaries or [dict(BROW)]
         parts = parts or inv.key_parts(self.repo, self.cfg, inv.scan_families(self.repo, self.cfg))
         meta = {'schema': io_.KEY_SCHEMA, 'key': io_.combine_key(parts), 'parts': parts, 'images': 1, 'elf_images': 1,
-                'resolved_sites': 0, 'unresolved_sites': 0, 'unresolved_by_window': {}, 'scope_report': [],
+                'resolved_sites': 0, 'scope_report': [],
                 'truncated': [], 'root_files': 0, 'families': {}, 'rows': {t: len(r) for t, r in tables.items()}}
         texts = {t + '.jsonl': io_.jsonl_text(inv.checklist_row(r) for r in rows) for t, rows in tables.items()}
         texts['families-check.jsonl'] = ''
@@ -127,7 +127,7 @@ class States(unittest.TestCase):
     def test_summary_row_counts_the_states(self):
         rows = [{'status': s} for s in ('understood', 'no-software-dependency', 'located', 'named-only',
                                         'undocumented', 'undocumented')]
-        r = grade.summary_row('t', rows, '')
+        r = grade.summary_row('t', rows)
         self.assertEqual((r['done'], r['partial'], r['to_do']), (2, 1, 3))
         self.assertEqual((r['pct_done'], r['pct_partial_or_done']), ('33.3', '50.0'))
 
@@ -154,7 +154,7 @@ class DistinctRoutines(Workspace):
                           ('g', 'aa', 'located')])
 
     def test_a_table_with_no_code_hash_counts_rows(self):
-        r = grade.summary_row('t', [{'status': 'understood'}, {'status': 'understood'}], '')
+        r = grade.summary_row('t', [{'status': 'understood'}, {'status': 'understood'}])
         self.assertEqual((r['rows'], r['done']), (2, 2))
         self.assertNotIn('copies', r)
 
@@ -600,10 +600,7 @@ class RealWorkers(unittest.TestCase):
         for lib in ('crm.so', 'crm2.so'):
             with open(os.path.join(repo, 'root/usr/lib', lib), 'wb') as f:
                 f.write(tiny_elf([('crm_' + lib[:-3], poke), ('crmIdle', [0x03e00008, 0])]))
-        cfg = {'windows': [{'name': 'CRIME', 'size': '0x1000000', 'physical': '0x14000000'}],
-               'bases': [{'type': 'constant', 'lo': '0x14000000', 'hi': '0x15000000', 'window': 'CRIME',
-                          'translate': True, 'label': 'c'}],
-               'binaries': [{'group': 'g', 'role': 'board-library', 'paths': ['usr/lib/*.so']}]}
+        cfg = {'binaries': [{'group': 'g', 'role': 'board-library', 'paths': ['usr/lib/*.so']}]}
         saved, inventory.REPO = inventory.REPO, repo
         self.addCleanup(setattr, inventory, 'REPO', saved)
         got = {}
@@ -612,8 +609,6 @@ class RealWorkers(unittest.TestCase):
             self.addCleanup(shutil.rmtree, tmp)
             got[jobs] = inventory.run_units(cfg, jobs, tmp, inventory.scope(cfg))
         self.assertEqual(sorted(got[1]['funcs']), ['usr/lib/crm.so', 'usr/lib/crm2.so'])
-        self.assertEqual(sorted(got[1]['mmio']), [('CRIME', 0x20)])
-        self.assertEqual(got[1]['mmio'][('CRIME', 0x20)]['sites'], 2)
         self.assertEqual(got[2], got[1])
 
 

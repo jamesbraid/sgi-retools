@@ -4,7 +4,7 @@
     retools/tools/re-run --regaccess [OBJECT...] [--only GLOB]... [--out FILE] [-- GHIDRA-EXPORT OPTIONS]
 
 With no OBJECT, the ELF files in scope of the workspace's inventory config (needs root/) are walked and
-generated/inventory/access.jsonl written, which `inventory.py status` reads. With OBJECT files (any ELF, or a flat
+generated/inventory/access.jsonl written, which `inventory.py checklist` builds its rows from. With OBJECT files (any ELF, or a flat
 PROM with `-- --flat --load ADDR`, or `-- --sgi-prom MANIFEST`) the rows go to stdout or --out.
 
 One JSON object per access, after a meta row with the counts:
@@ -33,7 +33,7 @@ or an uncached segment (KSEG1, XKPHYS uncached) outside the map's RAM, flash and
 platform. An indexed address counts only when uncached or in a config rule marked `computed`.
 Others are memory and are only counted. `unaddressed` in the meta row
 counts loads and stores through any pointer whose address the walk could not tell at all, memory included; stack
-accesses are not in it. It is not the inventory replay's count of window accesses at an unknown offset.
+accesses are not in it.
 """
 import argparse
 import collections
@@ -50,6 +50,7 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inventory_io  # noqa: E402
+from inventory_common import walk_digest  # noqa: E402
 from _rules import Rules, cond_ok, packet_header, packet_rule  # noqa: E402
 
 UNCACHED = ((0xffffffffa0000000, 0xffffffffc0000000), (0xa0000000, 0xc0000000), (0x9000000000000000, 0x9800000000000000))
@@ -438,9 +439,7 @@ def plan(a, root):
     else:
         cfg = json.load(open(os.path.join(root, 'tools', 'config', 'inventory-config.json'), encoding='utf-8'))
         for img in inv.scope(cfg):
-            fw = img.get('fw')
-            if img['group'].get('scan') is False or (not fw['arch'].startswith('mips') if fw else
-                                                     img['data'][:4] != b'\x7fELF'):
+            if not inv.walked(img):
                 continue
             if a.only and not any(fnmatch.fnmatch(img['label'], g) for g in a.only):
                 continue
@@ -703,6 +702,7 @@ def merge(a, root):
         for entry in defined.get((unit, callee), []):
             for window, _, label, name in calls:
                 callers[entry[1], callee, window].add('%s:%s' % (label, name))
+    done = {}
     for path, label, sha, *_ in entries:
         d = ghidra_dir(root, path[len('root/'):] if path.startswith('root/') else path)
         if not os.path.isfile(os.path.join(d, 'sites.tsv')):
@@ -712,10 +712,11 @@ def merge(a, root):
                          read_sizes(root, sha))
         rows += got
         counts.update(c)
+        done[label] = sha[:16]
     rows.sort(key=lambda r: (r['binary'], int(r['function'], 16), int(r['site'], 16), r.get('window', ''),
                              r['address'], r.get('offset', ''), r['value']))
-    meta = {'access_schema': 1, 'binaries': len(entries) - len(failed), 'failed': failed,
-            'counts': dict(sorted(counts.items()))}
+    meta = {'access_schema': 1, 'binaries': len(done), 'failed': failed, 'walked': done,
+            'config': walk_digest(cfg), 'counts': dict(sorted(counts.items()))}
     text = inventory_io.jsonl_text([meta] + rows)
     out = a.out or (os.path.join(root, 'generated', 'inventory', 'access.jsonl') if repo else None)
     if out:

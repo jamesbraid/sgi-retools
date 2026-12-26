@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the rules in inventory.py that do not need root/: the `computes` count, the scope filter, the
 per-build credit of the functions table, the template cap, the
-function boundaries of the disassembly and the credit of same-named functions.
+function boundaries of the disassembly, the rows taken from the walk, and the credit of same-named functions.
 
 Run from the repository root: python3 tools/test_inventory.py
 """
@@ -138,7 +138,7 @@ class Scope(unittest.TestCase):
 
     def test_out_of_scope_rows_leave_the_counts_and_are_reported(self):
         rows, _, _ = self.run_rules([{'binaries': ['usr/k/kernel.o'], 'patterns': ['.*'], 'reason': 'generic'}])
-        row = grade.summary_row('functions', rows, '', sum(1 for r in rows if r.get('_out')))
+        row = grade.summary_row('functions', rows, sum(1 for r in rows if r.get('_out')))
         self.assertEqual((row['rows'], row['out_of_scope'], row['undocumented']), (2, 4, 2))
         self.assertEqual(row['pct_understood'], '0.0')
 
@@ -148,7 +148,7 @@ class Scope(unittest.TestCase):
                 {'name': 'c', 'status': 'named-only', '_multi': False, '_shared': False, '_unknown': True},
                 {'name': 'd', 'status': 'undocumented', '_multi': False, '_shared': False, '_unknown': True,
                  '_out': True}]
-        row = grade.summary_row('functions', rows, '', 1)
+        row = grade.summary_row('functions', rows, 1)
         # d is out of scope and counted there only; c is address-unknown and in no status count
         self.assertEqual((row['rows'], row['out_of_scope'], row['address_unknown']), (2, 1, 1))
         self.assertEqual((row['undocumented'], row['named_only'], row['understood']), (1, 0, 1))
@@ -1035,6 +1035,55 @@ class FirmwareMmio(unittest.TestCase):
         self.assertIsNone(inv.window_at(m, 0x60000000))
 
 
+def write_access(repo, cfg, imgs, rows=()):
+    """The access.jsonl a walk of `imgs` under `cfg` would write."""
+    meta = {'access_schema': 1, 'config': inv.walk_digest(cfg),
+            'walked': {i['label']: i['sha'][:16] for i in imgs if inv.walked(i)}}
+    path = inv.access_path(repo)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(inv.inventory_io.jsonl_text([meta] + list(rows)))
+
+
+class WalkRows(unittest.TestCase):
+    """The register, token and ioctl rows come from access.jsonl."""
+    CFG = {'windows': [{'name': 'HUB', 'size': '0x1000'}]}
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        real, inv.REPO = inv.REPO, self.repo
+        self.addCleanup(setattr, inv, 'REPO', real)
+        self.img = {'label': 'unix', 'sha': 'a' * 64, 'group': {}, 'fw': None,
+                    'data': b'\x7fELF\x02\x02' + b'\0' * 12 + b'\0\x08'}
+
+    def row(self, **kw):
+        return dict({'binary': 'unix', 'function': '0x1000', 'name': 'poke', 'site': '0x1004', 'value': '?'}, **kw)
+
+    def test_rows_become_mmio_tokens_ioctls_and_touched_functions(self):
+        write_access(self.repo, self.CFG, [self.img], [
+            self.row(access='rw', width=8, window='HUB', offset='0x10', how='absolute', alias=True),
+            self.row(access='packet', width=4, window='HUB', offset='0x20', how='packet', decoder='type-0'),
+            self.row(access='token', how='word', offset='0x10', value='0x5', sites=2, decoder='a,b',
+                     known_only=False),
+            self.row(access='ioctl', how='sent', value='0x65', name=''),
+            self.row(access='w', width=4, window='HUB', how='unplaced', name='walker')])
+        got = inv.walk_accesses(self.CFG, [self.img])
+        self.assertEqual(got['mmio'][('HUB', 0x10)]['acc'], {'r8 alias', 'w8 alias'})
+        self.assertEqual(got['mmio'][('HUB', 0x10)]['sites'], 2)
+        self.assertEqual(got['mmio'][('HUB', 0x20)]['acc'], {'packet type-0'})
+        self.assertEqual(got['tokens'][('word', 0x10, 5)]['src'], {'a', 'b'})
+        self.assertEqual(got['ioctl'][0x65]['funcs'], {'routine@0x1000'})
+        self.assertEqual(sorted(got['mmio']), [('HUB', 0x10), ('HUB', 0x20)])
+        self.assertEqual(got['touch'], {('unix', 'poke'), ('unix', 'routine@0x1000'), ('unix', 'walker')})
+
+    def test_a_walk_of_other_bytes_or_another_config_is_refused(self):
+        write_access(self.repo, self.CFG, [dict(self.img, sha='b' * 64)])
+        self.assertRaisesRegex(SystemExit, 'not walked: unix', inv.walk_accesses, self.CFG, [self.img])
+        write_access(self.repo, {}, [self.img])
+        self.assertRaisesRegex(SystemExit, 'walk config changed', inv.walk_accesses, self.CFG, [self.img])
+
+
 class FlatPromFunctions(unittest.TestCase):
     """A flat MIPS or IA-64 image a group declares has a function row per routine found; one nobody declared
     stays a single data row."""
@@ -1052,8 +1101,10 @@ class FlatPromFunctions(unittest.TestCase):
                 f.write(data)
         real, inv.REPO = inv.REPO, repo
         self.addCleanup(setattr, inv, 'REPO', real)
+        cfg = {'binaries': groups, 'windows': list(windows)}
         with contextlib.redirect_stderr(io.StringIO()):
-            out = inv.build_checklist({'binaries': groups, 'windows': list(windows)}, argparse.Namespace(jobs=1), repo)[0]
+            write_access(repo, cfg, inv.scope(cfg))
+            out = inv.build_checklist(cfg, argparse.Namespace(jobs=1), repo)[0]
         return out['functions'], {r['binary']: r for r in out['binaries']}
 
     def test_a_declared_mips_image_gives_a_row_per_routine_at_its_load_address(self):
