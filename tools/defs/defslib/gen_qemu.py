@@ -9,10 +9,10 @@
 
 <P> is the unit name from [gen.qemu] in defs-check.toml, with a board prefix in front where one is set (a unit may override
 the repository's), so the headers of several repositories can share one translation unit (defs-names dups checks that they do). The grade is a trailing
-comment, and so is the name provenance of an item that differs from its unit's. The masks mean what QEMU's
+comment, and so is the name provenance of an item that differs from its unit's: recorded, never a condition for
+writing the header. The masks mean what QEMU's
 RegisterAccessInfo members of the same names do. A register-indexed space has no byte offset: its register
 is the plain index and _STRIDE counts indices; FIELD does not need the REG anchor, so fields are unchanged.
-A header is refused while any name in the unit is still imported-unchecked.
 A unit may set bases (name = node offset) for registers beyond the enumerator range: each is emitted relative
 to the highest base at or below it, and the base is the macro <P>_<NAME>_BASE.
 """
@@ -27,7 +27,6 @@ WIDE = {8: "REG8", 16: "REG16", 32: "REG32", 64: "REG64"}
 SIZE = {"REG8": 1, "REG16": 2, "REG32": 4, "REG64": 8}
 MAX_OFFSET = 0x7fffffff         # the offsets become enumerators
 MASKS = ("ro", "w1c", "cor", "rsvd")
-UNCHECKED_SHOWN = 8
 
 REG_RE = re.compile(r"^(REG(?:8|16|32|64))\((\w+), ", re.M)
 FIELD_RE = re.compile(r"^FIELD\((\w+), (\w+), ", re.M)
@@ -57,11 +56,6 @@ def unchecked(m):
 
 
 def gen_qemu(m, src, board, name, include=None, bases=None):
-    bad = unchecked(m)
-    if bad:
-        raise GenError("%s: %d name(s) are imported-unchecked, so no QEMU header is written; give them a name_source: %s%s"
-                       % (m["unit"], len(bad), ", ".join(bad[:UNCHECKED_SHOWN]),
-                          ", ..." if len(bad) > UNCHECKED_SHOWN else ""))
     P = "_".join(filter(None, (board, name or m["unit"].upper())))
     guard = "HW_%s_REGS_H" % P
     unit_src = _src(m, None)

@@ -451,8 +451,8 @@ the C header uses. A register in a register-indexed space has no byte offset: it
 `#define <P>_<REG>_INDEX <n>` in place of the `REG` line, and its `_STRIDE` counts indices. Its `FIELD` lines
 are unchanged, as `FIELD` expands to `R_<reg>_<field>_*` and does not need the `REG` anchor.
 
-The generator will not write a header for a unit while a name in it is still `imported-unchecked`; the error
-lists the names (`defs-names unchecked` lists them all). Give the unit or register a `name_source` first.
+RE repositories generate headers from every source they hold, and downstream projects (QEMU, iris and others)
+consume them. Name provenance is recorded in the header and never stops it being written.
 
 Register offsets become enumerators, so they must fit 31 bits. A unit with registers further out names base
 addresses; each register is emitted relative to the highest base at or below it, under a comment naming the
