@@ -273,10 +273,15 @@ class Names:
             unit.tokens, unit.first_stores = {}, collections.defaultdict(list)
             for window, offset, row in sorted(stored[function], key=lambda x: int(x[2]['site'], 16)):
                 unit.cur_block = int(row.get('block') or 0)
-                for value in constants(row['value']):
+                values = constants(row['value'])
+                # where only a path's first store counts, a value paths disagree on must not hide a later token
+                if len(values) > 1 and any(x.get('first_store_only') and x.get('window') == window for x in sinks):
+                    values = []
+                for value in values:
                     unit.sink(window, offset, ('c', value), row['width'], None)
-                if row.get('bits'):
-                    unit.sink(window, offset, ('k', *(int(x, 16) for x in row['bits'].split(':'))), row['width'], None)
+                ones, zeros = (int(x, 16) for x in (row.get('bits') or '0:0').split(':'))
+                if ones:    # a word with no known one bit is data, not a command
+                    unit.sink(window, offset, ('k', ones, zeros), row['width'], None)
             for s in words.get(function, []):
                 for sink in (x for x in sinks if x.get('any_store')):
                     for value in constants(s['value']):

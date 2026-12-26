@@ -355,8 +355,10 @@ def check(out):
     bits = [r['bits'] for r in sites if r.get('bits') and r['function'] == hexa(PARTIAL)]
     words = [r['value'] for r in sites if r['kind'] == 'word' and r['function'] == hexa(MAIN)]
     graphs = [r['value'] for r in sites if r['kind'] == 'cfg' and r['function'] == hexa(PARTIAL)]
-    if bits != ['0x61:0xff9e'] or '0x1|0x2' not in words or graphs != ['1;']:
-        print('FAIL flow tokens %s %s %s' % (bits, words, graphs))
+    cfg = {r['function'] for r in sites if r['kind'] == 'cfg'}
+    bare = [r['site'] for r in sites if r['kind'] in ('store', 'rmw') and ('block' not in r or r['function'] not in cfg)]
+    if bare or bits != ['0x61:0xff9e'] or '0x1|0x2' not in words or graphs != ['1;']:
+        print('FAIL flow tokens %s %s %s %s' % (bare, bits, words, graphs))
         return 1
     slot = [r['address'] for r in sites if r['site'] == hexa(LIKELY + 8) and r['kind'] == 'store']
     if slot != [hexa(DEVICE + 0x300)]:

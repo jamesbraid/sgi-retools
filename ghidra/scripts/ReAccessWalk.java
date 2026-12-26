@@ -291,7 +291,9 @@ public final class ReAccessWalk {
                     for (String[] place : placesAt(eval.firstArgument(site.getOffset(), Integer.parseInt(rule[1])), at)) {
                         // a register holds a kernel address sign-extended; a load's address does not
                         if (narrow && !place[1].startsWith("mapping")) place[0] = Long.toString(Long.parseLong(place[0]) & 0xffffffffL);
-                        out.add(record(site, at, place, Integer.parseInt(rule[4]), op, null, stored, new ArrayList<>()));
+                        Access x = record(site, at, place, Integer.parseInt(rule[4]), op, null, stored, new ArrayList<>());
+                        if (seeds.blocks && op.equals("store")) x.at = eval.block();
+                        out.add(x);
                     }
                 }
             }

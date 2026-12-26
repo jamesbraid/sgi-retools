@@ -191,10 +191,10 @@ public final class ReBlockEval {
         }
     }
 
-    /** Like walk, but values flow across the function's blocks: a join keeps what every path agrees on, or the
-     *  few constants they give, and calls keep the registers the calling convention preserves. */
     public List<List<Integer>> successors = new ArrayList<>();   // of the last walkFlow's blocks
 
+    /** Like walk, but values flow across the function's blocks: a join keeps what every path agrees on, or the
+     *  few constants they give, and calls keep the registers the calling convention preserves. */
     public void walkFlow(Function f, Seeds seeds, Listener l) {
         this.seeds = seeds;
         loadBlock.clear();
