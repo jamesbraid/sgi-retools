@@ -18,13 +18,15 @@ BANNER = '/* Generated from the image by promkit build. Fix the tool, not this f
 
 
 def used_types(prototypes):
-    """Opaque typedef lines for the type names the prototypes use that are not C base types."""
+    """Typedef lines for the type names the prototypes use that are not C base types: the undefined words at their
+    width, any other opaque."""
+    prototypes = list(prototypes)
     base = protos.QUALS | {'void', 'a'}
     names = set()
     for text in prototypes:
         head = text.split('(', 1)
         names.update(t for t in re.findall(r'[A-Za-z_]\w*', head[1] if len(head) > 1 else '') if t not in base and not re.fullmatch(r'a\d+', t))
-    return ''.join('typedef struct %s %s;\n' % (n, n) for n in sorted(names))
+    return protos.undefined_typedefs(prototypes) + ''.join('typedef struct %s %s;\n' % (n, n) for n in sorted(names))
 
 
 def prototype_findings(tree, header, doc, stats):

@@ -167,47 +167,47 @@ class Widths(unittest.TestCase):
                 i_type(0x37, A1, T5, 0),                            # ld through a1: an address
                 i_type(0x3f, T4, A2, 0),                            # sd of a2: a doubleword
                 rtype(0x2a, T5, A3, 0), addiu(V0, T4, 1), *ret()]    # slt of a3 alone says nothing; the result is an addiu
-        self.assertEqual(self.derived(body, ['f'], 'f'), 'int f(int a0, long a1, long a2, long a3)')
+        self.assertEqual(self.derived(body, ['f'], 'f'), 'undefined4 f(undefined4 a0, undefined8 a1, undefined8 a2, undefined8 a3)')
 
     def test_a_32_bit_store_or_shift_makes_an_int_and_a_doubleword_use_beside_it_makes_a_long(self):
         body = [('label', 'f'), addiu(T4, 0, 0x100), i_type(0x2b, T4, A0, 0), rtype(0, T5, 0, A1) | 4 << 6, i_type(0x2b, T4, A1, 4), rtype(0x2d, T5, A1, A1),
                 addiu(V0, 0, 1), *ret()]                            # sw a0; sll a1 then sw a1 and daddu a1
-        self.assertEqual(self.derived(body, ['f'], 'f'), 'int f(int a0, long a1)')
+        self.assertEqual(self.derived(body, ['f'], 'f'), 'undefined4 f(undefined4 a0, undefined8 a1)')
 
     def test_a_result_is_int_when_it_comes_from_a_32_bit_producer_and_long_otherwise(self):
-        for producer, want in ((addiu(V0, A0, 1), 'int'), (i_type(0x23, A0, V0, 0), 'int'), (rtype(0x2d, V0, A0, A0), 'long'),
-                               (move(V0, A0), 'long'), (i_type(0x37, A0, V0, 0), 'long')):
+        for producer, want in ((addiu(V0, A0, 1), 'undefined4'), (i_type(0x23, A0, V0, 0), 'undefined4'), (rtype(0x2d, V0, A0, A0), 'undefined8'),
+                               (move(V0, A0), 'undefined8'), (i_type(0x37, A0, V0, 0), 'undefined8')):
             self.assertEqual(self.derived([('label', 'f'), producer, *ret()], ['f'], 'f').split(' ')[0], want)
 
     def test_a_result_that_is_a_callees_is_int_when_the_callee_returns_an_int(self):
         def items(inner):
             return [('label', 'main'), *push(), ('jal', 'f'), NOP, i_type(0x2b, SP, V0, 8), *pop(),
                     ('label', 'f'), *push(), ('jal', 'inner'), NOP, *pop(), ('label', 'inner'), inner, *ret()]
-        self.assertEqual(self.derived(items(i_type(0x23, A0, V0, 0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'int')
-        self.assertEqual(self.derived(items(move(V0, A0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'long')
+        self.assertEqual(self.derived(items(i_type(0x23, A0, V0, 0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'undefined4')
+        self.assertEqual(self.derived(items(move(V0, A0)), ['main', 'f', 'inner'], 'f').split(' ')[0], 'undefined8')
 
     def test_a_copy_of_an_argument_used_as_a_doubleword_makes_it_a_long_and_one_used_as_a_word_does_not(self):
-        for store, want in ((i_type(0x3f, T5, T4, 0), 'long'), (i_type(0x2b, T5, T4, 0), 'int')):
+        for store, want in ((i_type(0x3f, T5, T4, 0), 'undefined8'), (i_type(0x2b, T5, T4, 0), 'undefined4')):
             body = [('label', 'f'), rtype(0x21, T5, A0, A0), move(T4, A0), store, addiu(V0, 0, 1), *ret()]
             self.assertEqual(self.derived(body, ['f'], 'f').split('(')[1].split(',')[0], want + ' a0)')
 
     def test_a_doubleword_use_in_a_delay_slot_makes_an_argument_a_long(self):
         body = [('label', 'f'), rtype(0x21, T5, A0, A0), addiu(V0, 0, 1), JR_RA, rtype(0x2d, T4, A0, 0)]
-        self.assertEqual(self.derived(body, ['f'], 'f').split('(')[1].split(',')[0], 'long a0)')
+        self.assertEqual(self.derived(body, ['f'], 'f').split('(')[1].split(',')[0], 'undefined8 a0)')
 
     def test_a_result_a_caller_uses_as_a_doubleword_is_long_and_so_is_one_that_result_is_returned_from(self):
         def items(use):
             return [('label', 'main'), *push(), ('jal', 'g'), NOP, use, *pop(),
                     ('label', 'g'), *push(), ('jal', 'f'), NOP, *pop(), ('label', 'f'), addiu(V0, A0, 1), *ret()]
         entries = ['main', 'g', 'f']
-        for use, want in ((rtype(0x2d, T4, V0, V0), 'long'), (i_type(0x2b, SP, V0, 8), 'int')):
+        for use, want in ((rtype(0x2d, T4, V0, V0), 'undefined8'), (i_type(0x2b, SP, V0, 8), 'undefined4')):
             self.assertEqual((self.derived(items(use), entries, 'g').split(' ')[0], self.derived(items(use), entries, 'f').split(' ')[0]), (want, want))
 
     def test_an_argument_passed_on_to_a_call_is_a_long_and_a_32_bit_unit_is_unchanged(self):
         body = [('label', 'f'), *push(), ('jal', 'g'), NOP, rtype(0x21, T4, A0, A0), *pop(), ('label', 'g'), i_type(0x23, A0, V0, 0), *ret()]
-        self.assertEqual(self.derived(body, ['f', 'g'], 'f').split('(')[1].split(',')[0], 'long a0)')
+        self.assertEqual(self.derived(body, ['f', 'g'], 'f').split('(')[1].split(',')[0], 'undefined8 a0)')
         ev, used = evidence([('label', 'f'), rtype(0x2d, V0, A0, A1), *ret()], ['f'], 'o32')
-        self.assertEqual(protos.derive('f', ev['f'], used), ('int f(int a0, int a1)', None))
+        self.assertEqual(protos.derive('f', ev['f'], used), ('undefined4 f(undefined4 a0, undefined4 a1)', None))
 
 
 class Declarations(unittest.TestCase):
@@ -259,14 +259,23 @@ class Declarations(unittest.TestCase):
         held, _ = protos.annotate(fn, stats, facts, self.header)
         self.assertEqual(held, [{'address': '0x%x' % at, 'name': 'f', 'prototype': 'int f(int a, int b)'}])
 
+    def test_a_row_records_the_basis_of_its_prototype(self):
+        ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
+        at = next(a for a in range(0, 0x4000, 4) if not protos.held_out('s', '0x%x' % a))
+        stats = [{'segment': 's', 'abi': used, 'evidence': {at: ev}}]
+        for fact, want in (({'prototype': 'int f(int a, int b)', 'basis': 'source'}, 'source'), ({}, 'binary')):
+            fn = [{'address': {'segment': 's', 'address': '0x%x' % at}, 'name': 'f'}]
+            protos.annotate(fn, stats, ({('s', at): fact}, []), self.header)
+            self.assertEqual(fn[0]['prototype_basis'], want)
+
     def test_a_prototype_from_the_instructions_alone(self):
         ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
-        self.assertEqual(protos.derive('f', ev, used), ('int f(int a0, int a1)', None))
+        self.assertEqual(protos.derive('f', ev, used), ('undefined4 f(undefined4 a0, undefined4 a1)', None))
         ev, used = self.evidence([('label', 'f'), i_type(0x2b, A0, A1, 0), *ret()])
-        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, int a1)')
+        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(undefined4 a0, undefined4 a1)')
         ev['returns'] = 'unsure'
         self.assertIsNone(protos.derive('f', ev, used)[0])
-        self.assertEqual(protos.derive('f', ev, used, guess=True)[0], 'int f(int a0, int a1)')
+        self.assertEqual(protos.derive('f', ev, used, guess=True)[0], 'undefined4 f(undefined4 a0, undefined4 a1)')
 
     def test_a_routine_that_reads_a_frame_it_never_took_gets_no_prototype(self):
         ev, used = self.evidence([('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()])
@@ -277,7 +286,7 @@ class Declarations(unittest.TestCase):
         ev, used = self.evidence([('label', 'f'), addiu(SP, SP, -24), sw(A1, 28), sw(A2, 32), sw(A3, 36), addiu(A1, SP, 28),
                                   *ret(addiu(SP, SP, 24))])
         self.assertEqual((ev['varargs'], ev['args_used']), (True, 0))
-        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(int a0, ...)')
+        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(undefined4 a0, ...)')
         self.assertEqual([s for s, _ in protos.check(self.parse('void f(...)'), self.header, ev, used)][:1], ['error'])
 
     def test_held_out_routines_are_a_fixed_tenth(self):
@@ -490,6 +499,9 @@ class Publish(unittest.TestCase):
             held = json.load(f)
         shown = {x['name']: x.get('prototype') for x in code['functions'] if 'name' in x}
         self.assertEqual(shown['make_constant'], 'int make_constant(void)')
+        with open(os.path.join(fw, 'ip32', 'generated', 'blob.img.code.json')) as f:
+            basis = {x['name']: x.get('prototype_basis') for x in json.load(f)['functions']}
+        self.assertEqual(basis['make_constant'], 'binary')     # a facts row that names no basis
         self.assertEqual({x['name']: x['name_kind'] for x in code['functions'] if x.get('name') in ('make_constant', 'beta')},
                          {'make_constant': 'own', 'beta': 'working-label'})
         beta = at['beta']['address']
@@ -536,8 +548,10 @@ class Publish(unittest.TestCase):
             shown = {x['name']: x.get('prototype') for x in json.load(f)['functions'] if 'name' in x}
         with open(os.path.join(gen, 'blob.img.prototype-findings.json')) as f:
             found = json.load(f)
-        self.assertEqual(shown['gamma_leaf'], 'int gamma_leaf(void)')
-        self.assertEqual([(e['name'], e['derived'], e['source']) for e in found], [('gamma_leaf', 'int gamma_leaf(void)', 'void gamma_leaf(void)')])
+        self.assertEqual(shown['gamma_leaf'], 'undefined4 gamma_leaf(void)')
+        self.assertEqual([(e['name'], e['derived'], e['source']) for e in found], [('gamma_leaf', 'undefined4 gamma_leaf(void)', 'void gamma_leaf(void)')])
+        with open(os.path.join(gen, 'blob.img.types.h')) as f:
+            self.assertIn('typedef unsigned int undefined4;', f.read())
 
     def test_an_added_entry_is_applied_by_the_corrections(self):
         data, at = assemble([('label', 'main'), *push(), *pop(), ('label', 'lone'), *push(), addiu(V0, 0, 3), *pop()])

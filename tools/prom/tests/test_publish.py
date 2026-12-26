@@ -89,7 +89,10 @@ class PublishTests(unittest.TestCase):
         self.assertTrue(all('prototype' in x for x in funcs if x['kind'] == 'function'), funcs)
         with open(os.path.join(fw, 'generated-index.json')) as f:
             self.assertEqual(json.load(f)['images'][0]['steps'][-1], 'prototypes')
-        self.assertFalse([n for n in os.listdir(os.path.join(fw, 'ip32', 'generated')) if n.endswith(('.types.h', '.heldout.json'))])
+        self.assertFalse([n for n in os.listdir(os.path.join(fw, 'ip32', 'generated')) if n.endswith('.heldout.json')])
+        with open(os.path.join(fw, 'ip32', 'generated', 'blob.img.types.h')) as f:
+            self.assertIn('typedef unsigned int undefined4;', f.read())
+        self.assertEqual({x['prototype_basis'] for x in funcs if 'prototype' in x}, {'binary'})
 
     def test_index_names_the_steps_and_outputs_validate(self):
         t = self.target('a')

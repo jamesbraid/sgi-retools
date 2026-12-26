@@ -140,10 +140,13 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
     validate_pointers(ptrs)
     out = {name + '.prom.json': line_json(prom), name + '.code.json': line_json(code),
            name + '.pointers.json': '[\n%s\n]\n' % ',\n'.join(one(e) for e in ptrs)}
+    used = [f['prototype'] for f in code['functions'] if 'prototype' in f] + [e['prototype'] for e in held or ()]
+    if not parsed and protos.undefined_typedefs(used):      # derived maps have no hand-written header
+        out[name + '.types.h'] = DERIVED_BANNER + protos.undefined_typedefs(used)
     if parsed:
         if report['overrides']:
             out[name + '.prototype-findings.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(report['overrides'], key=lambda e: int(e['address'], 16)))
-        out[name + '.types.h'] = TYPES_BANNER + given[1].rstrip('\n') + '\n'
+        out[name + '.types.h'] = TYPES_BANNER + given[1].rstrip('\n') + '\n' + protos.undefined_typedefs(used, parsed[1])
         out[name + '.heldout.json'] = '[\n%s\n]\n' % ',\n'.join(one(e) for e in sorted(held, key=lambda e: int(e['address'], 16)))
     for fname, text in out.items():
         scan(text, paths, names if fname.endswith(('.code.json', '.heldout.json', '.pointers.json', '.types.h')) else (), fname)
@@ -156,6 +159,8 @@ def process(row, data, idx, revision, paths, names, family, fixes=(), given=None
 
 
 TYPES_BANNER = '/* Generated from the facts of this image by promkit publish. Edit the facts, not this file. */\n'
+
+DERIVED_BANNER = '/* Generated from the image by promkit publish. Fix the tool, not this file. */\n'
 
 
 def load_facts(fw, family, name):

@@ -10,7 +10,9 @@ import tomllib
 from . import abi as evidence
 from . import regions
 
-BASE = {'void': 0, 'char': 1, 'short': 1, 'int': 1, 'long': 1, 'float': 1, 'double': 2, '_Bool': 1}
+BASE = {'void': 0, 'char': 1, 'short': 1, 'int': 1, 'long': 1, 'float': 1, 'double': 2, '_Bool': 1, 'undefined4': 1, 'undefined8': 2}
+# A word of known width and unknown type, spelled as Ghidra does.
+UNDEFINED = {'undefined4': 'unsigned int', 'undefined8': 'unsigned long long'}
 QUALS = frozenset({'const', 'volatile', 'signed', 'unsigned', 'short', 'long', 'static', 'extern', 'register'}) | set(BASE)
 MAX_STACK_ARGS = 6      # more stack argument slots than this is a fragment reading its parent's frame
 HELD_OUT = 10           # one routine in this many, chosen by a hash of its address
@@ -121,7 +123,7 @@ class Header:
             return None
         if '*' in spec or abi == 'n32':
             return 1
-        return 2 if spec.count('long') == 2 or 'double' in spec else 1
+        return 2 if spec.count('long') == 2 or 'double' in spec or 'undefined8' in spec else 1
 
 
 class Param:
@@ -279,10 +281,21 @@ def check(proto, header, ev, abi):
     return out
 
 
+def _word(narrow):
+    return 'undefined4' if narrow else 'undefined8'
+
+
+def undefined_typedefs(prototypes, header=None):
+    """Typedef lines for the undefined words the prototypes use and header does not already define."""
+    text = '\n'.join(prototypes)
+    return ''.join('typedef %s %s;\n' % (under, name) for name, under in sorted(UNDEFINED.items())
+                   if re.search(r'\b%s\b' % name, text) and not (header and header.known(name)))
+
+
 def derive(name, ev, abi, guess=False):
-    """A prototype from the evidence alone, or (None, why). Every argument is an int: the instructions give a count,
-    not a type; in a 64-bit unit it is a long unless the instructions show a 32-bit value (abi.py arg_int, ret_int). guess declares a routine that may or may not return a value as returning an int: a value nothing
-    reads costs a decompiler nothing, a dropped one costs it the result."""
+    """A prototype from the evidence alone, or (None, why). The instructions give a count and a width, not a type:
+    a word is undefined4 or undefined8 (abi.py arg_int, ret_int). guess types an unsure
+    return as a value: one nothing reads costs a decompiler nothing, a dropped one costs it the result."""
     if ev['other_regs']:
         return None, 'reads registers that are not argument registers'
     if ev['returns'] == 'unsure' and not guess:
@@ -294,8 +307,8 @@ def derive(name, ev, abi, guess=False):
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
     n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
     ints = ev.get('arg_int')        # a 64-bit unit: an argument is int only where the instructions show a 32-bit value
-    params = ['%s a%d' % ('int' if ints is None or k < len(ints) and ints[k] else 'long', k) for k in range(n)] + (['...'] if ev['varargs'] else [])
-    ret = 'void' if ev['returns'] == 'void' else 'int' if ev.get('ret_int', True) else 'long'
+    params = ['%s a%d' % (_word(ints is None or k < len(ints) and ints[k]), k) for k in range(n)] + (['...'] if ev['varargs'] else [])
+    ret = 'void' if ev['returns'] == 'void' else _word(ev.get('ret_int', True))
     return '%s %s(%s)' % (ret, name, ', '.join(params) or 'void'), None
 
 
@@ -336,7 +349,7 @@ def annotate(functions, stats, facts, header, guess=False):
             if f.get('name') and proto.name != f['name']:
                 raise FactsError('%s: the prototype names %s but the routine is %s' % (addr, proto.name, f['name']))
             if e['returns'] == 'value' and (e['callers_read_v0'] or e['callers_read_v1']) and not proto.ret.pointer and proto.ret.spec == ['void']:
-                ret = 'int' if e.get('ret_int', True) else 'long'     # the instructions beat a facts line that says void
+                ret = _word(e.get('ret_int', True))     # the instructions beat a facts line that says void
                 overrides.append({'segment': seg, 'address': addr, 'name': proto.name, 'derived': re.sub(r'\bvoid\b', ret, text, count=1), 'source': text})
                 findings.append((addr, 'override', 'is declared void but a caller reads its result; the return type is %s' % ret))
                 text, basis = overrides[-1]['derived'], 'binary'
@@ -355,7 +368,7 @@ def annotate(functions, stats, facts, header, guess=False):
             held.append({'address': addr, 'name': f.get('name') or proto.name, 'prototype': text})
             count['held'] += 1
         else:
-            f['prototype'] = text
+            f.update(prototype=text, prototype_basis=basis)
     return held, {'counts': count, 'findings': findings, 'overrides': overrides}
 
 

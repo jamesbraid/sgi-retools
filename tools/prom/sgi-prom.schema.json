@@ -141,7 +141,8 @@
         "kind": {"enum": ["function", "data", "tail"]}, "address": {"$ref": "#/$defs/address"}, "size": {"$ref": "#/$defs/hex_or_null"},
         "grade": {"$ref": "#/$defs/grade"}, "name": {"type": "string"}, "aliases": {"type": "array", "items": {"type": "string"}},
         "method": {"enum": ["image-symtab", "symtab-match", "string-anchor", "data-table", "call-graph", "constant", "facts", "address"]},
-        "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out."},
+        "prototype": {"type": "string", "description": "One C declaration of the routine, in C base types and the types of the image's types header; absent where unsettled or held out. undefined4 and undefined8 are words of known width and unknown type."},
+        "prototype_basis": {"enum": ["binary", "source"], "description": "Where the prototype came from. binary: its types are not proven by a source declaration."},
         "confidence": {"type": "integer"}, "departures": {"type": "object"},
         "name_kind": {"$ref": "#/$defs/name_kind"}, "name_source": {"$ref": "#/$defs/name_source"},
         "link_address": {"$ref": "#/$defs/hex", "description": "Where the routine runs when its address lies in a block of the code file's linked list: the block's link_address plus the routine's offset in the block. A call to it carries this address, address stays where the bytes are."}

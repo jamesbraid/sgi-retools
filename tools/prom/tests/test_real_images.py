@@ -512,7 +512,7 @@ class RealDerivedPublish(unittest.TestCase):
         funcs = code['functions']
         self.assertFalse([f for f in funcs if int(f['address']['address'], 16) <= table < int(f['address']['address'], 16) + int(f['size'], 16)])
         self.assertGreater(sum('prototype' in f for f in funcs), len(funcs) * 9 // 10)
-        self.assertFalse([f['prototype'] for f in funcs if 'long' in f.get('prototype', '')])       # a 32-bit PROM
+        self.assertFalse([f['prototype'] for f in funcs if 'undefined8' in f.get('prototype', '')])       # a 32-bit PROM
         self.assertGreater(len(code['data']), 2000)
 
 
@@ -705,8 +705,8 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['int'], got['long']), (309, 3653))
-        self.assertNotIn('long', self.counts(O2_418))
+        self.assertEqual((got['undefined4'], got['undefined8']), (309, 3653))
+        self.assertNotIn('undefined8', self.counts(O2_418))
 
 
 def _simm(w):
@@ -806,7 +806,7 @@ class RealReturns(unittest.TestCase):
         out, _ = build.build(load(O2_418), 'image', None, [], None)
         shown = {f['address']['address']: f.get('prototype', '') for f in json.loads(out['image.code.json'])['functions']}
         for at in ('0x8102c228', '0x8102c714', '0x8103b63c'):
-            self.assertTrue(shown[at].startswith('int '), (at, shown[at]))
+            self.assertTrue(shown[at].startswith('undefined4 '), (at, shown[at]))
 
     def test_no_routine_typed_void_has_a_caller_that_reads_v0_or_v1_after_the_call(self):
         from prom import build
@@ -902,10 +902,10 @@ class RealWidthUses(unittest.TestCase):
                 lo, hi = bounds[f['address']['segment'], (int(f['address']['address'], 16) - m.base) // 4]
                 head, params = f['prototype'].split('(', 1)
                 for k, p in enumerate(x.strip() for x in params.rstrip(')').split(',')):
-                    if p.startswith('int a') and k < len(regs):
+                    if p.startswith('undefined4 a') and k < len(regs):
                         ints += 1
                         bad += ['%s a%d at %x' % (f['name'], k, a) for a in wide_uses(m, lo, hi, lo, {regs[k]})]
-                if head.startswith('int '):
+                if head.startswith('undefined4 '):
                     results += 1
                     target = (int(f['address']['address'], 16) - m.base) // 4
                     for (seg, s), (clo, chi) in bounds.items():
