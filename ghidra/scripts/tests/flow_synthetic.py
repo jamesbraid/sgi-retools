@@ -25,6 +25,7 @@ RESTREAM = BASE + 0x340
 STUB = BASE + 0x3b0
 PIC, SEND, SENDS = BASE + 0x900, BASE + 0x940, BASE + 0x980
 PARTIAL = BASE + 0x9c0
+SPLINTER = BASE + 0x9ac
 
 
 def build():
@@ -249,6 +250,9 @@ def build():
     im.addiu(T1, ZERO, 0x123)
     im.word(i_type(0xb, A0, T1, 0x130))                    # sltiu t1, a0, 0x130
     im.ret()
+    im.function(SPLINTER)                                  # a switch case Ghidra split off the dispatcher above
+    im.addiu(T1, ZERO, 0x124)
+    im.ret()
     im.function(PARTIAL)                                   # a command word: a known opcode under a loaded payload
     im.lui(S0, DEVICE >> 16)
     im.lw(T1, S0, 0x500)
@@ -298,7 +302,7 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute'),
         (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute'),
         (DEVICE + 0x400, 4, 'load@0x%x' % (PARTIAL + 4), 'established', 'absolute')]
-IOCTLS = [('0x123', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
+IOCTLS = [('0x123', 'handled'), ('0x124', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
           ('0x6f640001', 'constant')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x0', '0 8 0'), ('0x10010', '0 8 0'), ('0x0', '4 8 0'),
@@ -310,7 +314,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS, PARTIAL))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS, SPLINTER, PARTIAL))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
                 + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
@@ -331,6 +335,7 @@ def write(out):
         f.write('function\t-\t%d\tinside\n' % (TAIL + 4))
         f.write('fill\t.text\t.lit8\n')
         f.write('words\nblocks\n')
+        f.write('function\t-\t%d\tnext_named\n' % PARTIAL)       # where the dispatcher's text ends
         f.write('sender\tFUN_%x\n' % SEND)
         f.write('number\t%d\t%d\n' % (0xffff0000, 0x6f640000))
         f.write('dispatcher\tFUN_%x\t256\t511\n' % SENDS)

@@ -22,6 +22,7 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryAccessException;
+import ghidra.program.model.symbol.SourceType;
 import ghidra.util.task.TaskMonitor;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -366,7 +367,15 @@ public final class ReAccessWalk {
         for (String[] d : seeds.dispatchers) {
             if (!Pattern.compile(d[0]).matcher(f.getName()).find()) continue;
             long lo = Long.decode(d[1]), hi = Long.decode(d[2]);
-            for (Instruction in : program.getListing().getInstructions(f.getBody(), true)) {
+            // A switch Ghidra cannot follow leaves its cases outside the body: read on to the next named function.
+            Address end = null;
+            for (Function g : program.getFunctionManager().getFunctions(f.getEntryPoint().next(), true))
+                if (g.getSymbol().getSource() != SourceType.DEFAULT) {
+                    end = g.getEntryPoint();
+                    break;
+                }
+            for (Instruction in : program.getListing().getInstructions(f.getEntryPoint(), true)) {
+                if (end == null ? !f.getBody().contains(in.getAddress()) : in.getAddress().compareTo(end) >= 0) break;
                 int w;
                 try {
                     w = program.getMemory().getInt(in.getAddress(), in.getProgram().getLanguage().isBigEndian());
