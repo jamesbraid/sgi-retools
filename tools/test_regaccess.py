@@ -205,6 +205,12 @@ class Fragments(unittest.TestCase):
         self.assertEqual([f['name'] for f in functions.values()], ['ioctl', 'ioctl', '', 'g'])
 
 
+class Heap(unittest.TestCase):
+    def test_only_a_large_object_gets_a_larger_heap(self):
+        self.assertEqual(regaccess.heap_option(2 << 20), '')
+        self.assertEqual(regaccess.heap_option(12 << 20), ' --heap 14G')
+
+
 class Seeds(unittest.TestCase):
     def test_a_binary_gets_the_rules_that_name_it(self):
         cfg = {'gp_literals': [{'binaries': ['*IP27'], 'sections': ['.sdata']}],

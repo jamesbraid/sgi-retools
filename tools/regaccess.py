@@ -422,6 +422,11 @@ def ghidra_dir(root, path):
     return os.path.join(root, WORK, 'xref', path)
 
 
+def heap_option(size):
+    # Ghidra's default 2G heap runs out on the largest objects, such as a 12 MB OpenGL driver
+    return ' --heap 14G' if size > 8 << 20 else ''
+
+
 def plan(a, root):
     """Write the list of files to walk: path inside the workspace, label, sha256, Ghidra switches."""
     import inventory as inv
@@ -460,6 +465,7 @@ def plan(a, root):
                 extra = [('function', '-', str(x)) for x in sorted(inv.firmware_entries(fw['arch'], data, fw['load']))]
             elif data[:4] == b'\x7fELF':
                 extra = elf_seeds(data, img, os.path.join(root, path), sizes)
+                options = (options + heap_option(len(data))).strip()
             else:
                 extra = []
             f.write('%s\t%s\t%s\t%s\n' % (path, label, sha, options))
