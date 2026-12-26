@@ -33,7 +33,12 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(r["fields"]["go_1_0"]["bits"], [3, 2])
         self.assertIn("field go_1_0 mode 0x02", r["notes"])
         self.assertIn("bits 0xc (flag 0)", r["notes"])
-        self.assertRegex(r["cite"], r"^demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
+        self.assertRegex(r["cite"], r"demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
+
+    def test_cite_is_the_path_from_the_repo_root(self):
+        table = hwr2perl.parse(FIXTURE, HERE)
+        cite = hwr2perl.to_unit(table, "demo")[0]["registers"]["dm_control"]["cite"]
+        self.assertEqual(cite, "testdata/hwr2perl/demo_01_mmrs.pm sha256 " + table.sha256)
 
     def test_overlap_unstated_reset_and_narrow_width(self):
         u, warnings = self.unit()

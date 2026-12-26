@@ -39,8 +39,8 @@ class Register:
 
 
 class Table:
-    def __init__(self, filename, sha256, registers):
-        self.filename, self.sha256, self.registers = filename, sha256, registers
+    def __init__(self, filename, path, sha256, registers):
+        self.filename, self.path, self.sha256, self.registers = filename, path, sha256, registers
 
 
 def _group(text, pos, where):
@@ -71,7 +71,13 @@ def _group(text, pos, where):
         out.append(v)
 
 
-def parse(path):
+def _cite_path(path, root):
+    """The path as the repo at `root` knows the file; as given when it lies outside."""
+    rel = os.path.relpath(os.path.abspath(path), os.path.abspath(root))
+    return path if rel.split(os.sep)[0] == os.pardir else rel
+
+
+def parse(path, root="."):
     with open(path, "rb") as f:
         raw = f.read()
     text = raw.decode("latin-1")
@@ -93,7 +99,7 @@ def parse(path):
             raise ValueError("%s: %%%s is incomplete: %s" % (path, name, e)) from None
     if not registers:
         raise ValueError("%s: no %%..._def register tables found" % path)
-    return Table(os.path.basename(path), hashlib.sha256(raw).hexdigest(), registers)
+    return Table(os.path.basename(path), _cite_path(path, root), hashlib.sha256(raw).hexdigest(), registers)
 
 
 def _ident(name):
@@ -139,7 +145,7 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
     """(unit dict in the registers.toml schema, warnings)."""
     warnings = []
     warn = warnings.append
-    cite = "%s sha256 %s" % (table.filename, table.sha256)
+    cite = "%s sha256 %s" % (table.path, table.sha256)
     source = "hwr2perl register table %s" % table.filename
     chosen = select(table, only)
     addresses = {r.address for r in table.registers}

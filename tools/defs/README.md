@@ -536,7 +536,7 @@ running any Perl:
 
 `--prefix` is stripped from register names that start with it, `--base` turns table
 addresses into offsets and `--only` picks one block out of a chip. Every register cites
-the file and its sha256. Raise `[checks] address_bits` and `max_reg_offset` if offsets
+the file, as its path from `--root` (default: the current directory), and its sha256. Raise `[checks] address_bits` and `max_reg_offset` if offsets
 are large.
 
 What the data does and does not say:
