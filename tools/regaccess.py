@@ -194,7 +194,9 @@ class Names:
             if d['window'] != window:
                 continue
             if d['type'] == 'stride' and num(d['lo']) <= offset < num(d['hi']):
-                return [(row, d['to_window'], (offset - num(d['lo'])) // num(d['stride']))]
+                index, part = divmod(offset - num(d['lo']), num(d['stride']))
+                note = d.get('label', 'stride window') + (' +%d' % part if part else '')
+                return [(dict(row, decoder=note), d['to_window'], index)]
             if d['type'] == 'port-field' and offset == num(d['offset']) and row['access'] == 'w':
                 import inventory as inv
                 out, f = [(row, window, offset)], d['field']
@@ -213,6 +215,8 @@ class Names:
         folded = self.unalias(window, offset)
         if window in self.sizes and not 0 <= folded < self.sizes[window]:
             return []
+        if folded != offset:
+            row = dict(row, alias=True)
         offset = folded
         if row['access'] in ('w', 'rw') and any(s.get('window') == window for s in self.sinks):
             self.stored.append((window, offset, row))
