@@ -550,6 +550,8 @@ What the data does and does not say:
 - F: read as "this field's reset value is stated". Inferred: no field with 0 has a
   nonzero reset. A register with no stated and no nonzero reset gets no `reset`; bits
   with 0 in a register that has one are listed in `notes`.
+- A table with no nonzero reset anywhere has an unpopulated reset column, F flags or not:
+  no resets are written or compared, and one line says so.
 - Width is not in the table. It is the widest aligned access that holds the fields and
   stops short of the next register.
 - Reserved fields become the `rsvd` mask.

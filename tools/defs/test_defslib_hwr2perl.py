@@ -12,6 +12,7 @@ from defslib import hwr2perl, loader, modelcheck  # noqa: E402
 from testkit import HERE  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "testdata", "hwr2perl", "demo_01_mmrs.pm")
+NO_RESET = os.path.join(HERE, "testdata", "hwr2perl", "noreset_01_mmrs.pm")
 IMPORT = os.path.join(HERE, "defs-import")
 
 
@@ -34,6 +35,19 @@ class ImportTest(unittest.TestCase):
         self.assertIn("field go_1_0 mode 0x02", r["notes"])
         self.assertIn("bits 0xc (flag 0)", r["notes"])
         self.assertRegex(r["cite"], r"demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
+
+    def test_table_with_no_nonzero_reset_writes_none(self):
+        u, warnings = hwr2perl.to_unit(hwr2perl.parse(NO_RESET), "demo")
+        self.assertNotIn("reset", u["registers"]["dm_control"])
+        self.assertNotIn("reset_from", u["registers"]["dm_control"])
+        self.assertEqual(len([w for w in warnings if "reset column is unpopulated" in w]), 1)
+        self.assertFalse([w for w in self.unit()[1] if "unpopulated" in w])
+
+    def test_existing_output_is_refused(self):
+        with tempfile.NamedTemporaryFile("w+", suffix=".toml") as f:
+            p = run(IMPORT, "--format", "hwr2perl", FIXTURE, "--output", f.name)
+            self.assertEqual((p.returncode, f.read()), (2, ""))
+            self.assertIn("File exists", p.stderr)
 
     def test_cite_is_the_path_from_the_repo_root(self):
         table = hwr2perl.parse(FIXTURE, HERE)
@@ -140,6 +154,15 @@ class OverlayTest(unittest.TestCase):
 
 
 class CompareTest(unittest.TestCase):
+    def test_table_with_no_nonzero_reset_reports_no_reset_difference(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".toml") as f:
+            f.write(REPO)
+            f.flush()
+            p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", NO_RESET, "--registers", f.name + "@0x1000")
+        self.assertIn("resets not compared:", p.stdout, p.stderr)
+        self.assertIn("reset differs: 0", p.stdout)
+        self.assertIn("reset not recorded in repo: 0", p.stdout)
+
     def test_reports_each_kind_of_difference(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)

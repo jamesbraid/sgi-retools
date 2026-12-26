@@ -139,6 +139,8 @@ def compare(table_path, specs, prefix=None, only=None):
     lines.append("registers: table %d, repo %d, matched %d" % (len(mine), len(theirs) - len(skipped), len(pairs)))
     if skipped:
         lines.append("not compared, register-index space: %d" % len(skipped))
+    if not table.has_reset:
+        lines.append("resets not compared: %s" % hwr2perl.NO_RESET)
     for s in SECTIONS + NOTES:
         lines += ["", "%s: %d" % (s, len(out[s]))] + ["  " + x for x in out[s]]
     return "\n".join(lines) + "\n", any(out[s] for s in SECTIONS)

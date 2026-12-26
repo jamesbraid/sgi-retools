@@ -43,6 +43,14 @@ class Table:
     def __init__(self, filename, path, sha256, registers):
         self.filename, self.path, self.sha256, self.registers = filename, path, sha256, registers
 
+    @property
+    def has_reset(self):
+        """A table with no nonzero reset anywhere has an unpopulated reset column, whatever its flags say."""
+        return any(r.reset or any(f.reset for f in r.fields) for r in self.registers)
+
+
+NO_RESET = "no nonzero reset anywhere in the table, so its reset column is unpopulated"
+
 
 def _group(text, pos, where):
     """The values up to the closer of the bracket just opened at `pos`."""
@@ -146,6 +154,9 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
     """(unit dict in the registers.toml schema, warnings)."""
     warnings = []
     warn = warnings.append
+    has_reset = table.has_reset
+    if not has_reset:
+        warn("%s: %s; no resets written" % (table.filename, NO_RESET))
     cite = "%s sha256 %s" % (table.path, table.sha256)
     source = "hwr2perl register table %s" % table.filename
     chosen = select(table, only)
@@ -199,7 +210,7 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
             composed |= (f.reset << f.pos) & f.mask
         if composed != r.reset:
             warn("%s: register reset 0x%x differs from its fields' 0x%x" % (r.name, r.reset, composed))
-        if r.reset_bits or r.reset:
+        if has_reset and (r.reset_bits or r.reset):
             out["reset"] = r.reset & mask(width)
             out["reset_from"] = source
             unstated = sum(f.mask for f in r.fields if not f.flag and not RESERVED.match(f.name)) & mask(width)
