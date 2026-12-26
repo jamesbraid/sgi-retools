@@ -83,6 +83,18 @@ public class ReXrefExport extends GhidraScript {
                     seeds.streams = true;
                     continue;
                 }
+                if (c[0].equals("sender")) {
+                    seeds.senders.add(c[1]);
+                    continue;
+                }
+                if (c[0].equals("number")) {
+                    seeds.numbers.add(new long[] {Long.decode(c[1]), Long.decode(c[2])});
+                    continue;
+                }
+                if (c[0].equals("dispatcher")) {
+                    seeds.dispatchers.add(Arrays.copyOfRange(c, 1, c.length));
+                    continue;
+                }
                 List<String[]> to = c[0].equals("argument") ? seeds.arguments : c[0].equals("return") ? seeds.returns
                     : c[0].equals("field") ? seeds.fields : c[0].equals("global") ? seeds.globals
                     : c[0].equals("chain") ? seeds.chains : c[0].equals("accessor") ? seeds.accessors : null;
@@ -109,7 +121,7 @@ public class ReXrefExport extends GhidraScript {
         Map<Long, Set<Long>> callers = new HashMap<>(), callees = new HashMap<>();
         Map<Long, String> hardware = new HashMap<>();
         for (ReAccessWalk.Access x : accesses)
-            if (!x.op.equals("cursor") && !x.op.equals("pass")) hardware.put(x.function.getOffset(), "access");
+            if (!x.op.equals("cursor") && !x.op.equals("pass") && !x.op.equals("ioctl")) hardware.put(x.function.getOffset(), "access");
         for (ReCallWalk.Call c : calls) {
             if (c.target == null) continue;
             long from = c.function.getOffset(), to = c.target.getOffset();
@@ -142,7 +154,7 @@ public class ReXrefExport extends GhidraScript {
         try (PrintWriter out = new PrintWriter(Paths.get(dir, "xref-sites.jsonl").toFile(), "UTF-8")) {
             for (ReAccessWalk.Access x : accesses) {
                 Map<String, Object> row = new LinkedHashMap<>();
-                if (x.op.equals("cursor") || x.op.equals("pass")) {
+                if (x.op.equals("cursor") || x.op.equals("pass") || x.op.equals("ioctl")) {
                     row.put("function", hex(x.function));
                     row.put("site", hex(x.site));
                     row.put("kind", x.op);
@@ -150,7 +162,7 @@ public class ReXrefExport extends GhidraScript {
                     row.put("width", x.width);
                     row.put("value", x.value);
                     row.put("grade", "inferred");
-                    row.put("how", x.addressing);   // cursor: position, end, displacement; pass: callee, window, offset
+                    row.put("how", x.addressing);   // cursor: position, end, displacement; pass: callee, window, offset; ioctl: role
                     out.println(gson.toJson(row));
                     sites++;
                     continue;

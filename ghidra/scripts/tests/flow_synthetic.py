@@ -23,7 +23,7 @@ SWITCH, ALWAYS = BASE + 0xa0, BASE + 0xd0
 DEAD, UNENTERED = BASE + 0x2c0, BASE + 0x250
 RESTREAM = BASE + 0x340
 STUB = BASE + 0x3b0
-PIC = BASE + 0x900
+PIC, SEND, SENDS = BASE + 0x900, BASE + 0x940, BASE + 0x980
 
 
 def build():
@@ -237,6 +237,17 @@ def build():
     im.addu(T0, T0, 25)
     im.sw(ZERO, T0, 0, None, rec=False)
     im.ret()
+    im.function(SEND)
+    im.ret()
+    im.function(SENDS)                                     # an ioctl number sent, one only built, and two compares
+    im.lui(A1, 0x6d67)
+    im.word((3 << 26) | ((SEND >> 2) & 0x3ffffff))     # jal with the number finished in its delay slot
+    im.ori(A1, A1, 2)
+    im.lui(T0, 0x6f64)
+    im.ori(T0, T0, 1)
+    im.addiu(T1, ZERO, 0x123)
+    im.word(i_type(0xb, A0, T1, 0x130))                    # sltiu t1, a0, 0x130
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -278,6 +289,8 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute'),
         (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute')]
+IOCTLS = [('0x123', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
+          ('0x6f640001', 'constant')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
 CURSORS = [('0x10010', '0 8 0'), ('0x0', '4 8 4'), ('0x0', '0 8 0'), ('0x10010', '0 8 0'), ('0x0', '4 8 0'),
            ('0x10010', '0 12 0'), ('0x0', '4 12 4'), ('0x0', '8 12 8'), ('0x10010', '0 8 0'), ('0x0', '4 8 4')]
@@ -288,7 +301,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
                 + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
@@ -308,6 +321,9 @@ def write(out):
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
         f.write('function\t-\t%d\tinside\n' % (TAIL + 4))
         f.write('fill\t.text\t.lit8\n')
+        f.write('sender\tFUN_%x\n' % SEND)
+        f.write('number\t%d\t%d\n' % (0xffff0000, 0x6f640000))
+        f.write('dispatcher\tFUN_%x\t256\t511\n' % SENDS)
 
 
 def check(out):
@@ -321,6 +337,10 @@ def check(out):
     cursors = [(r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'cursor' and
                r['function'] in (hexa(DEAD), hexa(STREAM), hexa(RESTREAM))]
     unplaced = {r['entry']: r['unplaced'] for r in rows('xref-functions.jsonl') if r['unplaced']}
+    ioctls = sorted((r['value'], r['how']) for r in rows('xref-sites.jsonl') if r['kind'] == 'ioctl')
+    if ioctls != IOCTLS:
+        print('FAIL flow ioctls %s' % ioctls)
+        return 1
     slot = [r['address'] for r in rows('xref-sites.jsonl') if r['site'] == hexa(LIKELY + 8)]
     if slot != [hexa(DEVICE + 0x300)]:
         print('FAIL flow delay-slot store not at its own address %s' % slot)

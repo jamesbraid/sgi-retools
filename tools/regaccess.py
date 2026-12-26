@@ -86,6 +86,7 @@ class Names:
         self.packets = cfg.get('packets', [])
         self.sizes = {w['name']: num(w['size']) for w in cfg.get('windows', []) if 'size' in w}
         self.cfg = cfg
+        self.sent = [(num(a), num(b)) for a, b in cfg.get('ioctls', {}).get('ranges', [])]
         for w in cfg.get('windows', []):
             if 'physical' in w and not w.get('memory'):
                 lo = num(w['physical'])
@@ -308,6 +309,14 @@ def rows_of(directory, label, sha, names, path=None, callers=None):
             if s['kind'] == 'cursor':
                 cursors.append(s)
             continue
+        if s['kind'] == 'ioctl':
+            number = int(s['value'], 16)
+            if s['how'] != 'sent' or any(lo <= number <= hi for lo, hi in names.sent):
+                out.append({'binary': label, 'sha256': sha[:16], 'function': s['function'],
+                            'name': functions.get(s['function'], {}).get('name', ''), 'site': s['site'],
+                            'access': 'ioctl', 'how': s['how'], 'value': s['value'], 'address': ''})
+                counts['ioctl sites'] += 1
+            continue
         row = {'binary': label, 'sha256': sha[:16], 'function': s['function'],
                'name': functions.get(s['function'], {}).get('name', ''), 'site': s['site'],
                'access': {'load': 'r', 'store': 'w', 'rmw': 'rw'}[s['kind']], 'width': int(s['width']),
@@ -480,6 +489,14 @@ def write_seeds(root, label, path, sha, gp=None, extra=()):
     for a in filter(applies, cfg.get('accessors', [])):
         lines.append(('accessor', a['function'], str(int(a['address_reg']) - 4),
                       str(int(a['value_reg']) - 4) if 'value_reg' in a else '-', a['access'], str(a.get('width', 4))))
+    ioctls = cfg.get('ioctls', {})
+    lines.extend(('sender', f) for f in ioctls.get('send_functions', []))
+    number = ioctls.get('constants')
+    if number and applies(number):
+        lines.append(('number', str(num(number['mask'])), str(num(number['value']))))
+    for d in ioctls.get('dispatchers', []):
+        if d['type'] == 'compare' and applies(d):
+            lines.append(('dispatcher', d['functions'], str(num(d['range'][0])), str(num(d['range'][1]))))
     if any(map(applies, cfg.get('packets', []))):
         lines.append(('streams',))
     lines.append(('passes',))

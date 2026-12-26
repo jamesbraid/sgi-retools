@@ -19,7 +19,9 @@
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.util.task.TaskMonitor;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -243,10 +245,26 @@ public final class ReAccessWalk {
                 }
             }
 
+            private void ioctl(Address site, String role, long number) {
+                out.add(new Access(site, f.getEntryPoint(), 0, 0, 0, "ioctl", role, null, null,
+                    "0x" + Long.toHexString(number), new ArrayList<>()));
+            }
+
+            @Override
+            public void written(Address site, long value) {
+                if (!flow) return;
+                for (long[] n : seeds.numbers)
+                    if ((value & n[0]) == n[1]) ioctl(site, "constant", value & 0xffffffffL);
+            }
+
             // A configured accessor routine reads or writes the register its argument names.
             @Override
             public void call(Address site, Address direct, ReBlockEval.Val target) {
                 if (!flow || eval.callee() == null) return;
+                if (seeds.senders.contains(eval.callee())) {
+                    ReBlockEval.Val number = eval.register("a1");
+                    if (number.known) ioctl(site, "sent", number.value & 0xffffffffL);
+                }
                 if (seeds.passes && direct != null)
                     for (int i = 0; i < 8; i++) {
                         ReBlockEval.Val v = eval.register("a" + i);
@@ -310,6 +328,7 @@ public final class ReAccessWalk {
             }
         };
         if (flow) eval.walkFlow(f, seeds, listener); else eval.walk(f, listener);
+        if (flow) out.addAll(compares(program, f, seeds));
         // A store's block can be walked before the block that steps its pointer, so the step is read at the end.
         out.replaceAll(x -> {
             if (!x.op.equals("cursor")) return x;
@@ -317,6 +336,31 @@ public final class ReAccessWalk {
             at[1] = Long.toString(eval.streamEnd(ReBlockEval.STREAM + Long.toHexString(x.address)));
             return new Access(x.site, x.function, x.address, 0, x.width, x.op, String.join(" ", at), null, null, x.value, x.uses);
         });
+        return out;
+    }
+
+    // A dispatcher names its ioctls as `li r,N` (handled) and `slti r,s,N` (a range's end). The words are decoded
+    // here, so that Ghidra's aliases for them do not matter.
+    private static List<Access> compares(Program program, Function f, ReBlockEval.Seeds seeds) {
+        List<Access> out = new ArrayList<>();
+        for (String[] d : seeds.dispatchers) {
+            if (!Pattern.compile(d[0]).matcher(f.getName()).find()) continue;
+            long lo = Long.decode(d[1]), hi = Long.decode(d[2]);
+            for (Instruction in : program.getListing().getInstructions(f.getBody(), true)) {
+                int w;
+                try {
+                    w = program.getMemory().getInt(in.getAddress(), in.getProgram().getLanguage().isBigEndian());
+                } catch (MemoryAccessException e) {
+                    continue;
+                }
+                int op = w >>> 26, rs = (w >>> 21) & 31;
+                String role = (op == 9 || op == 25 || op == 13) && rs == 0 ? "handled" : op == 10 || op == 11 ? "boundary" : null;
+                long v = w & 0xffff;
+                if (role != null && v >= lo && v <= hi)
+                    out.add(new Access(in.getAddress(), f.getEntryPoint(), 0, 0, 0, "ioctl", role, null, null,
+                        "0x" + Long.toHexString(v), new ArrayList<>()));
+            }
+        }
         return out;
     }
 

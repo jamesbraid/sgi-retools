@@ -64,6 +64,8 @@ public final class ReBlockEval {
         default void use(Address site, String op, long constant, Set<Long> loads) {}
         /** A constant a register or temporary was given or a read-only word held, for finding addresses of strings. */
         default void constant(Address site, long value) {}
+        /** A register was left holding a constant. */
+        default void written(Address site, long value) {}
         /** A RETURN, with the value register as it stands. */
         default void returned(Val value) {}
     }
@@ -84,6 +86,10 @@ public final class ReBlockEval {
         public final List<String[]> accessors = new ArrayList<>();
         /** Report the window pointers calls pass. */
         public boolean passes;
+        /** Ioctl numbers: the calls that send one in a1, the constants that are one, and the dispatchers that compare. */
+        public final Set<String> senders = new HashSet<>();
+        public final List<long[]> numbers = new ArrayList<>();       // mask, value
+        public final List<String[]> dispatchers = new ArrayList<>(); // functions regex, lo, hi
         /** Follow each untraced pointer a routine stores through, for command streams. */
         public boolean streams;
         /** Blocks flagged writable that hold the compiler's constants, such as a kernel's .sdata. */
@@ -945,6 +951,7 @@ public final class ReBlockEval {
                 Slot saved = slot == null ? null : state.get(key(slot));
                 if (saved != null) v = saved.val;
                 if (v.known) l.constant(site, v.value);
+                if (v.known && !guarded && out.isRegister()) l.written(site, v.value);
                 write(out, v, guarded);
                 continue;
             }
@@ -957,6 +964,7 @@ public final class ReBlockEval {
                 || opc == PcodeOp.INT_SEXT || opc == PcodeOp.SUBPIECE))) l.constant(site, r.value);
             if (out.isRegister() && r.window != null && r.window.startsWith(STREAM))
                 streamEnd.merge(r.window, signed(r.value, out.getSize()), Math::max);
+            if (r.known && !guarded && out.isRegister()) l.written(site, r.value);
             write(out, r, guarded);
         }
     }
