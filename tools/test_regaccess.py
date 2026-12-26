@@ -94,6 +94,22 @@ class Rows(unittest.TestCase):
         self.assertEqual([(r['value'], r['how']) for r in rows], [('0x6d670002', 'sent'), ('0x123', 'handled')])
         self.assertEqual(counts['ioctl sites'], 2)
 
+    @unittest.skipUnless(grade, 'no pyelftools here')
+    def test_a_token_counts_where_no_store_to_its_port_came_first(self):
+        cfg = {'tokens': {'sources': [{'type': 'stores', 'window': 'FIFO', 'lo': 0, 'hi': 8, 'kind': 'token',
+                                       'value_mask': '0xffff', 'first_store_only': True, 'partial_words': True}]}}
+        site = '0x100\t%s\tstore\t\t\t4\t%s\t\tinferred\tmapping FIFO+0x%x\t%s\t%d\n'
+        with tempfile.TemporaryDirectory() as root:
+            xref(root, [])
+            with open(os.path.join(root, 'sites.tsv'), 'w') as f:
+                f.write('function\tsite\tkind\taddress\tphysical\twidth\tvalue\tuses\tgrade\thow\tbits\tblock\n')
+                f.write('0x100\t0x100\tcfg\t\t\t\t3;0>1,0>2,\t\t\t\t\t\n')
+                f.write(site % ('0x104', '0x10001', 0, '', 0))
+                f.write(site % ('0x108', '0x2', 4, '', 1))                   # follows the first on every path
+                f.write(site % ('0x10c', '?', 4, '0x61:0xff9e', 2))          # so does this one
+            rows, _ = regaccess.rows_of(root, 'gfx', 'ab' * 32, regaccess.Names(root, cfg))
+        self.assertEqual([r['value'] for r in rows if r['access'] == 'token'], ['0x1'])
+
 
 class Rules(unittest.TestCase):
     def test_decoders_and_packet_headers_name_more_registers(self):

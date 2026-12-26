@@ -725,16 +725,18 @@ def write_xref(job, out, window):
     def key(v):
         return int(v, 16) if v else -1
     out.mkdir(parents=True, exist_ok=True)
+    sites = list(rows('xref-sites.jsonl'))
+    extra = [c for c in ('bits', 'block') if any(c in r for r in sites)]   # a token config's rows only
     tables = {
         'functions.tsv': (['entry', 'end', 'name', 'name_source', 'callers', 'callees', 'hardware', 'unplaced'],
             sorted(([pub(r['entry']), pub(r['end']), r['name'], r['name_source'], ','.join(pub(a) for a in r['callers']),
                      ','.join(pub(a) for a in r['callees']), r['hardware'], str(r.get('unplaced', 0))] for r in rows('xref-functions.jsonl')),
                    key=lambda r: key(r[0]))),
-        'sites.tsv': (['function', 'site', 'kind', 'address', 'physical', 'width', 'value', 'uses', 'target', 'grade', 'how'],
+        'sites.tsv': (['function', 'site', 'kind', 'address', 'physical', 'width', 'value', 'uses', 'target', 'grade', 'how'] + extra,
             sorted(([pub(r['function']), pub(r['site']), r['kind'], r.get('address', ''), r.get('physical', ''),
                      str(r.get('width', '')), r.get('value', ''), ';'.join(r.get('uses', [])),
                      target(r['target']) if 'target' in r else '', r['grade'], r.get('how', '')]
-                    for r in rows('xref-sites.jsonl')),
+                    + [str(r.get(c, '')) for c in extra] for r in sites),
                    key=lambda r: (key(r[0]), key(r[1]), r[2] == 'call'))),
         'strings.tsv': (['string', 'text', 'function', 'site'],
             sorted(([pub(r['string']), xref_text(r['text']), pub(r['function']), pub(r['site'])]

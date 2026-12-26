@@ -48,6 +48,8 @@ public final class ReAccessWalk {
         public final List<String> uses; // empty on a plain store
         public String window = "";      // flow walk, addressing mapping: the named window address is an offset in
         public boolean block = true;    // the block walk finds the same record; false needs the flow walk
+        public String bits = "";        // a stored value's known ones:zeros when it is not constant
+        public int at = -1;             // a store's basic block, when the block graph is reported
 
         Access(Address site, Address function, long address, long physical, int width, String op,
                String addressing, Address base, Address loadSite, String value, List<String> uses) {
@@ -203,6 +205,13 @@ public final class ReAccessWalk {
                 return places;
             }
 
+            private Access marked(Access x, ReBlockEval.Val v, int block) {
+                if (flow && !v.known && v.choices == null && (v.ones | v.zeros) != 0)
+                    x.bits = "0x" + Long.toHexString(v.ones) + ":0x" + Long.toHexString(v.zeros);
+                if (flow && seeds.blocks) x.at = block;
+                return x;
+            }
+
             private Access record(Address site, ReBlockEval.Val a, String[] place, int size, String op, Address loadSite,
                                   String value, List<String> uses) {
                 long at = Long.parseLong(place[0]);
@@ -302,6 +311,8 @@ public final class ReAccessWalk {
                     out.add(new Access(site, f.getEntryPoint(), key, 0, size, "cursor",
                         a.value + " " + eval.streamEnd(a.window) + " " + eval.displacement(site), null, null, v.known ? value(v) : "", new ArrayList<>()));
                 }
+                if (flow && seeds.words && (v.known || v.choices != null) && !ReBlockEval.STACK.equals(a.window))
+                    out.add(new Access(site, f.getEntryPoint(), 0, 0, size, "word", "", null, null, value(v), new ArrayList<>()));
                 List<String[]> places = placesAt(eval.firstAddress(site.getOffset()), a);
                 if (places.isEmpty()) count(a);
                 for (String[] place : places) {
@@ -320,15 +331,22 @@ public final class ReAccessWalk {
                         loads.get(pair.site.getOffset()).remove(pair);
                         Access m = record(site, a, place, size, "rmw", pair.site, value(v), pair.uses);
                         byLoad.get(pair.site.getOffset()).replaceAll(x -> x.address == at ? m : x);
-                        out.add(m);
+                        out.add(marked(m, v, block));
                         continue;
                     }
-                    out.add(record(site, a, place, size, "store", null, value(v), new ArrayList<>()));
+                    out.add(marked(record(site, a, place, size, "store", null, value(v), new ArrayList<>()), v, block));
                 }
             }
         };
         if (flow) eval.walkFlow(f, seeds, listener); else eval.walk(f, listener);
         if (flow) out.addAll(compares(program, f, seeds));
+        if (flow && seeds.blocks && out.stream().anyMatch(x -> x.at >= 0)) {
+            StringBuilder edges = new StringBuilder().append(eval.successors.size()).append(';');
+            for (int a = 0; a < eval.successors.size(); a++)
+                for (int b : eval.successors.get(a)) edges.append(a).append('>').append(b).append(',');
+            out.add(new Access(f.getEntryPoint(), f.getEntryPoint(), 0, 0, 0, "cfg", "", null, null,
+                edges.toString(), new ArrayList<>()));
+        }
         // A store's block can be walked before the block that steps its pointer, so the step is read at the end.
         out.replaceAll(x -> {
             if (!x.op.equals("cursor")) return x;

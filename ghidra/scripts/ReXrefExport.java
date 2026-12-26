@@ -38,6 +38,7 @@ import java.util.TreeSet;
 
 public class ReXrefExport extends GhidraScript {
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
+    private static final Set<String> NOTES = Set.of("cursor", "pass", "ioctl", "word", "cfg");   // rows that are no device access
 
     private static String hex(long v) {
         return "0x" + Long.toHexString(v);
@@ -83,6 +84,14 @@ public class ReXrefExport extends GhidraScript {
                     seeds.streams = true;
                     continue;
                 }
+                if (c[0].equals("words")) {
+                    seeds.words = true;
+                    continue;
+                }
+                if (c[0].equals("blocks")) {
+                    seeds.blocks = true;
+                    continue;
+                }
                 if (c[0].equals("sender")) {
                     seeds.senders.add(c[1]);
                     continue;
@@ -121,7 +130,7 @@ public class ReXrefExport extends GhidraScript {
         Map<Long, Set<Long>> callers = new HashMap<>(), callees = new HashMap<>();
         Map<Long, String> hardware = new HashMap<>();
         for (ReAccessWalk.Access x : accesses)
-            if (!x.op.equals("cursor") && !x.op.equals("pass") && !x.op.equals("ioctl")) hardware.put(x.function.getOffset(), "access");
+            if (!NOTES.contains(x.op)) hardware.put(x.function.getOffset(), "access");
         for (ReCallWalk.Call c : calls) {
             if (c.target == null) continue;
             long from = c.function.getOffset(), to = c.target.getOffset();
@@ -154,7 +163,7 @@ public class ReXrefExport extends GhidraScript {
         try (PrintWriter out = new PrintWriter(Paths.get(dir, "xref-sites.jsonl").toFile(), "UTF-8")) {
             for (ReAccessWalk.Access x : accesses) {
                 Map<String, Object> row = new LinkedHashMap<>();
-                if (x.op.equals("cursor") || x.op.equals("pass") || x.op.equals("ioctl")) {
+                if (NOTES.contains(x.op)) {
                     row.put("function", hex(x.function));
                     row.put("site", hex(x.site));
                     row.put("kind", x.op);
@@ -162,7 +171,7 @@ public class ReXrefExport extends GhidraScript {
                     row.put("width", x.width);
                     row.put("value", x.value);
                     row.put("grade", "inferred");
-                    row.put("how", x.addressing);   // cursor: position, end, displacement; pass: callee, window, offset; ioctl: role
+                    row.put("how", x.addressing);   // cursor: position, end, displacement; pass: callee, window, offset; ioctl: role; word, cfg: none
                     out.println(gson.toJson(row));
                     sites++;
                     continue;
@@ -174,6 +183,8 @@ public class ReXrefExport extends GhidraScript {
                 row.put("physical", hex(x.physical));
                 row.put("width", x.width);
                 row.put("value", x.value);
+                if (!x.bits.isEmpty()) row.put("bits", x.bits);
+                if (x.at >= 0) row.put("block", x.at);
                 row.put("uses", x.uses);
                 row.put("grade", x.block ? "established" : "inferred");
                 row.put("how", x.window.isEmpty() ? x.addressing : "mapping " + x.window + "+0x" + Long.toHexString(x.address));

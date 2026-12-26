@@ -24,6 +24,7 @@ DEAD, UNENTERED = BASE + 0x2c0, BASE + 0x250
 RESTREAM = BASE + 0x340
 STUB = BASE + 0x3b0
 PIC, SEND, SENDS = BASE + 0x900, BASE + 0x940, BASE + 0x980
+PARTIAL = BASE + 0x9c0
 
 
 def build():
@@ -248,6 +249,13 @@ def build():
     im.addiu(T1, ZERO, 0x123)
     im.word(i_type(0xb, A0, T1, 0x130))                    # sltiu t1, a0, 0x130
     im.ret()
+    im.function(PARTIAL)                                   # a command word: a known opcode under a loaded payload
+    im.lui(S0, DEVICE >> 16)
+    im.lw(T1, S0, 0x500)
+    im.sll(T1, T1, 16)
+    im.ori(T1, T1, 0x61)
+    im.sw(T1, S0, 0x400, None, rec=False)
+    im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
     im.word(DEVICE + 0x204)
@@ -288,7 +296,8 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x308, 4, '0x0', 'established', 'absolute'),
         (DEVICE, 4, '0x9', 'inferred', 'loop'),
         (DEVICE + 0x30c, 4, '0xb', 'inferred', 'absolute'),
-        (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute')]
+        (DEVICE + 0x338, 4, '0x0', 'inferred', 'absolute'),
+        (DEVICE + 0x400, 4, 'load@0x%x' % (PARTIAL + 4), 'established', 'absolute')]
 IOCTLS = [('0x123', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
           ('0x6f640001', 'constant')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement
@@ -301,7 +310,7 @@ def write(out):
     with open(os.path.join(out, 'flow.bin'), 'wb') as f:
         f.write(image_bytes(build()))
     with open(os.path.join(out, 'flow-functions.tsv'), 'w') as f:
-        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS))
+        f.write(''.join(hexa(a) + '\n' for a in (MAIN, CALLER, LEAF, SINK, POOLED, RULES, STREAM, ACCESS, LIKELY, HIGH, STRAY, LOOP, BACK, LINK, SLOT, BRANCHER, BRANCHED, HIGHSLOT, SWITCH, ALWAYS, DEAD, UNENTERED, RESTREAM, PIC, SEND, SENDS, PARTIAL))
                 + 'literals %s\n' % hexa(POOL) + 'data %s\n' % hexa(TABLE)
                 + ''.join('word %s\n' % hexa(STUB + i) for i in (0, 4)))
     with open(os.path.join(out, 'flow-seeds.tsv'), 'w') as f:
@@ -321,6 +330,7 @@ def write(out):
         f.write('function\t-\t%d\tnot_mapped\n' % 0xa800000000000000)      # a 64-bit kernel address
         f.write('function\t-\t%d\tinside\n' % (TAIL + 4))
         f.write('fill\t.text\t.lit8\n')
+        f.write('words\nblocks\n')
         f.write('sender\tFUN_%x\n' % SEND)
         f.write('number\t%d\t%d\n' % (0xffff0000, 0x6f640000))
         f.write('dispatcher\tFUN_%x\t256\t511\n' % SENDS)
@@ -341,7 +351,14 @@ def check(out):
     if ioctls != IOCTLS:
         print('FAIL flow ioctls %s' % ioctls)
         return 1
-    slot = [r['address'] for r in rows('xref-sites.jsonl') if r['site'] == hexa(LIKELY + 8)]
+    sites = rows('xref-sites.jsonl')
+    bits = [r['bits'] for r in sites if r.get('bits') and r['function'] == hexa(PARTIAL)]
+    words = [r['value'] for r in sites if r['kind'] == 'word' and r['function'] == hexa(MAIN)]
+    graphs = [r['value'] for r in sites if r['kind'] == 'cfg' and r['function'] == hexa(PARTIAL)]
+    if bits != ['0x61:0xff9e'] or '0x1|0x2' not in words or graphs != ['1;']:
+        print('FAIL flow tokens %s %s %s' % (bits, words, graphs))
+        return 1
+    slot = [r['address'] for r in sites if r['site'] == hexa(LIKELY + 8) and r['kind'] == 'store']
     if slot != [hexa(DEVICE + 0x300)]:
         print('FAIL flow delay-slot store not at its own address %s' % slot)
         return 1

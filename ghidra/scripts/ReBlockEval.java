@@ -41,6 +41,7 @@ public final class ReBlockEval {
         public boolean modified;       // some operation other than a copy or resize was applied to it
         public long[] choices;         // flow walk: the few constants paths disagree on; known is then false
         public String window;          // flow walk: value is an offset in this named window, not an address
+        public long ones, zeros;       // the bits of an unknown value that a shift, mask or or still fixes
 
         Val(boolean known, boolean partial, long value, long source, boolean indexed, Set<Long> loads) {
             this.known = known; this.partial = partial; this.value = value; this.source = source;
@@ -86,6 +87,8 @@ public final class ReBlockEval {
         public final List<String[]> accessors = new ArrayList<>();
         /** Report the window pointers calls pass. */
         public boolean passes;
+        /** Report every constant stored outside the stack, and each function's block graph. */
+        public boolean words, blocks;
         /** Ioctl numbers: the calls that send one in a1, the constants that are one, and the dispatchers that compare. */
         public final Set<String> senders = new HashSet<>();
         public final List<long[]> numbers = new ArrayList<>();       // mask, value
@@ -190,6 +193,8 @@ public final class ReBlockEval {
 
     /** Like walk, but values flow across the function's blocks: a join keeps what every path agrees on, or the
      *  few constants they give, and calls keep the registers the calling convention preserves. */
+    public List<List<Integer>> successors = new ArrayList<>();   // of the last walkFlow's blocks
+
     public void walkFlow(Function f, Seeds seeds, Listener l) {
         this.seeds = seeds;
         loadBlock.clear();
@@ -247,6 +252,7 @@ public final class ReBlockEval {
             if (ft.hasFallthrough() && !alwaysTaken(last) && end < plain) out.add(k + 1);
             succ.add(out);
         }
+        successors = succ;
         List<Map<String, Slot>> in = new ArrayList<>(Collections.nCopies(n, (Map<String, Slot>) null));
         List<Map<String, Slot>> early = new ArrayList<>(in);
         in.set(0, entry(f));
@@ -455,7 +461,8 @@ public final class ReBlockEval {
 
     private static boolean equal(Val a, Val b) {
         return a.known == b.known && a.partial == b.partial && a.value == b.value && a.source == b.source
-            && a.indexed == b.indexed && java.util.Objects.equals(a.window, b.window) && Arrays.equals(a.choices, b.choices);
+            && a.indexed == b.indexed && java.util.Objects.equals(a.window, b.window) && Arrays.equals(a.choices, b.choices)
+            && a.ones == b.ones && a.zeros == b.zeros;
     }
 
     private static boolean same(Map<String, Slot> a, Map<String, Slot> b) {
@@ -643,6 +650,11 @@ public final class ReBlockEval {
                     s.val.source, s.val.indexed, s.val.loads);
             }
             part.modified = s.val.modified;
+            if (!part.known) {
+                long down = shift >= 64 ? 0 : shift;
+                part.ones = mask(s.val.ones >>> down, v.getSize());
+                part.zeros = mask(s.val.zeros >>> down, v.getSize());
+            }
             return part;
         }
         return UNKNOWN;
@@ -710,7 +722,31 @@ public final class ReBlockEval {
         int c = op.getOpcode();
         r.modified = (c == PcodeOp.COPY || c == PcodeOp.INT_ZEXT || c == PcodeOp.INT_SEXT || c == PcodeOp.SUBPIECE)
             ? a.modified : true;
+        if (!r.known && r.choices == null && r.window == null) knownBits(op, size, a, b, r);
         return r;
+    }
+
+    private static void knownBits(PcodeOp op, int size, Val a, Val b, Val r) {
+        int from = op.getInput(0).getSize();
+        long in = mask(-1L, from);
+        long o1 = (a.known ? a.value : a.ones) & in, z1 = (a.known ? ~a.value : a.zeros) & in, ones = 0, zeros = 0;
+        long o2 = b.known ? b.value : b.ones, z2 = b.known ? ~b.value : b.zeros;
+        switch (op.getOpcode()) {
+            case PcodeOp.COPY: case PcodeOp.INT_SEXT: ones = o1; zeros = z1; break;
+            case PcodeOp.INT_ZEXT: ones = o1; zeros = z1 | ~in; break;
+            case PcodeOp.SUBPIECE: if (op.getInput(1).getOffset() == 0) { ones = o1; zeros = z1; } break;
+            case PcodeOp.INT_AND: ones = o1 & o2; zeros = z1 | z2; break;
+            case PcodeOp.INT_OR: ones = o1 | o2; zeros = z1 & z2; break;
+            case PcodeOp.INT_LEFT:
+                if (b.known && b.value >= 0 && b.value < 64) { ones = o1 << b.value; zeros = (z1 << b.value) | ((1L << b.value) - 1); }
+                break;
+            case PcodeOp.INT_RIGHT:
+                if (b.known && b.value >= 0 && b.value < 64) { ones = o1 >>> b.value; zeros = (z1 >>> b.value) | ~(in >>> b.value); }
+                break;
+            default:
+        }
+        r.ones = mask(ones, size);
+        r.zeros = mask(zeros, size);
     }
 
     private Val foldOp(PcodeOp op, int size, Val a, Val b) {
