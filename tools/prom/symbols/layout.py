@@ -1,7 +1,34 @@
 """What each stretch of a segment is, from the routines and vector slots the analysis found: code, vectors or data. The
 slots are the entries of a vector table at the head of a unit (binary.slot_runs); the routines are the code file's."""
 
+from .bounds import _text, is_insn
+
 PAD = 0x20      # a zero gap this short between two routines is alignment padding (nops), part of the code around it
+
+
+def text_end(img):
+    """Byte offset where the code of a unit ends and its data begins, or None: past the last return and the stubs that
+    follow it and end in a jump, then zero padding up to 16. For an ELF file with one writable, executable segment."""
+    words, n = img.words, len(img.words)
+    end = max((i + 2 for i, w in enumerate(words) if w == 0x03e00008), default=None)
+    while end is not None:
+        at = end
+        while at < n and words[at] == 0:
+            at += 1
+        seen = img.flow.reach(at, ())[0] if at < n else ()
+        if not seen:
+            break
+        stop = max(seen) + 1
+        w, body = words[stop - 2], words[at:stop]
+        jumps = w >> 26 == 2 or w >> 26 == 0 and w & 63 == 8 or w >> 26 == 4 and w & 0x8000
+        if not jumps or not all(map(is_insn, body)) or any(all(map(_text, body[k:k + 3])) for k in range(len(body) - 2)):
+            break
+        end = stop
+    if end is None:
+        return None
+    while end % 4 and end < n and words[end] == 0:
+        end += 1
+    return 4 * min(end, n)
 
 
 def vector_rows(img, segment):
@@ -60,9 +87,9 @@ def apply(prom, parts, defaults=()):
         blocks = [r for r in seg['regions'] if 'link_exact' in r]
         count = {}
         regions = []
-        for r in sorted(got, key=lambda r: r['offset']):
+        for r in sorted(got, key=lambda r: (r['offset'] is None, r['offset'] or 0)):
             count[r['kind']] = count.get(r['kind'], 0) + 1
-            regions.append({'name': r['kind'] if count[r['kind']] == 1 else '%s%d' % (r['kind'], count[r['kind']]),
-                            'address': '0x%x' % r['address'], 'offset': '0x%x' % r['offset'], 'length': '0x%x' % r['length'],
-                            'kind': r['kind'], 'grade': 'inferred'})
+            regions.append({'name': r.get('name') or (r['kind'] if count[r['kind']] == 1 else '%s%d' % (r['kind'], count[r['kind']])),
+                            'address': '0x%x' % r['address'], 'offset': None if r['offset'] is None else '0x%x' % r['offset'],
+                            'length': '0x%x' % r['length'], 'kind': r['kind'], 'grade': r.get('grade', 'inferred')})
         seg['regions'] = regions + blocks

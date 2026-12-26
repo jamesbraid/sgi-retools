@@ -34,7 +34,7 @@ def parse(data):
 
 
 def headers(data):
-    """(entry, [(type, flags, file offset, vaddr, file size)] of the program headers) of a big-endian ELF file at the
+    """(entry, [(type, flags, file offset, vaddr, file size, memory size)] of the program headers) of a big-endian ELF file at the
     start of data, or None. A 32-bit address is sign-extended as parse does."""
     if data[:4] != b'\x7fELF' or len(data) < 64 or data[5] != 2 or data[4] not in (1, 2):
         return None
@@ -52,11 +52,11 @@ def headers(data):
         if o + phentsize > len(data):
             break
         if wide:
-            t, fl, off, va, _, fsz, _, _ = struct.unpack('>IIQQQQQQ', data[o:o + 56])
+            t, fl, off, va, _, fsz, msz, _ = struct.unpack('>IIQQQQQQ', data[o:o + 56])
         else:
-            t, off, va, _, fsz, _, fl, _ = struct.unpack('>IIIIIIII', data[o:o + 32])
+            t, off, va, _, fsz, msz, fl, _ = struct.unpack('>IIIIIIII', data[o:o + 32])
             va = va if va < 0x80000000 else va | 0xffffffff00000000
-        out.append((t, fl, off, va, fsz))
+        out.append((t, fl, off, va, fsz, msz))
     return entry, out
 
 
@@ -70,10 +70,34 @@ def head_end(data):
     phoff, = struct.unpack('>Q', data[32:40]) if wide else struct.unpack('>I', data[28:32])
     size, num = struct.unpack('>HH', data[54:58] if wide else data[42:46])
     end = phoff + size * num
-    for t, _, off, _, fsz in sorted((p for p in got[1] if p[0] != PT_LOAD), key=lambda p: p[2]):
+    for t, _, off, _, fsz, _ in sorted((p for p in got[1] if p[0] != PT_LOAD), key=lambda p: p[2]):
         if 0 <= off - end < 16:
             end = max(end, off + fsz)
     return end
+
+
+def sections(data):
+    """[(name, kind, vaddr, file offset or None, size)] of the allocated sections of a big-endian ELF file, kind code,
+    readonly, data or zero; [] when the section table is not in data."""
+    if headers(data) is None:
+        return []
+    wide = data[4] == 2
+    shoff, = struct.unpack('>Q', data[40:48]) if wide else struct.unpack('>I', data[32:36])
+    size, num, strndx = struct.unpack('>HHH', data[58:64] if wide else data[46:52])
+    if not shoff or strndx >= num or shoff + size * num > len(data):
+        return []
+    secs = [struct.unpack('>IIQQQQ', data[o:o + 40]) if wide else struct.unpack('>IIIIII', data[o:o + 24])
+            for o in range(shoff, shoff + size * num, size)]
+    names = data[secs[strndx][4]:secs[strndx][4] + secs[strndx][5]]
+    out = []
+    for n, t, flags, addr, off, length in secs:
+        if not flags & 2 or not length:      # SHF_ALLOC
+            continue
+        if not wide and addr >= 0x80000000:
+            addr |= 0xffffffff00000000
+        kind = 'zero' if t == 8 else 'code' if flags & 4 else 'data' if flags & 1 else 'readonly'
+        out.append((names[n:names.find(b'\0', n)].decode('latin-1'), kind, addr, None if t == 8 else off, length))
+    return out
 
 
 def _symbols(data, wide, shoff, shentsize, shnum):

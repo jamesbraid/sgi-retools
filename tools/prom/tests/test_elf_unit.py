@@ -11,7 +11,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze  # noqa: E402
-from prom.symbols import binary, units  # noqa: E402
+from prom.symbols import binary, code_document, source, units  # noqa: E402
 from test_bounds import NOP, T0, addiu, pop, push  # noqa: E402
 
 
@@ -47,6 +47,52 @@ class ElfHead(unittest.TestCase):
         an.segments[0].data = blob[:0x40] + struct.pack('>IIQQQQQQ', 1, 5, 0x100, 0xc000000011c00000, 0, 16, 16, 0x1000) + blob[0x78:0x100] + bytes(16)
         (unit, _), = units(an, True)
         self.assertIsNone(unit.code)
+
+
+def payload(table):
+    """A writable, executable ELF file as promkit unpacks one: three routines and a jump stub, then data and bss. With
+    table, section headers for .text, .rodata and .bss follow the loaded bytes."""
+    va = 0xc000000011c00000
+    head = 0x40 + 56
+    words = [*push(), *pop(), *push(), *pop(), *push(), *pop(), 0x00400008, NOP]      # ... jr v0
+    text = struct.pack('>%dI' % len(words), *words)
+    text += bytes(-(head + len(text)) % 16)
+    body = text + struct.pack('>4I', 0xc0000000, 0x11c00000, 0xc0000000, 0x11c00040)
+    size = head + len(body)
+    names = b'\0.text\0.rodata\0.bss\0.shstrtab\0'
+    shoff = size + len(names) if table else 0x100000
+    blob = (b'\x7fELF\x02\x02\x01' + bytes(9)
+            + struct.pack('>HHIQQQIHHHHHH', 2, 8, 1, va + head, 0x40, shoff, 0, 0x40, 56, 1, 0x40, 5, 4)
+            + struct.pack('>IIQQQQQQ', 1, 7, 0, va, va, size, size + 0x80, 0x1000) + body)
+    if table:
+        blob += names
+        for n, t, flags, at, length in ((0, 0, 0, 0, 0), (1, 1, 6, head, len(text)), (7, 1, 2, head + len(text), 16),
+                                        (15, 8, 3, size, 0x80), (20, 3, 0, 0, len(names))):
+            off = size if t == 3 else at
+            blob += struct.pack('>IIQQQQIIQQ', n, t, flags, va + at if flags else 0, off, length, 0, 0, 1, 0)
+    return blob, head, head + len(text)
+
+
+class ElfPayload(unittest.TestCase):
+    def regions(self, table):
+        blob, head, end = payload(table)
+        an = analyze(struct.pack('>%dI' % 27, *[*push(), *pop()] * 3, *[NOP] * 12))
+        an.segments[0].data = blob
+        doc, stats = code_document(an, 'x', source.Index().finish(), '')
+        last = doc['functions'][-1]
+        self.assertEqual(int(last['address']['address'], 16) + int(last['size'], 16) - 0xc000000011c00000, end)
+        got = [(r['kind'], r.get('name'), r['address'] - 0xc000000011c00000, r['length']) for r in stats[0]['kinds']]
+        return got, head, end, len(blob)
+
+    def test_without_section_headers_code_ends_after_the_last_stub_and_memory_past_the_file_is_bss(self):
+        got, head, end, size = self.regions(False)
+        self.assertEqual(got, [('data', None, 0, head), ('code', None, head, end - head),
+                               ('data', None, end, size - end), ('zero', 'bss', size, 0x80)])
+
+    def test_section_headers_give_the_regions_by_name(self):
+        got, head, end, _ = self.regions(True)
+        self.assertEqual(got, [('code', '.text', head, end - head), ('readonly', '.rodata', end, 16),
+                               ('zero', '.bss', end + 16, 0x80)])
 
 
 EXTRA = [*push(), *pop(), *push(), *pop(), *[NOP] * 4]       # enough returns for the unit to count as code

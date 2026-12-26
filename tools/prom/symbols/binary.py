@@ -10,7 +10,9 @@ MASK32 = 0xffffffff
 BAL_REACH = 1024        # words of a bal's target that may precede its return
 MAX_NOPS = 8            # zero words in a row that a routine may hold: more is padding between routines
 BAL_WINDOW = 8          # words either side of a bal that must decode for its target to count as a routine
-Unit = namedtuple('Unit', 'segment base data code entry', defaults=(None,))       # code: [(lo, hi)] byte offsets, or None for all of it; entry: byte offset a file's header names as where it starts running
+# code: [(lo, hi)] byte offsets, or None for all of it; entry: byte offset a file's header names as where it starts running;
+# limit: no routine runs past it; regions: an ELF file's own, replacing the analysis's; bss: the zero region after it
+Unit = namedtuple('Unit', 'segment base data code entry limit regions bss', defaults=(None, None, None, None))
 Func = namedtuple('Func', 'start size strings calls consts pos tail', defaults=(False,))
 
 
@@ -355,6 +357,8 @@ def analyse(img, starts):
     for n, s in enumerate(starts):
         cap = starts[n + 1] // 4 if n + 1 < len(starts) else len(words)
         a = s // 4
+        if img.unit.limit and s < img.unit.limit:
+            cap = min(cap, img.unit.limit // 4)
         b = _end_of(img, a, cap, sset)
         out.append(_scan(img, a, b))
     return out

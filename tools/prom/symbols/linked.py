@@ -59,7 +59,7 @@ def embedded(img):
         if head is None:
             continue
         entry, loads = head
-        for t, flags, off, va, size in loads:
+        for t, flags, off, va, size, _ in loads:
             rom = start + off
             if t == elf.PT_LOAD and flags & PF_X and size and rom + size <= img.size and not _in_place(img, rom, va):
                 hdr = (start, rom + entry - va) if off == 0 and 0 < entry - va < size else None

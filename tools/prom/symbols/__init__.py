@@ -25,7 +25,8 @@ def hexs(n):
 
 def units(an, alone=False):
     """[(binary.Unit, symtab)] for each code-looking part of each segment of an Analysis. A segment with
-    regions is laid out at the regions' addresses; an ELF payload at its program headers'. A map made alone
+    regions is laid out at the regions' addresses; an ELF payload at its program headers', its code what the
+    section headers mark executable, or without them what layout.text_end reads off the instructions. A map made alone
     takes the stretches of a flat segment that are compressed streams, ELF files or text as not code."""
     out = []
     for seg in an.segments:
@@ -37,10 +38,11 @@ def units(an, alone=False):
             loads, syms = parsed
             head, lead = elf.headers(data), elf.head_end(data)
             code = [p for p in head[1] if p[0] == elf.PT_LOAD and p[4]] if head else []
-            for n, (va, body, _) in enumerate(loads):
+            for n, (va, body, flags) in enumerate(loads):
                 entry = head[0] - va if head and head[0] - va in range(len(body)) else None
                 skip = lead if len(code) == len(loads) and code[n][2] == 0 else 0      # the file's own headers lead this load
-                out.append((binary.Unit(seg.name, va, body, [(skip, len(body))] if skip else None, entry), syms))
+                memsz = code[n][5] if len(code) == len(loads) else 0
+                out.append((elf_unit(seg.name, va, body, flags, memsz, skip, entry, elf.sections(data)), syms))
             continue
         code = [r for r in seg.regions if r['kind'] == 'code']
         if seg.regions and code:
@@ -54,6 +56,23 @@ def units(an, alone=False):
             continue
         out.append((binary.Unit(seg.name, seg.load, data, not_code(data) if alone else None), []))
     return out
+
+
+def elf_unit(segment, va, body, flags, memsz, skip, entry, sections):
+    """The binary.Unit of one loadable segment of an ELF payload."""
+    mine = [s for s in sections if va <= s[2] < va + max(memsz, len(body))]
+    if mine:
+        regions = [{'name': name, 'kind': kind, 'address': addr, 'offset': None if off is None else addr - va,
+                    'length': size, 'grade': 'established'} for name, kind, addr, off, size in mine]
+        spans = [(r['address'] - va, r['address'] - va + r['length']) for r in regions if r['kind'] == 'code']
+        return binary.Unit(segment, va, body, spans or [(0, 0)], entry, max((hi for _, hi in spans), default=None), regions)
+    bss = {'name': 'bss', 'kind': 'zero', 'address': va + len(body), 'offset': None, 'length': memsz - len(body)} if memsz > len(body) else None
+    if not flags & 1:       # not PF_X
+        return binary.Unit(segment, va, body, [(0, 0)], entry, bss=bss)
+    img = prepare(binary.Unit(segment, va, body, None))
+    limit = layout.text_end(img) if img else None
+    code = [(skip, limit or len(body))] if skip or limit else None
+    return binary.Unit(segment, va, body, code, entry, limit, None, bss)
 
 
 def not_code(data):
@@ -245,8 +264,11 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         memory += ram.ranges(img, funcs, refs, seg)
         home = next((x for x in an.segments if x.name == seg), None)
         at = 0 if home is not None and unit.data is home.data else home.data.find(unit.data) if home is not None and not home.regions else -1
-        if at >= 0:
+        if unit.regions:
+            stat['kinds'] = [dict(r, offset=None if r['offset'] is None else at + r['offset']) for r in unit.regions]
+        elif at >= 0:
             stat['kinds'] = layout.unit_regions(img, [(f.start, f.size) for f in funcs], [o for o, _ in img.vector_slots], at)
+            stat['kinds'] += [unit.bss] if unit.bss else []
         if facts is not None:
             found, used = evidence.analyse(img, [(f.start, f.size) for f in funcs], tails=[f.start for f in funcs if f.tail])
             span = data_span(an, img, seg, img.base + max(f.start + f.size for f in funcs))
