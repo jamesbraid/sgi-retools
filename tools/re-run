@@ -48,6 +48,7 @@
 #
 # --regaccess [OBJECT...] [--only GLOB]... [--out FILE] [-- GHIDRA-EXPORT OPTIONS] lists every device register
 # access of the objects, or of the workspace's ELF files in scope, with Ghidra: see tools/regaccess.py.
+# RE_WALK_JOBS=N walks N binaries at once; each takes up to 3 GB.
 #
 # --syscalls KERNEL... runs retools' syscall_table.py: the system call table of each linked
 # kernel as TSV on stdout. --syssgi KERNEL... runs syssgi_selectors.py: the syssgi()
@@ -123,18 +124,27 @@ if [ -n "$regaccess" ]; then
     export RE_NOTTY=1
     # shellcheck disable=SC2086
     "$self" --workspace "$workspace" -- python3 /opt/retools/tools/regaccess.py plan $planargs || exit $?
-    walk_list() {
+    # walk every RE_WALK_JOBS-th line of the list, starting at line $2
+    walk_shard() {
         total=$(wc -l < "$1"); n=0
         while IFS="$(printf '\t')" read -r path label sha options; do
-            n=$((n + 1)); printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
+            n=$((n + 1)); [ $((n % walk_jobs)) -eq "$2" ] || continue
+            printf 're-run: regaccess %d/%d %s\n' "$n" "$total" "$label" >&2
             rm -rf "$workspace/.cache/regaccess/xref/${path#root/}"
+            log=$workspace/.cache/regaccess/last.$2.log
             # a binary Ghidra cannot read is listed as failed by the merge
             # shellcheck disable=SC2086
             "$self" --workspace "$workspace" --ghidra-export "$path" --xref .cache/regaccess/xref \
-                --seeds ".cache/regaccess/seeds/$sha.tsv" $options $export_args </dev/null >/dev/null 2>"$workspace/.cache/regaccess/last.log" ||
-                tail -5 "$workspace/.cache/regaccess/last.log" >&2
+                --seeds ".cache/regaccess/seeds/$sha.tsv" $options $export_args </dev/null >/dev/null 2>"$log" ||
+                tail -5 "$log" >&2
         done < "$1"
     }
+    walk_list() {
+        shard=0
+        while [ "$shard" -lt "$walk_jobs" ]; do walk_shard "$1" "$shard" & shard=$((shard + 1)); done
+        wait
+    }
+    walk_jobs=${RE_WALK_JOBS:-1}
     export_args="$*"
     walk_list "$workspace/.cache/regaccess/plan.tsv"
     # a pointer passed between objects is known only once both are walked, and may then be passed on
