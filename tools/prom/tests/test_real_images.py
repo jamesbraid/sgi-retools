@@ -705,7 +705,7 @@ class RealWidths(unittest.TestCase):
 
     def test_a_64_bit_prom_has_long_arguments_and_results_unless_a_32_bit_value_is_shown_and_a_32_bit_one_has_none(self):
         got = self.counts(IO6_6156)
-        self.assertEqual((got['undefined4'], got['undefined8']), (309, 3653))
+        self.assertEqual((got['undefined4'], got['undefined8']), (309, 3042))       # pointers are void *
         self.assertNotIn('undefined8', self.counts(O2_418))
 
 
