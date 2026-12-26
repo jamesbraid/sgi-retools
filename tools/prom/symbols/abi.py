@@ -17,6 +17,11 @@ NOT_ARGS = frozenset(range(16, 24)) | {0, 26, 27, 28, 29, 30, 31}       # saved,
 MAX_ROUNDS = 40
 
 
+# The loads and stores, whose rs field is a memory address.
+MEMORY_OPS = frozenset({0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e,
+                        0x30, 0x31, 0x34, 0x35, 0x37, 0x38, 0x39, 0x3c, 0x3d, 0x3f})
+
+
 # What an instruction does with a register's width, for the 64-bit ABIs. The low 32 bits are all these read ...
 W32_SPECIAL = frozenset({0, 2, 3, 4, 6, 7, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23})
 # ... these read all 64 (doubleword arithmetic and shifts, jumps through the register) ...
@@ -353,6 +358,45 @@ class Routine:
         n = min(arity[self.start], len(regs))
         return self.flow_kinds(flow, {self.start: {regs[k]: 1 << k for k in range(n)}}, arity, regs, n)
 
+    def base_args(self, flow, regs):
+        """The argument indexes whose register is the base of a load or store while, on every path there, it still
+        holds its value on entry."""
+        def walk(i, live, found):
+            """(registers still unwritten after node i, after its annulled slot)"""
+            slot = live
+            for j in self._words(flow, i):
+                w = flow.words[j]
+                op, rs = w >> 26, (w >> 21) & 31
+                annulled = j == i + 1 and i in self.annulled
+                if op in MEMORY_OPS and live >> rs & 1:
+                    found.add(rs)
+                if annulled:
+                    slot = live & ~effect(w)[1]
+                else:
+                    live &= ~effect(w)[1]
+                    slot = live
+            call = self.nodes[i][2]
+            if call and call[0] == 'call':
+                live &= ~CLOBBER_MASK
+                slot = live
+            return live, slot
+        state, todo = {self.start: mask(*regs)}, [self.start]
+        while todo:
+            i = todo.pop()
+            live, slot = walk(i, state[i], set())
+            for n, (t, _) in enumerate(self.nodes[i][1]):
+                if t not in self.nodes:
+                    continue
+                new = slot if i in self.annulled and n == 0 else live       # a likely branch runs its slot when taken
+                new &= state.get(t, new)
+                if state.get(t) != new:
+                    state[t] = new
+                    todo.append(t)
+        found = set()
+        for i, live in state.items():
+            walk(i, live, found)
+        return [k for k, r in enumerate(regs) if r in found]
+
     def result_kinds(self, flow, node, arity, regs):
         """The use kinds of the value a call at node leaves in v0, followed to where v0 is rewritten."""
         out = set()
@@ -544,7 +588,7 @@ def analyse(img, entries, abi=None, tails=()):
         everything = Routine(flow, s, g.end, starts).liveness(arity, regs).get(s, 0) if spills else entry
         spilled = sorted(k for k in stored if not entry & bit(regs[k]) and k not in loaded)
         evidence = {
-            'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top,
+            'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top, 'arg_ptr': g.base_args(flow, regs),
             'spilled_only': spilled, 'home_address_taken': taken,
             'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))
                             or not spec['home'] and taken and spilled),

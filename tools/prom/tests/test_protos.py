@@ -167,7 +167,7 @@ class Widths(unittest.TestCase):
                 i_type(0x37, A1, T5, 0),                            # ld through a1: an address
                 i_type(0x3f, T4, A2, 0),                            # sd of a2: a doubleword
                 rtype(0x2a, T5, A3, 0), addiu(V0, T4, 1), *ret()]    # slt of a3 alone says nothing; the result is an addiu
-        self.assertEqual(self.derived(body, ['f'], 'f'), 'undefined4 f(undefined4 a0, undefined8 a1, undefined8 a2, undefined8 a3)')
+        self.assertEqual(self.derived(body, ['f'], 'f'), 'undefined4 f(undefined4 a0, void *a1, undefined8 a2, undefined8 a3)')
 
     def test_a_32_bit_store_or_shift_makes_an_int_and_a_doubleword_use_beside_it_makes_a_long(self):
         body = [('label', 'f'), addiu(T4, 0, 0x100), i_type(0x2b, T4, A0, 0), rtype(0, T5, 0, A1) | 4 << 6, i_type(0x2b, T4, A1, 4), rtype(0x2d, T5, A1, A1),
@@ -272,10 +272,25 @@ class Declarations(unittest.TestCase):
         ev, used = self.evidence([('label', 'f'), addiu(V0, A1, 1), *ret()])
         self.assertEqual(protos.derive('f', ev, used), ('undefined4 f(undefined4 a0, undefined4 a1)', None))
         ev, used = self.evidence([('label', 'f'), i_type(0x2b, A0, A1, 0), *ret()])
-        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(undefined4 a0, undefined4 a1)')
+        self.assertEqual(protos.derive('f', ev, used)[0], 'void f(void *a0, undefined4 a1)')
         ev['returns'] = 'unsure'
         self.assertIsNone(protos.derive('f', ev, used)[0])
-        self.assertEqual(protos.derive('f', ev, used, guess=True)[0], 'undefined4 f(undefined4 a0, undefined4 a1)')
+        self.assertEqual(protos.derive('f', ev, used, guess=True)[0], 'undefined4 f(void *a0, undefined4 a1)')
+
+    def test_an_argument_used_as_a_memory_base_is_a_pointer(self):
+        ev, _ = evidence([('label', 'f'), i_type(0x23, A0, T0, 0), *ret(i_type(0x2b, A1, T0, 4))], ['f'])
+        self.assertEqual(ev['f']['arg_ptr'], [0, 1])       # a load, and a store in the delay slot
+        # arithmetic first, a redefinition, and a pass to a call prove nothing
+        for body in ([addiu(A0, A0, 4), i_type(0x23, A0, T0, 0), *ret()],
+                     [rtype(0x21, T0, A0, A1), i_type(0x23, T0, V0, 0), *ret()],
+                     [move(A0, T1), i_type(0x23, A0, T0, 0), *ret()]):
+            ev, _ = evidence([('label', 'f'), *body], ['f'])
+            self.assertEqual(ev['f']['arg_ptr'], [], body)
+        ev, used = evidence([('label', 'f'), *push(), ('jal', 'g'), NOP, i_type(0x23, A0, T0, 0), *pop(),
+                             ('label', 'g'), addiu(V0, A0, 1), *ret()], ['f', 'g'])
+        self.assertEqual(ev['f']['arg_ptr'], [])           # the call may have changed a0
+        ev, used = evidence([('label', 'f'), i_type(0x23, A0, V0, 0), *ret()], ['f'])
+        self.assertEqual(protos.derive('f', ev['f'], used), ('undefined4 f(void *a0)', None))
 
     def test_a_routine_that_reads_a_frame_it_never_took_gets_no_prototype(self):
         ev, used = self.evidence([('label', 'f'), i_type(0x37, SP, T0, 0x138), *ret()])
