@@ -189,6 +189,16 @@ UNIT = Obj({
     "constants": Map(RE_CONST.pattern, CONSTANT, "constant name"),
 }, required=("unit", "prefix"))
 
+class Addition(Rule):
+    """An `add` entry: a whole item, or only `fields` to put into one the base has."""
+
+    def __init__(self, whole):
+        self.whole, self.fields = whole, Obj({"fields": FIELDS})
+
+    def check(self, v, path, errs):
+        (self.fields if isinstance(v, dict) and set(v) == {"fields"} else self.whole).check(v, path, errs)
+
+
 # A revision overlay: defs/<unit>.<rev>.toml. `import` defaults to <unit>.
 PATCH_PROPS = Obj({
     "grade": GRADE, "from": SOURCE, "cite": SOURCE, "doc": TEXT, "notes": TEXT, "title": TEXT,
@@ -204,8 +214,9 @@ OVERLAY = Obj({
     }),
     "patch": Map(r"^(registers|words|constants|enums)\.[\w]+(\.fields\.[\w]+)?(\.values\.[\w]+)?$", PATCH_PROPS, "patch path"),
     "add": Obj({
-        "spaces": UNIT.props["spaces"], "enums": UNIT.props["enums"], "registers": UNIT.props["registers"],
-        "words": UNIT.props["words"], "constants": UNIT.props["constants"],
+        "spaces": UNIT.props["spaces"], "enums": UNIT.props["enums"], "constants": UNIT.props["constants"],
+        "registers": Map(RE_REG.pattern, Addition(REGISTER), "register name"),
+        "words": Map(RE_WORD.pattern, Addition(WORD), "word name"),
     }),
     "remove": Arr(Str(minlen=1)),
 })

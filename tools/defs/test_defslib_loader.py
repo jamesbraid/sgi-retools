@@ -60,6 +60,17 @@ class LoaderTest(RepoTest):
         self.write("defs/uart.rev2.toml", '[add.registers.ctl]\noffset = 0\naccess = "r"\nwidth = 32\ngrade = "unknown"\n')
         self.errors_with("already exists")
 
+    def test_overlay_adds_fields_to_a_base_register(self):
+        self.write("defs/uart.rev2.toml", '[add.registers.ctl.fields.loop]\nbits = [31, 31]\ngrade = "unknown"\n')
+        repo = self.load()
+        self.assertEqual(repo.errors, [])
+        self.assertIn("loop", repo.units["uart_rev2"].model["registers"]["ctl"]["fields"])
+        self.assertNotIn("loop", repo.units["uart"].model["registers"]["ctl"]["fields"])
+
+    def test_overlay_add_of_existing_field_is_an_error(self):
+        self.write("defs/uart.rev2.toml", '[add.registers.ctl.fields.divisor]\nbits = [31, 31]\ngrade = "unknown"\n')
+        self.errors_with("fields.divisor already exists")
+
     def test_overlay_patch_of_missing_item_is_an_error(self):
         self.write("defs/uart.rev2.toml", '[patch."registers.nope"]\ngrade = "unknown"\n')
         self.errors_with("no such item")

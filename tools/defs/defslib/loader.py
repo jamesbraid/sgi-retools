@@ -112,9 +112,16 @@ def apply_overlay(base, ov, where, rev):
     for sect, nodes in ov.get("add", {}).items():
         dest = u.setdefault(sect, {})
         for n, v in nodes.items():
-            if n in dest:
+            if n not in dest:
+                dest[n] = v
+            elif sect in ("registers", "words") and set(v) == {"fields"}:
+                fields = dest[n].setdefault("fields", {})
+                for fn, field in v["fields"].items():
+                    if fn in fields:
+                        raise ValueError("%s: add.%s.%s.fields.%s already exists in the base; use patch" % (where, sect, n, fn))
+                    fields[fn] = field
+            else:
                 raise ValueError("%s: add.%s.%s already exists in the base; use patch" % (where, sect, n))
-            dest[n] = v
     return u
 
 

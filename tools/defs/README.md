@@ -175,6 +175,9 @@ says otherwise, and it does not inherit the base's old header path or old names.
 title = "UART, revision 2"
 [patch."registers.ctl.fields.divisor"]   # change properties of an item
 grade = "inferred"
+[add.registers.ctl.fields.loop]     # a table holding only `fields` adds them to a base register or word
+bits = [31, 31]
+grade = "inferred"
 [add.registers.irq_mask]            # add items (to change an existing one, patch it)
 offset = 0x18
 access = "rw"
