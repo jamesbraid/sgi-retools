@@ -31,7 +31,7 @@ class Words(unittest.TestCase):
             (0x1060000e, 'beq v1,zero,203c'),
             (0x4a000000, 'VMULF $v0,$v0,$v0[0]'),
             (0x4a00002e, None),                              # function 46 is unplaced
-            (0xc800207f, 'LQV $v0[0],-16(zero)'),
+            (0xc800207f, 'LQV $v0[0],2032(zero)'),
         ])
 
     def test_vice_bsp(self):

@@ -137,9 +137,9 @@ low7 = [6, 0]
 # element of a move is a byte offset: halfword index is element/2.
 move_element = [10, 7]
 ctl = { bits = [15, 11], names = "vector_control" }
-# Vector load (op 0x32) and store (op 0x3a). offset is signed and scaled by the type.
+# Vector load (op 0x32) and store (op 0x3a). offset is unsigned and scaled by the type.
 type = { bits = [15, 11], names = "load_store" }
-offset = { bits = [6, 0], signed = true, scale = "type.scale" }
+offset = { bits = [6, 0], scale = "type.scale" }
 
 [[variant.msp.insn]]
 match = { word = 0 }
