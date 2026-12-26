@@ -388,12 +388,38 @@ public final class ReBlockEval {
     private void seedGp(Function f) {
         Register gp = program.getRegister("gp");
         if (gp == null) return;
-        BigInteger value = seeds.gp;
+        BigInteger value = prologueGp(f);
+        if (value == null) value = seeds.gp;
         RegisterValue set = program.getProgramContext().getRegisterValue(gp, f.getEntryPoint());
         if (value == null && set != null && set.hasValue()) value = set.getUnsignedValue();
         if (value != null)
             write(new Varnode(gp.getAddress(), gp.getMinimumByteSize()),
                 new Val(true, false, mask(value.longValue(), gp.getMinimumByteSize()), -1, false, NONE), false);
+    }
+
+    // A local entry point skips the prologue that computes gp from t9, so it has the prologue's value.
+    private BigInteger prologueGp(Function f) {
+        Address start = f.getEntryPoint().getOffset() < 12 ? null : f.getEntryPoint().subtract(12);
+        if (start == null) return null;
+        Instruction lui = program.getListing().getInstructionAt(start);
+        Instruction add = lui == null ? null : lui.getNext();
+        Instruction sum = add == null ? null : add.getNext();
+        if (sum == null || !sets(lui, "lui") || !sets(add, "addiu") && !sets(add, "daddiu")
+            || !sets(sum, "addu") && !sets(sum, "daddu")) return null;
+        Register from = sum.getRegister(2);
+        if (from == null || !half(from, "t9") || lui.getScalar(1) == null || add.getScalar(2) == null) return null;
+        long gp = start.getOffset() + ((long) (int) (lui.getScalar(1).getUnsignedValue() << 16)) + add.getScalar(2).getSignedValue();
+        return BigInteger.valueOf((int) gp);
+    }
+
+    // the 32-bit forms of an instruction name the low half of a 64-bit register, such as gp_lo
+    private static boolean half(Register r, String name) {
+        return r.getName().equals(name) || r.getName().equals(name + "_lo");
+    }
+
+    private static boolean sets(Instruction in, String mnemonic) {
+        Register r = in.getRegister(0);
+        return in.getMnemonicString().equals(mnemonic) && r != null && half(r, "gp");
     }
 
     // PIC code computes its gp from t9, which a MIPS caller leaves holding the callee's address.
