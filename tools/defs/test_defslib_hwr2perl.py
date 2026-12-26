@@ -89,6 +89,53 @@ grade = "inferred"
 """
 
 
+BASE = """unit = "demo"
+prefix = "DM"
+from = "guide"
+
+[registers.control]
+offset = 0x0
+access = "rw"
+width = 64
+reset = 0x3
+reset_from = "guide"
+rsvd = 0xf0
+grade = "inferred"
+doc = "Hand-written."
+[registers.control.fields]
+start = { bits = [3, 2], grade = "inferred" }
+wide = { bits = [9, 6], grade = "inferred" }
+old = { bits = [12, 12], grade = "inferred" }
+"""
+
+
+class OverlayTest(unittest.TestCase):
+    def test_revision_applies_over_the_base(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        os.makedirs(os.path.join(tmp, "defs"))
+        os.makedirs(os.path.join(tmp, "src"))
+        base = os.path.join(tmp, "defs", "demo.toml")
+        with open(base, "w", encoding="utf-8") as f:
+            f.write(BASE)
+        table = shutil.copy(FIXTURE, os.path.join(tmp, "src"))
+        p = run(IMPORT, "--root", tmp, "--format", "hwr2perl", table, "--overlay", base, "--base", "0x1000",
+                "--output", os.path.join(tmp, "defs", "demo.b.toml"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("table field go_1_0 is start in the base", p.stderr)
+        repo = loader.load_repo(tmp)
+        self.assertEqual(repo.errors, [])
+        model = repo.units["demo_b"].model
+        self.assertEqual(modelcheck.check_unit(model, repo.settings), [])
+        control = model["registers"]["control"]
+        # count overlaps wide, which goes; old does not and stays
+        self.assertEqual(sorted(control["fields"]), ["count", "old", "start"])
+        self.assertEqual((control["reset"], control["rsvd"], control["doc"]), (0x53, 0, "Hand-written."))
+        self.assertRegex(control["fields"]["count"]["cite"], r"^src/demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
+        self.assertNotIn("cite", control["fields"]["start"])
+        self.assertEqual(model["registers"]["status"]["from"], "hwr2perl register table demo_01_mmrs.pm")
+
+
 class CompareTest(unittest.TestCase):
     def test_reports_each_kind_of_difference(self):
         tmp = tempfile.mkdtemp()

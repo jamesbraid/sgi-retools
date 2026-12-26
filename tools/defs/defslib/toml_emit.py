@@ -94,6 +94,45 @@ def _natural_stride(u, r):
     return 1 if sp and sp["unit"] == "reg" else r.get("width", 32) // 8
 
 
+def _item(out, path, x):
+    """One register or word table; one holding only `fields` gets no header of its own."""
+    if set(x) != {"fields"}:
+        out += ["", "[%s]" % path]
+    _scalars(x, "", out, skip=("fields", "tests"))
+    fl = x.get("fields", {})
+    simple = {f: v for f, v in fl.items() if set(v) <= {"bits", "grade", "from", "enum"}}
+    cplx = {f: v for f, v in fl.items() if f not in simple}
+    if simple:
+        out += ["", "[%s.fields]" % path]
+        for f, v in simple.items():
+            out.append("%s = %s" % (_key(f), _inline(v)))
+    for f, v in cplx.items():
+        out += ["", "[%s.fields.%s]" % (path, _key(f))]
+        _scalars(v, "", out, skip=("enums",))
+        if v.get("enums"):
+            out += ["", "[%s.fields.%s.enums]" % (path, _key(f))]
+            for lab, ev in v["enums"].items():
+                out.append("%s = %s" % (_key(lab), _inline(ev, "enum")))
+    for tt in x.get("tests", []):
+        out += ["", "[[%s.tests]]" % path]
+        _scalars(tt, "test", out)
+
+
+def emit_overlay(ov, header=""):
+    """A revision overlay from {import, remove[], patch{path: props}, add{sect: {name: item}}}."""
+    out = [header] if header else []
+    out.append("import = %s" % _s(ov["import"]))
+    if ov.get("remove"):
+        out.append("remove = %s" % _val("remove", ov["remove"]))
+    for path, props in ov.get("patch", {}).items():
+        out += ["", "[patch.%s]" % _key(path)]
+        _scalars(props, "", out)
+    for sect, nodes in ov.get("add", {}).items():
+        for n, x in nodes.items():
+            _item(out, "add.%s.%s" % (sect, _key(n)), x)
+    return "\n".join(out) + "\n"
+
+
 def emit_unit(u, header=""):
     t = trimmed(u)
     out = [header] if header else []
@@ -121,25 +160,7 @@ def emit_unit(u, header=""):
             out.append("%s = %s" % (_key(lab), _inline(ev, "enum")))
     for sect in ("registers", "words"):
         for n, x in t.get(sect, {}).items():
-            out += ["", "[%s.%s]" % (sect, _key(n))]
-            _scalars(x, "", out, skip=("fields", "tests"))
-            fl = x.get("fields", {})
-            simple = {f: v for f, v in fl.items() if set(v) <= {"bits", "grade", "from", "enum"}}
-            cplx = {f: v for f, v in fl.items() if f not in simple}
-            if simple:
-                out += ["", "[%s.%s.fields]" % (sect, _key(n))]
-                for f, v in simple.items():
-                    out.append("%s = %s" % (_key(f), _inline(v)))
-            for f, v in cplx.items():
-                out += ["", "[%s.%s.fields.%s]" % (sect, _key(n), _key(f))]
-                _scalars(v, "", out, skip=("enums",))
-                if v.get("enums"):
-                    out += ["", "[%s.%s.fields.%s.enums]" % (sect, _key(n), _key(f))]
-                    for lab, ev in v["enums"].items():
-                        out.append("%s = %s" % (_key(lab), _inline(ev, "enum")))
-            for tt in x.get("tests", []):
-                out += ["", "[[%s.%s.tests]]" % (sect, _key(n))]
-                _scalars(tt, "test", out)
+            _item(out, "%s.%s" % (sect, _key(n)), x)
     if t.get("constants"):
         out += ["", "[constants]"]
         for n, k in t["constants"].items():

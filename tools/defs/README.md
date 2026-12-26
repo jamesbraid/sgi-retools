@@ -557,6 +557,18 @@ What the data does and does not say:
   Two registers at one address are both kept and warned about; defs-check will report
   the overlap until one is removed or moved to its own space.
 
+For a chip revision, write a [revision overlay](#revision-overlays) instead of a whole unit:
+
+    defs-import --format hwr2perl chip_mmrs.pm --overlay devices/NAME/registers.toml \
+                --base ADDR --only REGEX --output devices/NAME/registers.REV.toml
+
+`--prefix` defaults to the base's. Registers are matched by name, then by address. New ones are
+added whole; matched ones get only what the table states differently: new or moved fields, reset
+bits, offset, width. The base keeps its names, prose and access. A base field whose bits the
+table gives to another field is removed; other fields and registers the table lacks are kept.
+Each such choice is warned about, and a difference in one element of a register array is left
+for a person.
+
 To check maps a repo already has:
 
     defs-compare --format hwr2perl chip_mmrs.pm --prefix PFX --only REGEX \
