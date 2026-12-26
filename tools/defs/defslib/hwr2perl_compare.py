@@ -1,5 +1,6 @@
 """Report how register maps differ from an hwr2perl table, as stable text."""
 import os
+import re
 import tomllib
 
 from . import hwr2perl, loader, schema
@@ -37,7 +38,11 @@ def _elements(u, base):
     for name, r in u["registers"].items():
         for i in range(r["count"]):
             n = "%s_%d" % (name, i) if r["count"] > 1 else name
-            out.append({"label": "%s.%s" % (u["unit"], n), "names": [n] + sorted("%s_%s" % (p, n) for p in prefixes),
+            names = [n] + sorted("%s_%s" % (p, n) for p in prefixes)
+            family = []
+            if r["count"] > 1:       # tables number elements their own way, so only the address picks one
+                names, family = [], [name] + ["%s_%s" % (p, name) for p in prefixes]
+            out.append({"label": "%s.%s" % (u["unit"], n), "names": names, "family": family,
                         "address": base + r["offset"] + i * r["stride"], "reg": r, "name": name,
                         "indexed": unit_size(u, r) != r["width"] // 8})
     return out
@@ -55,7 +60,7 @@ def _table_side(table, unit, prefix, stripped=None):
 
 
 def _match(table, repo):
-    """(pairs, table left, repo left): by name, then the rest by address."""
+    """(pairs, table left, repo left): by name, then by address. The flag says the names agree."""
     free = dict(enumerate(repo))
     by_name = {}
     for i, e in free.items():
@@ -76,7 +81,8 @@ def _match(table, repo):
     for t in rest:
         ids = by_address.get(t["address"])
         if ids:
-            pairs.append((t, free.pop(ids.pop(0)), False))
+            e = free.pop(ids.pop(0))
+            pairs.append((t, e, any(re.sub(r"_\d+$", "", n) in e["family"] for n in t["names"])))
         else:
             left.append(t)
     return sorted(pairs, key=lambda p: (p[0]["address"], p[0]["label"])), left, list(free.values())

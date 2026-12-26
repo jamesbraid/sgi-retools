@@ -13,6 +13,7 @@ from testkit import HERE  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "testdata", "hwr2perl", "demo_01_mmrs.pm")
 NO_RESET = os.path.join(HERE, "testdata", "hwr2perl", "noreset_01_mmrs.pm")
+ARRAY = os.path.join(HERE, "testdata", "hwr2perl", "array_01_mmrs.pm")
 IMPORT = os.path.join(HERE, "defs-import")
 
 
@@ -156,6 +157,38 @@ class OverlayTest(unittest.TestCase):
         self.assertRegex(control["fields"]["count"]["cite"], r"^src/demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
         self.assertNotIn("cite", control["fields"]["start"])
         self.assertEqual(model["registers"]["status"]["from"], "hwr2perl register table demo_01_mmrs.pm")
+
+
+ARRAY_BASE = """unit = "demo"
+prefix = "DM"
+
+[registers.detail]
+offset = 0x0
+access = "r"
+width = 64
+count = 2
+stride = 0x80
+grade = "inferred"
+[registers.detail.fields]
+value = { bits = [15, 0], grade = "inferred" }
+"""
+
+
+class ArrayTest(unittest.TestCase):
+    def test_elements_match_by_address_not_number(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        base = os.path.join(tmp, "registers.toml")
+        with open(base, "w", encoding="utf-8") as f:
+            f.write(ARRAY_BASE)
+        p = run(os.path.join(HERE, "defs-compare"), "--format", "hwr2perl", ARRAY, "--prefix", "DM",
+                "--registers", base + "@0x1000")
+        for line in ("matched 2", "only in table: 1\n  0x1100 DM_DETAIL_3", "only in repo: 0",
+                     "address differs: 0", "name differs: 0"):
+            self.assertIn(line, p.stdout, p.stderr)
+        p = run(IMPORT, "--format", "hwr2perl", ARRAY, "--overlay", base, "--prefix", "DM", "--base", "0x1000")
+        self.assertIn("1 registers added, 0 given new fields, 0 patches, 0 removals, 1 warnings", p.stderr)  # the empty reset column
+        self.assertIn("[add.registers.detail_3]", p.stdout)
 
 
 class CompareTest(unittest.TestCase):

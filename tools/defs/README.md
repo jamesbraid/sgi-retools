@@ -587,6 +587,10 @@ the prefix, then by address. The report lists registers missing on either side a
 differences in address, field bits and reset value, comparing only reset bits the table
 states. Exit status is 1 when something differs.
 
+Both the overlay and the compare match a repo array (`count`, `stride`) element by element on
+address alone, since tables often number from 1. An element's name counts as agreeing when it is
+the array's name plus a number.
+
 ## Adopting it in CI
 
 Copy `forgejo-workflow.yml` to `.forgejo/workflows/re-check.yml`. The job runs on
