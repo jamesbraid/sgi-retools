@@ -81,6 +81,10 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(repo.errors, [])
         model = repo.units["demo"].model
         self.assertEqual(model["registers"]["control"]["offset"], 0)
+        self.assertEqual(model["prefix"], "DEMO")        # --prefix only strips names
+        p = run(IMPORT, "--format", "hwr2perl", FIXTURE, "--unit", "demo", "--macro-prefix", "DEMO_A")
+        self.assertIn('prefix = "DEMO_A"', p.stdout, p.stderr)
+        self.assertIn("[registers.dm_control]", p.stdout)
         problems = modelcheck.check_unit(model, repo.settings)
         self.assertEqual(problems, ["demo.status.bit: overlaps field low"])
 

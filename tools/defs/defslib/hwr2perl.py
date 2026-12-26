@@ -151,7 +151,7 @@ def _width(address, top, addresses):
     return 64
 
 
-def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
+def to_unit(table, unit, prefix=None, base=0, only=None, grade="established", macro_prefix=None):
     """(unit dict in the registers.toml schema, warnings)."""
     warnings = []
     warn = warnings.append
@@ -232,7 +232,7 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
             warn("%s: same address 0x%x as %s" % (r.name, r.address, at[out["offset"]]))
         at.setdefault(out["offset"], r.name)
         registers[name] = out
-    return {"unit": unit, "prefix": prefix or unit.upper(), "from": source, "registers": registers}, warnings
+    return {"unit": unit, "prefix": macro_prefix or unit.upper(), "from": source, "registers": registers}, warnings
 
 
 def _layout(reg):

@@ -3,8 +3,8 @@
 
     defs-import [--root DIR] [--config defs.toml] [--layout current|old] [--out DIR] [--from TEXT]
                 [--space-unit NAME ...] [--unit-name HEADER=UNIT ...] [--force] [--dry-run]
-    defs-import --format hwr2perl FILE.pm [--unit NAME] [--prefix PFX] [--base ADDR]
-                [--only REGEX] [--grade GRADE] [--output FILE] [--force]
+    defs-import --format hwr2perl FILE.pm [--unit NAME] [--prefix PFX] [--macro-prefix PFX]
+                [--base ADDR] [--only REGEX] [--grade GRADE] [--output FILE] [--force]
     defs-import --format hwr2perl FILE.pm --overlay BASE.toml [--prefix PFX] [--base ADDR] ...
 
 Reads the repo's old defs.toml and every header it lists; writes devices/<unit>/registers.toml,
@@ -45,7 +45,7 @@ def import_table(args):
             summary = "%d registers added, %d given new fields, %d patches, %d removals" % (
                 sum("offset" in r for r in added), sum("offset" not in r for r in added), len(ov["patch"]), len(ov["remove"]))
         else:
-            u, warnings = hwr2perl.to_unit(table, unit, args.prefix, args.base, args.only, args.grade)
+            u, warnings = hwr2perl.to_unit(table, unit, args.prefix, args.base, args.only, args.grade, args.macro_prefix)
             text = toml_emit.emit_unit(normalize(u), header)
             summary = "%d registers, %d fields" % (len(u["registers"]),
                                                    sum(len(r.get("fields", {})) for r in u["registers"].values()))
@@ -78,15 +78,16 @@ def main(argv=None):
     ap.add_argument("file", nargs="?", help="the table to import (with --format hwr2perl)")
     ap.add_argument("--format", choices=("headers", "hwr2perl"), default="headers", help="what to import (default: headers)")
     ap.add_argument("--unit", help="hwr2perl: unit name (default: the file name without _mmrs)")
-    ap.add_argument("--prefix", help="hwr2perl: macro prefix, stripped from register names that start with it")
+    ap.add_argument("--prefix", help="hwr2perl: strip this prefix from table register names (with --overlay, default the base's)")
+    ap.add_argument("--macro-prefix", help="hwr2perl: macro prefix of a new unit (default: the unit name)")
     ap.add_argument("--base", type=lambda v: int(v, 0), default=0, help="hwr2perl: address to subtract from every register")
     ap.add_argument("--only", metavar="REGEX", help="hwr2perl: import only registers whose table name matches")
     ap.add_argument("--grade", default="established", help="hwr2perl: grade for every register and field")
     ap.add_argument("--output", metavar="FILE", help="hwr2perl: write here instead of stdout")
     ap.add_argument("--overlay", metavar="BASE", help="hwr2perl: write a revision overlay of this unit file")
     args = ap.parse_args(argv)
-    if args.overlay and (not args.file or args.unit):
-        ap.error("--overlay goes with a FILE and takes its unit name from BASE")
+    if args.overlay and (not args.file or args.unit or args.macro_prefix):
+        ap.error("--overlay goes with a FILE and takes its unit name and macro prefix from BASE")
     if (args.format == "hwr2perl") != bool(args.file):
         ap.error("a FILE goes with --format hwr2perl")
     if args.file:

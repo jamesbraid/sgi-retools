@@ -534,10 +534,11 @@ SGI's support tools carry register tables written by a generator called hwr2perl
 Perl file per chip (`<chip>_mmrs.pm`). This turns one into a registers.toml without
 running any Perl:
 
-    defs-import --format hwr2perl chip_mmrs.pm --unit NAME --prefix PFX --base ADDR \
-                --only REGEX --output devices/NAME/registers.toml
+    defs-import --format hwr2perl chip_mmrs.pm --unit NAME --prefix PFX --macro-prefix MPFX \
+                --base ADDR --only REGEX --output devices/NAME/registers.toml
 
-`--prefix` is stripped from register names that start with it, `--base` turns table
+`--prefix` is stripped from register names that start with it and `--macro-prefix` (default: the
+unit name in capitals) is the unit's prefix for generated macros. `--base` turns table
 addresses into offsets and `--only` picks one block out of a chip. Every register cites
 the file, as its path from `--root` (default: the current directory), and its sha256. Raise `[checks] address_bits` and `max_reg_offset` if offsets
 are large.
@@ -569,7 +570,8 @@ For a chip revision, write a [revision overlay](#revision-overlays) instead of a
     defs-import --format hwr2perl chip_mmrs.pm --overlay devices/NAME/registers.toml \
                 --base ADDR --only REGEX --output devices/NAME/registers.REV.toml
 
-`--prefix` defaults to the base's. Registers are matched by name, then by address. New ones are
+`--prefix` defaults to the base's, and the macro prefix always comes from the base. Registers are
+matched by name, then by address. New ones are
 added whole; matched ones get only what the table states differently: new or moved fields, reset
 bits, offset, width. The base keeps its names, prose and access. A base field whose bits the
 table gives to another field is removed; other fields and registers the table lacks are kept.
