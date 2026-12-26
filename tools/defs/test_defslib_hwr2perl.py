@@ -29,12 +29,17 @@ class ImportTest(unittest.TestCase):
         r = u["registers"]["control"]
         self.assertEqual((r["offset"], r["width"], r["access"], r["reset"], r["rsvd"]),
                          (0x1000, 64, "unknown", 0x50, 0xffffffffffffff03))
-        self.assertEqual(r["fields"]["count"], {"bits": [7, 4], "grade": "established",
-                                                "doc": 'Entries "in use" (0-15); see below)'})
+        self.assertEqual(r["fields"]["count"], {"bits": [7, 4], "grade": "established"})
         self.assertEqual(r["fields"]["go_1_0"]["bits"], [3, 2])
         self.assertIn("field go_1_0 mode 0x02", r["notes"])
         self.assertIn("bits 0xc (flag 0)", r["notes"])
         self.assertRegex(r["cite"], r"demo_01_mmrs\.pm sha256 [0-9a-f]{64}$")
+
+    def test_table_text_is_not_written(self):
+        p = run(IMPORT, "--format", "hwr2perl", FIXTURE)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for text in ("doc =", "in use", "Fault"):
+            self.assertNotIn(text, p.stdout)
 
     def test_table_with_no_nonzero_reset_writes_none(self):
         u, warnings = hwr2perl.to_unit(hwr2perl.parse(NO_RESET), "demo")

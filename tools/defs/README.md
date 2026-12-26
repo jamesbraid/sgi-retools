@@ -542,6 +542,9 @@ addresses into offsets and `--only` picks one block out of a chip. Every registe
 the file, as its path from `--root` (default: the current directory), and its sha256. Raise `[checks] address_bits` and `max_reg_offset` if offsets
 are large.
 
+The table's register NOTE and field DESCRIPTION text belongs to SGI and must not be carried
+into our repositories, so no `doc` is written. Do not copy it over by hand.
+
 What the data does and does not say:
 
 - Mode: the column's meaning is not defined by the tool that reads the tables, and the

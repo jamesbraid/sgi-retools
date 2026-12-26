@@ -3,7 +3,8 @@
     %<id>_flds = ( "NAME" => [ index, pos, len, mask, mode, flag, reset, "description" ], ... );
     %<id>_def  = ( NAME => "..", ADDRESS => n, NOTE => "..", RESET => n, FIELDS => \\%<id>_flds );
 
-The Perl is parsed as data and never run. Anything the data does not settle is
+The Perl is parsed as data and never run. The NOTE and description text is
+SGI's and is never written out. Anything the data does not settle is
 kept raw in `notes` or left unknown, and everything changed on the way is warned about.
 """
 import hashlib
@@ -20,14 +21,14 @@ RESERVED = re.compile(r"^(rsvd|reserved|unused)_?\d*$", re.I)
 
 
 class Field:
-    def __init__(self, name, pos, length, bitmask, mode, flag, reset, doc):
+    def __init__(self, name, pos, length, bitmask, mode, flag, reset):
         self.name, self.pos, self.length, self.mask = name, pos, length, bitmask
-        self.mode, self.flag, self.reset, self.doc = mode, flag, reset, doc
+        self.mode, self.flag, self.reset = mode, flag, reset
 
 
 class Register:
-    def __init__(self, name, address, doc, reset, fields):
-        self.name, self.address, self.doc, self.reset, self.fields = name, address, doc, reset, fields
+    def __init__(self, name, address, reset, fields):
+        self.name, self.address, self.reset, self.fields = name, address, reset, fields
 
     @property
     def reset_bits(self):
@@ -102,8 +103,8 @@ def parse(path, root="."):
             continue
         d = dict(pairs)
         try:
-            fields = [Field(k, v[1], v[2], v[3], v[4], v[5], v[6], v[7]) for k, v in hashes[d["FIELDS"]]]
-            registers.append(Register(d["NAME"], d["ADDRESS"], d["NOTE"], d["RESET"], fields))
+            fields = [Field(k, v[1], v[2], v[3], v[4], v[5], v[6]) for k, v in hashes[d["FIELDS"]]]
+            registers.append(Register(d["NAME"], d["ADDRESS"], d["RESET"], fields))
         except (KeyError, IndexError) as e:
             raise ValueError("%s: %%%s is incomplete: %s" % (path, name, e)) from None
     if not registers:
@@ -169,8 +170,6 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
         top = max((f.mask.bit_length() for f in r.fields if not RESERVED.match(f.name)), default=0)
         width = _width(r.address, top, addresses)
         out = {"offset": r.address - base, "access": "unknown", "width": width, "grade": grade, "cite": cite}
-        if r.doc:
-            out["doc"] = r.doc
         fields, spans, reserved, notes, repaired = {}, {}, 0, [], set()
         for f in r.fields:
             where = "%s.%s" % (r.name, f.name)
@@ -191,8 +190,6 @@ def to_unit(table, unit, prefix=None, base=0, only=None, grade="established"):
             spans[name] = mask(bits[0] - bits[1] + 1) << bits[1]
             if bits != [f.pos + f.length - 1, f.pos]:
                 repaired.add(name)
-            if f.doc:
-                fields[name]["doc"] = f.doc
             if f.mode:
                 notes.append("field %s mode 0x%02x" % (name, f.mode))
         # A field whose own numbers disagreed gives way; otherwise the data cannot say which is wrong.
