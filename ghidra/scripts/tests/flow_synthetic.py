@@ -285,6 +285,8 @@ def build():
     im.addu(GP, GP, 25)
     im.function(LOCAL + 12)
     im.sw(ZERO, GP, 0x34, None, rec=False)
+    im.jal(ACCESS)                                         # an accessor given an address nobody knows
+    im.nop()
     im.ret()
     im.at(POOL)
     im.word(DEVICE + 0x200)
@@ -330,7 +332,8 @@ WANT = [(None, 4, '0x0', 'inferred', 'mapping regs+0x64'),
         (DEVICE + 0x400, 4, 'load@0x%x' % (PARTIAL + 4), 'established', 'absolute'),
         (None, 4, '0x0', 'inferred', 'unplaced regs'),
         (None, 4, '0x0', 'inferred', 'unplaced regs'),
-        (DEVICE + 0x334, 4, '0x0', 'inferred', 'absolute')]
+        (DEVICE + 0x334, 4, '0x0', 'inferred', 'absolute'),
+        (None, 4, '?', 'inferred', 'unplaced unknown')]
 IOCTLS = [('0x123', 'handled'), ('0x124', 'handled'), ('0x130', 'boundary'), ('0x6d670002', 'sent'), ('0x6f640000', 'constant'),
           ('0x6f640001', 'constant')]
 # the stream's stores: value, then position, the pointer's furthest step and the displacement

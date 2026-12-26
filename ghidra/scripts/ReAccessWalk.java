@@ -292,7 +292,11 @@ public final class ReAccessWalk {
                     ReBlockEval.Val at = eval.register("a" + rule[1]);
                     String stored = rule[2].equals("-") || op.equals("load") ? "" : value(eval.register("a" + rule[2]));
                     boolean narrow = program.getAddressFactory().getDefaultAddressSpace().getSize() == 32;
-                    for (String[] place : placesAt(eval.firstArgument(site.getOffset(), Integer.parseInt(rule[1])), at)) {
+                    List<String[]> named = placesAt(eval.firstArgument(site.getOffset(), Integer.parseInt(rule[1])), at);
+                    // an accessor reaches hardware even where the walk cannot say which
+                    if (named.isEmpty() && !at.known && at.choices == null)
+                        named.add(new String[] {"0", "unplaced", "unknown"});
+                    for (String[] place : named) {
                         // a register holds a kernel address sign-extended; a load's address does not
                         if (narrow && !place[1].startsWith("mapping")) place[0] = Long.toString(Long.parseLong(place[0]) & 0xffffffffL);
                         Access x = record(site, at, place, Integer.parseInt(rule[4]), op, null, stored, new ArrayList<>());
