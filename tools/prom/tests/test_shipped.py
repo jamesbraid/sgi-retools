@@ -17,7 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze, build, cli  # noqa: E402
 from prom.schema import validate  # noqa: E402
-from prom.symbols import code_document, elf, shipped, source  # noqa: E402
+from prom import elf  # noqa: E402
+from prom.symbols import code_document, shipped, source  # noqa: E402
 from test_symbols import BASE, C, NOP, Asm, S, addiu, i_type, lui, ori  # noqa: E402
 
 FILL = [ori(8, 8, k) for k in range(1, 24)]

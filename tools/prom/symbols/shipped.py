@@ -4,7 +4,7 @@ named only when exactly one body in the image and one name among the files have 
 import hashlib
 from collections import defaultdict
 
-from . import elf
+from .. import elf
 
 MIN_WORDS = 10          # shorter bodies are the same in unrelated routines
 CONFIDENCE = 85

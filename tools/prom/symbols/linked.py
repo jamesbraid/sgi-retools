@@ -4,7 +4,7 @@ one, calls carry the link address, so they land in no unit; they all land on rou
 address is subtracted. Nothing is declared per image."""
 from collections import Counter, namedtuple
 
-from . import elf
+from .. import elf
 
 
 M28 = 0x0fffffff

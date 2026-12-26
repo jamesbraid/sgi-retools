@@ -41,7 +41,7 @@ def compressed_elf(seg):
     """The ELF file a gzip stream inside the segment inflates to, as a segment of its own at its load address: a payload
     from 6.142 on keeps the file compressed, where earlier images hold it as is. Empty when the segment holds none."""
     from ..payloads import extents
-    from ..symbols import elf
+    from .. import elf
     out = []
     for at, length in extents.gzip_streams(seg.data):
         body = zlib.decompressobj(31).decompress(seg.data[at:at + length])

@@ -17,7 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from prom import analyze, cli  # noqa: E402
 from prom.schema import validate  # noqa: E402
-from prom.symbols import binary, code_document, elf, source  # noqa: E402
+from prom import elf  # noqa: E402
+from prom.symbols import binary, code_document, source  # noqa: E402
 
 BASE = 0xbfc00000
 V0, A0, A1, SP, RA = 2, 4, 5, 29, 31

@@ -6,7 +6,8 @@ import re
 import sys
 
 from . import abi as evidence
-from . import binary, corrections, elf, layout, linked, match, ram, regions, source
+from .. import elf
+from . import binary, corrections, layout, linked, match, ram, regions, source
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}

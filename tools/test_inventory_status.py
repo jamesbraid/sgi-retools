@@ -675,6 +675,11 @@ class ToolDigest(unittest.TestCase):
             self.assertIn(want, labels)
         self.assertFalse({'inventory_io.py', 'inventory_grade.py'} & labels)
 
+    def test_unpacking_an_image_does_not_key_on_the_symbol_naming(self):
+        labels = {lab for lab, _p in common.tool_files(self.repo, {})}
+        self.assertIn('prom/elf.py', labels)
+        self.assertEqual([x for x in sorted(labels) if x.startswith('prom/symbols/')], [])
+
     def test_the_toolchain_names_objdump_dwarfdump_and_pyelftools(self):
         real = common.tool_version
         common.tool_version = lambda argv: 'v1 ' + os.path.basename(argv[0])

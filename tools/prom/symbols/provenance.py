@@ -3,7 +3,7 @@ symbol table or the image's own strings already carry: then it is a working labe
 of match is written."""
 import re
 
-from . import elf
+from .. import elf
 
 SOURCE, SYMBOL, STRING = 'source-identifier', 'symbol', 'image-string'
 _RUN = re.compile(rb'[\x20-\x7e\t\n\r]{4,}')
