@@ -38,7 +38,7 @@ jobs:
       - name: Run the host-interface microcode reader tests
         run: python3 tools/gr4/test_hq_ucode_disasm.py
       - name: Run the inventory tests
-        run: python3 tools/test_inventory.py
+        run: python3 tools/test_inventory.py && python3 tools/test_replay.py
       - name: Run the inventory checklist and status tests
         run: python3 tools/test_inventory_status.py
       - name: Run the inventory table row tests

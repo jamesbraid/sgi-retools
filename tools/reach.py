@@ -35,6 +35,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inventory as inv  # noqa: E402
+import _replay  # noqa: E402
 import inventory_io  # noqa: E402
 from _layout import Layout  # noqa: E402
 from inventory_common import num, read_checklist_meta  # noqa: E402
@@ -63,11 +64,11 @@ CLEAN = ('sp', 's', 'heap', 'obj')
 MAY = ('indirect', 'external', 'pointer')
 UNKNOWN = 'top'
 
-_meet = inv.meet
+_meet = _replay.meet
 
 
 def meet(a, b):
-    """inventory.meet, plus: two addresses that are both inside non-device objects stay one."""
+    """_replay.meet, plus: two addresses that are both inside non-device objects stay one."""
     v = _meet(a, b)
     if v is None and a and b:
         if a[0] in CLEAN and b[0] in CLEAN:
@@ -75,7 +76,7 @@ def meet(a, b):
     return v
 
 
-inv.meet = meet
+_replay.meet = meet
 
 
 class Node:
@@ -93,8 +94,8 @@ class Node:
         self.facts.setdefault(cls, why)
 
 
-class Reach(inv.Unit):
-    """inventory's register replay, also recording what each routine dereferences and calls."""
+class Reach(_replay.Replay):
+    """The register replay, also recording what each routine dereferences and calls."""
 
     def __init__(self, model, cfg, images, ranges, ioctls):
         super().__init__(model, cfg, images)

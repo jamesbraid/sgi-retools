@@ -49,6 +49,7 @@ import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import inventory_io  # noqa: E402
+from _rules import Rules, cond_ok, packet_header, packet_rule  # noqa: E402
 
 UNCACHED = ((0xffffffffa0000000, 0xffffffffc0000000), (0xa0000000, 0xc0000000), (0x9000000000000000, 0x9800000000000000))
 WORK = '.cache/regaccess'
@@ -198,13 +199,12 @@ class Names:
                 note = d.get('label', 'stride window') + (' +%d' % part if part else '')
                 return [(dict(row, decoder=note), d['to_window'], index)]
             if d['type'] == 'port-field' and offset == num(d['offset']) and row['access'] == 'w':
-                import inventory as inv
                 out, f = [(row, window, offset)], d['field']
                 for v in row['value'].split('|'):
                     if not v.startswith('0x'):
                         continue
                     word = int(v, 16) >> 32 if row['width'] == 8 else int(v, 16) & 0xffffffff
-                    if all(inv.cond_ok(c, word) for c in d['when']):
+                    if all(cond_ok(c, word) for c in d['when']):
                         out.append((dict(row, decoder=d.get('label', 'port field')), d['to_window'],
                                     (word >> f.get('shift', 0)) & num(f['mask'])))
                 return out
@@ -251,15 +251,14 @@ class Names:
 
     def token_rows(self, label, path, sha, functions, words, graphs):
         """The command tokens one binary stores, judged by the inventory's own sink rules."""
-        import inventory as inv
         sinks = [s for s in self.sinks if matches(s.get('binaries'), (label, path))]
         if not sinks:
             return []
 
-        class Sink(inv.Unit):
+        class Sink(Rules):
             def __init__(self, names):
                 self.m = types.SimpleNamespace(sinks=sinks, family=lambda w: next(
-                    (f for f in names.families if all(inv.cond_ok(c, w) for c in f['when'])), None))
+                    (f for f in names.families if all(cond_ok(c, w) for c in f['when'])), None))
                 self.img, self.fname, self.mode, self.recording = {'label': label}, '', 'record', True
                 self.touch = set()
 
@@ -299,9 +298,7 @@ class Names:
     def packet_rows(self, cursors, label, sha, functions, ids):
         """Register rows from the command-packet headers of the walk's stored-through pointers, judged by the
         inventory's own stream rules."""
-        import inventory as inv
-
-        class Stream(inv.Unit):
+        class Stream(Rules):
             def __init__(self):
                 self.img, self.sites, self.found = {'label': label}, collections.Counter(), []
                 self.pk_cands, self.pk_pos, self.pk_end = [], collections.defaultdict(set), {}
@@ -311,7 +308,7 @@ class Names:
                 self.found.append((win, off, addr))
 
         unit, headers = Stream(), {}
-        rules = [r for r in (inv.packet_rule(r, self.cfg) for r in self.packets)
+        rules = [r for r in (packet_rule(r, self.cfg) for r in self.packets)
                  if matches(r['binaries'], ids)]
         for s in cursors:
             name = functions.get(s['function'], {}).get('name', '')
@@ -329,7 +326,7 @@ class Names:
                         any(re.fullmatch(f, name) for f in rule['exclude']) or \
                         rule['max_disp'] is not None and abs(disp) > rule['max_disp']:
                     continue
-                header = inv.packet_header(rule, word)
+                header = packet_header(rule, word)
                 if header is not None:
                     site = int(s['site'], 16)
                     headers[site] = (s['function'], name, s['site'], hex(word), rule['label'])
