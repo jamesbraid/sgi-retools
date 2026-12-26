@@ -13,6 +13,8 @@ comment, and so is the name provenance of an item that differs from its unit's. 
 RegisterAccessInfo members of the same names do. A register-indexed space has no byte offset: its register
 is the plain index and _STRIDE counts indices; FIELD does not need the REG anchor, so fields are unchanged.
 A header is refused while any name in the unit is still imported-unchecked.
+A unit may set bases (name = node offset) for registers beyond the enumerator range: each is emitted relative
+to the highest base at or below it, and the base is the macro <P>_<NAME>_BASE.
 """
 import re
 
@@ -54,7 +56,7 @@ def unchecked(m):
             if name_source(m, node if node.get("name_source") else parent)[0] == "imported-unchecked"]
 
 
-def gen_qemu(m, src, board, name, include=None):
+def gen_qemu(m, src, board, name, include=None, bases=None):
     bad = unchecked(m)
     if bad:
         raise GenError("%s: %d name(s) are imported-unchecked, so no QEMU header is written; give them a name_source: %s%s"
@@ -92,17 +94,35 @@ def gen_qemu(m, src, board, name, include=None):
             for lab, ev in enum_values(m, f).items():
                 put("#define %s_%s_%s %d" % (reg, fn.upper(), lab.upper(), ev["value"]), tail(ev))
 
-    for n, r in m["registers"].items():
+    bases = sorted((v, k) for k, v in (bases or {}).items())
+
+    def base_of(r):
+        if r["space"] and m["spaces"][r["space"]]["unit"] == "reg":
+            return (0, "")
+        return max((b for b in bases if b[0] <= r["offset"]), default=(0, ""))
+
+    if bases:
+        out.append("")
+        for value, b in bases:
+            out.append("#define %s_%s_BASE %s" % (P, b, lit(value, True)))
+    current = (0, "")
+    for n, r in sorted(m["registers"].items(), key=lambda kv: base_of(kv[1])):
         reg = "%s_%s" % (P, n.upper())
         in_regs = r["space"] and m["spaces"][r["space"]]["unit"] == "reg"
         wide = r["width"] == 64
-        if not in_regs and r["offset"] + max(r["count"] - 1, 0) * r["stride"] > MAX_OFFSET:
-            raise GenError("%s: register %s lies beyond 0x%x" % (m["unit"], n, MAX_OFFSET))
+        base = base_of(r)
+        offset = r["offset"] - base[0]
+        if not in_regs and offset + max(r["count"] - 1, 0) * r["stride"] > MAX_OFFSET:
+            raise GenError("%s: register %s lies beyond 0x%x of its base" % (m["unit"], n, MAX_OFFSET))
         out.append("")
+        if base != current:
+            current = base
+            out.extend(wrap_comment("Offsets from here are relative to %s_%s_BASE." % (P, base[1])))
+            out.append("")
         if in_regs:
             put("#define %s_INDEX %d" % (reg, r["offset"]), tail(r))
         else:
-            put("%s(%s, 0x%x)" % (WIDE[r["width"]], reg, r["offset"]), tail(r))
+            put("%s(%s, 0x%x)" % (WIDE[r["width"]], reg, offset), tail(r))
         if r["count"] > 1:
             out.append("#define %s_COUNT %d" % (reg, r["count"]))
             out.append("#define %s_STRIDE %s" % (reg, r["stride"] if in_regs else "0x%x" % r["stride"]))
@@ -148,7 +168,8 @@ def render_qemu(repo, models):
             continue
         try:
             files["%s/%s/%s.h" % (repo.layout.gen_root(), QEMU_DIR, name)] = gen_qemu(
-                models[name], repo.units[name].path, ucfg.get("board", cfg.get("board")), ucfg.get("name"), cfg.get("include"))
+                models[name], repo.units[name].path, ucfg.get("board", cfg.get("board")), ucfg.get("name"), cfg.get("include"),
+                ucfg.get("bases"))
         except GenError as e:
             errors.append(str(e))
     return files, errors

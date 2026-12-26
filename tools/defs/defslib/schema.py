@@ -238,7 +238,8 @@ CHECK = Obj({
                 }),
                 "qemu": Obj({
                     "board": Str(RE_PREFIX.pattern), "include": Str(minlen=1),
-                    "units": Map(RE_UNIT.pattern, Obj({"name": Str(RE_PREFIX.pattern), "board": Str(RE_PREFIX.pattern)}), "unit name"),
+                    "units": Map(RE_UNIT.pattern, Obj({"name": Str(RE_PREFIX.pattern), "board": Str(RE_PREFIX.pattern),
+                                                "bases": Map(RE_PREFIX.pattern, UINT, "base name")}), "unit name"),
                 }, required=("units",))}),
     "checks": Obj({"address_bits": Int(1), "max_reg_offset": UINT}),
     "banned": Obj({

@@ -125,6 +125,15 @@ class QemuTest(RepoTest):
         _files, errors = gen.render(loader.load_repo(self.root))
         self.assertTrue(any("status, status.rx_ready" in e for e in errors), errors)
 
+    def test_offsets_are_relative_to_the_unit_bases(self):
+        self.enable()
+        self.edit("defs/check.toml", 'name = "UART0"', 'name = "UART0"\nbases = { LOW = 0x10, HIGH = 0x700000000 }')
+        self.edit("defs/uart.toml", "offset = 0x14\n", "offset = 0x700000014\n")
+        text = self.render()["gen/qemu/uart.h"]
+        self.assertIn("#define TEST_UART0_HIGH_BASE 0x700000000ull\n", text)
+        self.assertIn("REG32(TEST_UART0_CTL, 0x0)", text)
+        self.assertRegex(text, r"relative to TEST_UART0_HIGH_BASE. \*/\n\nREG32\(TEST_UART0_STATUS, 0x14\)")
+
     def test_a_name_defined_twice_is_refused(self):
         self.enable()
         reg = '[registers.%s]\noffset = %s\naccess = "r"\nwidth = 32\ngrade = "inferred"\n\n[registers.%s.fields]\n%s = { bits = [0, 0], grade = "inferred" }\n\n'

@@ -454,6 +454,15 @@ are unchanged, as `FIELD` expands to `R_<reg>_<field>_*` and does not need the `
 The generator will not write a header for a unit while a name in it is still `imported-unchecked`; the error
 lists the names (`defs-names unchecked` lists them all). Give the unit or register a `name_source` first.
 
+Register offsets become enumerators, so they must fit 31 bits. A unit with registers further out names base
+addresses; each register is emitted relative to the highest base at or below it, under a comment naming the
+base, and the base is its own `#define <P>_<NAME>_BASE`:
+
+```toml
+[gen.qemu.units.hub]
+bases = { MMR = 0x100000000 }   # optional: node offsets
+```
+
 The generator refuses a name defined twice in one header (`FIELD` expands to `R_<reg>_<field>_SHIFT`, so
 register `a` with field `b_c` collides with register `a_b` with field `c`). `defs-names dups REPO...` makes
 the same check across the generated headers of several repositories. `defs-check --build` compiles each
