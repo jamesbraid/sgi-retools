@@ -170,6 +170,9 @@ class Preparing(unittest.TestCase):
             f.write(data)
             f.flush()
             lines = regaccess.elf_seeds(data, None, f.name)
+            sizes = {}
+            regaccess.elf_seeds(data, {'group': {'string_names': 'f'}, 'data': data}, f.name, sizes)
+        self.assertEqual(sizes['f'], 8)
         self.assertEqual(lines, [('hi16', '.text', '0', 'g', '4'), ('function', '.text', '0', 'f'), ('fill', '.text')])
 
     def test_a_pointer_passed_between_objects_is_seeded_and_walked_again(self):
@@ -193,6 +196,13 @@ class Preparing(unittest.TestCase):
                 self.assertEqual(f.read(), 'argument\t\\Qcallee\\E\ta0\tregs\t16\n')
             with open(os.path.join(root, regaccess.WORK, 'rewalk.tsv')) as f:
                 self.assertEqual(f.read().split('\t')[1], 'x.a(b.o)')
+
+
+class Fragments(unittest.TestCase):
+    def test_an_unnamed_function_inside_a_named_ones_size_takes_its_name(self):
+        functions = {e: {'name': n} for e, n in (('0x100', 'ioctl'), ('0x180', ''), ('0x200', ''), ('0x300', 'g'))}
+        regaccess.name_fragments(functions, {'ioctl': 0x100})
+        self.assertEqual([f['name'] for f in functions.values()], ['ioctl', 'ioctl', '', 'g'])
 
 
 class Seeds(unittest.TestCase):

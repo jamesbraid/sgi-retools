@@ -362,11 +362,12 @@ def tsv(path):
         return list(csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE))
 
 
-def rows_of(directory, label, sha, names, path=None, callers=None):
+def rows_of(directory, label, sha, names, path=None, callers=None, sizes=None):
     """(device access rows, counts) of one binary's xref tables."""
     counts = collections.Counter()
     functions = {f['entry']: f for f in tsv(os.path.join(directory, 'functions.tsv'))}
     counts['unaddressed'] = sum(int(f['unplaced']) for f in functions.values())
+    name_fragments(functions, sizes or {})
     out, cursors, ids = [], [], (label, path or label)
     words, graphs, names.stored = collections.defaultdict(list), {}, []
     for s in tsv(os.path.join(directory, 'sites.tsv')):
@@ -453,20 +454,49 @@ def plan(a, root):
                 data = obj.read()
             sha, options = hashlib.sha256(data).hexdigest(), walk_options(rules, path)
             fw = img and img.get('fw')
+            sizes = {}
             if fw:
                 options = ('%s --flat --load %#x' % (options, fw['load'])).strip()
                 extra = [('function', '-', str(x)) for x in sorted(inv.firmware_entries(fw['arch'], data, fw['load']))]
             elif data[:4] == b'\x7fELF':
-                extra = elf_seeds(data, img, os.path.join(root, path))
+                extra = elf_seeds(data, img, os.path.join(root, path), sizes)
             else:
                 extra = []
             f.write('%s\t%s\t%s\t%s\n' % (path, label, sha, options))
             write_seeds(root, label, path[len('root/'):] if path.startswith('root/') else path, sha,
                         None if fw else linked_gp(data), extra)
+            write_sizes(root, sha, sizes)
     return 0
 
 
-def elf_seeds(data, img, path):
+def write_sizes(root, sha, sizes):
+    """One binary's function sizes by name, which the merge needs to name what Ghidra splits off."""
+    os.makedirs(os.path.join(root, WORK, 'sizes'), exist_ok=True)
+    with open(os.path.join(root, WORK, 'sizes', sha + '.tsv'), 'w', encoding='utf-8') as f:
+        f.writelines('%s\t%d\n' % x for x in sorted(sizes.items()) if x[1])
+
+
+def read_sizes(root, sha):
+    path = os.path.join(root, WORK, 'sizes', sha + '.tsv')
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding='utf-8') as f:
+        return {name: int(size) for name, size in (line.rstrip('\n').split('\t') for line in f)}
+
+
+def name_fragments(functions, sizes):
+    """Name each unnamed function inside the size of the named one before it: Ghidra ends a function at a jr
+    it cannot follow and makes the switch cases functions of their own."""
+    owner, end = '', 0
+    for entry, f in sorted(functions.items(), key=lambda x: int(x[0], 16)):
+        at = int(entry, 16)
+        if f['name']:
+            owner, end = f['name'], at + sizes.get(f['name'], 0)
+        elif at < end:
+            f['name'] = owner
+
+
+def elf_seeds(data, img, path, sizes=None):
     """Seed lines that make Ghidra see an ELF as the inventory does: its functions, the rest of its code,
     and the address halves it leaves unrelocated."""
     from elftools.elf.elffile import ELFFile
@@ -488,12 +518,21 @@ def elf_seeds(data, img, path):
             if name:
                 out.append(('hi16', sec.name[len('.rela'):], str(r['r_offset']), name, str(r['r_addend'])))
     functions, _ = inv.functions_of(img or {'group': {}, 'data': data}, inv.elf_of(data), path)
-    for name, (section, address, *_) in sorted(functions.items(), key=lambda kv: (kv[1][0], kv[1][1] or 0, kv[0])):
+    for name, (section, address, size, *_) in sorted(functions.items(), key=lambda kv: (kv[1][0], kv[1][1] or 0, kv[0])):
         sec = elf.get_section_by_name(section) if section else None
         if address is None or sec is None or not sec['sh_flags'] & 4:
             continue
+        if sizes is not None:
+            sizes[name] = size
         out.append(('function', section, str(address - sec['sh_addr']), name) if relocatable else
                    ('function', '-', str(address), name))
+    # a group may name functions without addresses; the symbol tables still give their extents
+    for sec in elf.iter_sections():
+        if sizes is None or sec['sh_type'] not in ('SHT_SYMTAB', 'SHT_DYNSYM'):
+            continue
+        for s in sec.iter_symbols():
+            if s['st_info']['type'] == 'STT_FUNC' and s['st_size'] and not sizes.get(s.name):
+                sizes[s.name] = s['st_size']
     # a linked kernel's one RWE segment makes Ghidra take its data for code, so name the code sections
     out.append(('fill',) + tuple(sec.name for sec in elf.iter_sections() if sec['sh_flags'] & 4))
     return out
@@ -663,7 +702,8 @@ def merge(a, root):
         if not os.path.isfile(os.path.join(d, 'sites.tsv')):
             failed.append(label)
             continue
-        got, c = rows_of(d, label, sha, names, path[len('root/'):] if path.startswith('root/') else path, callers)
+        got, c = rows_of(d, label, sha, names, path[len('root/'):] if path.startswith('root/') else path, callers,
+                         read_sizes(root, sha))
         rows += got
         counts.update(c)
     rows.sort(key=lambda r: (r['binary'], int(r['function'], 16), int(r['site'], 16), r.get('window', ''),
