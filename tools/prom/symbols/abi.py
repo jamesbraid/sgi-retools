@@ -22,6 +22,11 @@ MEMORY_OPS = frozenset({0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x
                         0x30, 0x31, 0x34, 0x35, 0x37, 0x38, 0x39, 0x3c, 0x3d, 0x3f})
 
 
+# Bytes a plain load or store moves (the partial ones, lwl and its kin, are left out), and the pointer each makes.
+ACCESS = {0x20: 1, 0x24: 1, 0x28: 1, 0x21: 2, 0x25: 2, 0x29: 2, 0x23: 4, 0x27: 4, 0x2b: 4, 0x37: 8, 0x3f: 8}
+ELEMENTS = {1: 'unsigned char', 2: 'unsigned short', 4: 'unsigned int', 8: 'unsigned long long'}
+
+
 # What an instruction does with a register's width, for the 64-bit ABIs. The low 32 bits are all these read ...
 W32_SPECIAL = frozenset({0, 2, 3, 4, 6, 7, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23})
 # ... these read all 64 (doubleword arithmetic and shifts, jumps through the register) ...
@@ -65,7 +70,7 @@ def produces_int(w):
     """True when the instruction w leaves a sign-extended 32-bit value in its target register."""
     op, rs, f = w >> 26, (w >> 21) & 31, w & 63
     if op == 0:
-        return f in INT_SPECIAL
+        return f in INT_SPECIAL or f in (0x21, 0x25, 0x2d) and rs == 0 == (w >> 16) & 31     # move zero
     if op == 0xd:
         return rs == 0              # a small constant; ori on another register may not stay 32 bits
     if op in (0x10, 0x11):
@@ -367,9 +372,12 @@ class Routine:
         n = min(arity[self.start], len(regs))
         return self.flow_kinds(flow, {self.start: {regs[k]: 1 << k for k in range(n)}}, arity, regs, n)
 
-    def base_args(self, flow, regs):
-        """The argument indexes whose register is the base of a load or store while, on every path there, it still
-        holds its value on entry."""
+    def base_args(self, flow, regs, arity):
+        """{argument index: element type or None} of the registers that are the base of a load or store while, on every
+        path there, they still hold their value on entry. The element is one scalar's type when every such access is at
+        offset 0 with one width and the value is used for nothing else."""
+        seen = defaultdict(set)     # register: (width, offset) of its accesses, or 'other' for a use that says more
+
         def walk(i, live, found):
             """(registers still unwritten after node i, after its annulled slot)"""
             slot = live
@@ -379,12 +387,23 @@ class Routine:
                 annulled = j == i + 1 and i in self.annulled
                 if op in MEMORY_OPS and live >> rs & 1:
                     found.add(rs)
+                    seen[rs].add((ACCESS.get(op), _simm(w)))
+                compare = op in (1, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or op == 0 and w & 63 in (0x2a, 0x2b)
+                used = effect(w)[0] & live & ~(bit(rs) if op in MEMORY_OPS else 0)
+                if used and not compare:
+                    for r in regs:
+                        if used >> r & 1:
+                            seen[r].add('other')
                 if annulled:
                     slot = live & ~effect(w)[1]
                 else:
                     live &= ~effect(w)[1]
                     slot = live
             call = self.nodes[i][2]
+            if call:
+                for r in regs[:arity.get(call[1], 0)]:
+                    if live >> r & 1:
+                        seen[r].add('other')
             if call and call[0] == 'call':
                 live &= ~CLOBBER_MASK
                 slot = live
@@ -404,7 +423,16 @@ class Routine:
         found = set()
         for i, live in state.items():
             walk(i, live, found)
-        return [k for k, r in enumerate(regs) if r in found]
+        def element(uses):
+            widths = {u[0] for u in uses if u != 'other'}
+            alone = 'other' not in uses and all(u[1] == 0 for u in uses) and len(widths) == 1
+            return ELEMENTS.get(next(iter(widths))) if alone else None
+        return {k: element(seen[r]) for k, r in enumerate(regs) if r in found}
+
+    def only_saves(self, flow, r):
+        """True when every instruction that reads register r stores it: a register save, as setjmp's, takes no argument."""
+        reads = [flow.words[j] for i in self.nodes for j in self._words(flow, i) if effect(flow.words[j])[0] & bit(r)]
+        return all(w >> 26 in (0x2b, 0x3f) and (w >> 16) & 31 == r != (w >> 21) & 31 for w in reads)
 
     def result_kinds(self, flow, node, arity, regs):
         """The use kinds of the value a call at node leaves in v0, followed to where v0 is rewritten."""
@@ -625,14 +653,16 @@ def analyse(img, entries, abi=None, tails=()):
     for s, g in graphs.items():
         top, stored, loaded, taken, spills = stack[s]
         entry = wanted[s]
+        bases = g.base_args(flow, regs, arity)
         everything = Routine(flow, s, g.end, starts).liveness(arity, regs).get(s, 0) if spills else entry
         spilled = sorted(k for k in stored if not entry & bit(regs[k]) and k not in loaded)
         evidence = {
-            'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top, 'arg_ptr': g.base_args(flow, regs),
+            'args': highest(everything, regs), 'args_used': arity[s], 'stack_args': top, 'arg_ptr': sorted(bases), 'arg_elem': bases,
             'spilled_only': spilled, 'home_address_taken': taken,
             'varargs': bool(spec['home'] and (2 in spilled and 3 in spilled and taken or {1, 2, 3} <= set(spilled))
                             or not spec['home'] and taken and spilled),
-            'other_regs': sorted(x for x in range(1, 26) if entry & bit(x) and x not in regs and x not in NOT_ARGS),
+            'other_regs': sorted(x for x in range(1, 26) if entry & bit(x) and x not in regs and x not in NOT_ARGS
+                                 and not g.only_saves(flow, x)),
             'callers': callers[s], 'callers_read_v0': readers[0][s], 'callers_read_v1': readers[1][s], 'indirect_calls': g.indirect, 'unresolved': g.opaque,
             'frame': frames[s], 'fragment': s in fragment, 'never_returns': s not in back, 'jal_reads_v0': direct.get(s, 0),
         }

@@ -444,7 +444,8 @@ def derive(name, ev, abi, guess=False):
     n = ev['args_used'] + ev['stack_args'] if ev['args_used'] == len(evidence.ABIS[abi]['regs']) else ev['args_used']
     n = max(n, 1) if ev['varargs'] else n      # a variadic declaration needs a named first parameter
     ints = ev.get('arg_int')        # a 64-bit unit: an argument is int only where the instructions show a 32-bit value
-    params = ['void *a%d' % k if k in ev.get('arg_ptr', ()) else
+    elems = ev.get('arg_elem', {})
+    params = ['%s *a%d' % (elems.get(k) or 'void', k) if k in ev.get('arg_ptr', ()) else
               '%s a%d' % (_word(ints is None or k < len(ints) and ints[k]), k) for k in range(n)] + (['...'] if ev['varargs'] else [])
     ret = 'void' if ev['returns'] == 'void' else _word(ev.get('ret_int', True))
     return '%s %s(%s)' % (ret, name, ', '.join(params) or 'void'), None
