@@ -75,7 +75,8 @@ pub fn types_spec(facts: &Facts, pairs: &BTreeSet<u64>, n64: bool) -> Value {
         .collect();
     json!({
         "headers": facts.types.as_deref().filter(|t| declares_something(t)).map(|_| vec!["types.h"]).unwrap_or_default(),
-        "globals": facts.data.iter().map(|d| json!({"address": d.address.address, "type": d.ty, "name": d.name})).collect::<Vec<_>>(),
+        // Ghidra's `code` returns one byte, which cuts an n64 result; a call through `void *` keeps the register.
+        "globals": facts.data.iter().map(|d| json!({"address": d.address.address, "type": if n64 { d.ty.replace("code *", "void *") } else { d.ty.clone() }, "name": d.name})).collect::<Vec<_>>(),
         "prototypes": prototypes,
     })
 }
@@ -744,6 +745,14 @@ mod tests {
         assert_eq!(types_spec(&facts, &BTreeSet::new(), false)["prototypes"][0]["prototype"], "int a(void)");
         facts.types = Some("typedef int x;".into());
         assert_eq!(types_spec(&facts, &BTreeSet::new(), false)["headers"], json!(["types.h"]));
+    }
+
+    #[test]
+    fn an_n64_call_through_a_table_of_code_pointers_keeps_its_whole_result() {
+        let datum = crate::facts::Datum { address: crate::facts::Address { address: "0x1000".into() }, ty: "code *[13]".into(), name: "table".into(), size: None };
+        let facts = Facts { data: vec![datum], ..Facts::default() };
+        assert_eq!(types_spec(&facts, &BTreeSet::new(), true)["globals"][0]["type"], "void *[13]");
+        assert_eq!(types_spec(&facts, &BTreeSet::new(), false)["globals"][0]["type"], "code *[13]");
     }
 
     #[test]
