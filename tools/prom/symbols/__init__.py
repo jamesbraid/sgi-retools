@@ -234,9 +234,12 @@ def built_entries(img, funcs):
         if to is None or to % 4 or to < (img.vectors or 0):      # a slot of the vector table is no routine
             return
         k = bisect(starts, to) - 1
-        if k < 0 or not starts[k] < to < spans[k][1] or not binary.is_insn(words[to // 4]):
+        # a routine holding words that are no instruction is data read as code
+        if k < 0 or not starts[k] < to < spans[k][1] or not all(map(binary.is_insn, words[starts[k] // 4:spans[k][1] // 4])):
             return
         last = to // 4 - 1
+        if _transfers(words[last]):      # a delay slot is no entry
+            return
         while last > 1 and not words[last]:
             last -= 1
         if (ends(words[last]) or ends(words[last - 1])) and not _dispatches(words, starts[k] // 4, spans[k][1] // 4):

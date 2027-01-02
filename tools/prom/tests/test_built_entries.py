@@ -39,6 +39,14 @@ class BuiltEntries(unittest.TestCase):
         img.vectors = at['end']
         self.assertEqual(built_entries(img, [binary.Func(0, at['end'], (), [], (), 0, False)]), set())
 
+    def test_an_address_in_a_run_of_data_is_no_entry(self):
+        got, _ = self.entries(self.body([('b', 'end'), NOP, 0xffffffff], [('la', A1, 'next')]))
+        self.assertEqual(got, set())
+
+    def test_a_delay_slot_is_no_entry(self):
+        got, _ = self.entries(self.body([('b', 'end')], [('la', A1, 'next')]))
+        self.assertEqual(got, set())
+
 
 if __name__ == '__main__':
     unittest.main()
