@@ -609,6 +609,8 @@ fn privileged(uc: &mut Unicorn<()>, pc: u64, fp_moves: bool, little: bool) -> Op
     let w = order(little, bytes);
     let register = |n: u32| uc.reg_read(GPR[(n & 31) as usize]).unwrap_or(0);
     match (w >> 26, w >> 21 & 31) {
+        // a coprocessor register read into $zero changes nothing
+        (16, 0) | (17, 0..=2) if w >> 16 & 31 == 0 => None,
         // mfc0 of Random or Count, which change by themselves
         (16, 0) if matches!(w >> 11 & 31, 1 | 9) => Some((w & !(31 << 16), 0)),
         // mtc0, dmtc0
@@ -1402,6 +1404,13 @@ mod tests {
         // move t0,ra; li t9,0xa1001000; jalr t9; jr t0
         let t = run(&[0x03e0_4025, 0x3c19_a100, 0x3739_1000, 0x0320_f809, NOP, 0x0100_0008, NOP], 0);
         assert_eq!(t.calls.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["helper"]);
+    }
+
+    #[test]
+    fn a_coprocessor_read_into_zero_leaves_nothing_to_compare() {
+        // mtc1 a0,$f12; dmfc1 zero,$f6; mfc0 zero,Count
+        let code = [0x4484_6000, 0x4420_3000, 0x4000_4800, JR_RA, NOP];
+        assert_eq!(run(&code, 5).privileged, [(0x4480_6000, 5)]);
     }
 
     #[test]
