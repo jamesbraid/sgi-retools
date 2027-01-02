@@ -10,7 +10,7 @@ anyhow = "1"
 object = { version = "0.36", default-features = false, features = ["archive", "read", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-syn = { version = "2", features = ["full"] }
+syn = { version = "2", features = ["full", "visit"] }
 quote = "1"
 unicorn-engine = { git = "https://github.com/jamesbraid/unicorn", rev = "69fca4da572f047e4cd9e4fc2c73cab88a092718", default-features = false, features = ["arch_mips"] }
 

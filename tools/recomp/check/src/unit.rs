@@ -110,6 +110,127 @@ pub fn disagreements<'a>(units: &[&'a Unit]) -> Vec<Option<&'a str>> {
         .collect()
 }
 
+/// A register Ghidra shows a call leaving (`extraout_a2`) that reaches a store, a device access or the result. The
+/// unit starts it at zero, so what the original does with it is lost; passed on as an argument it is junk both ways.
+pub fn left_by_call(text: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use syn::visit::Visit;
+    #[derive(Default)]
+    struct Names(Vec<String>);
+    impl Visit<'_> for Names {
+        fn visit_expr_path(&mut self, p: &syn::ExprPath) {
+            if let Some(id) = p.path.get_ident() {
+                self.0.push(id.to_string());
+            }
+        }
+        // what a routine returns is its own, whatever it was handed
+        fn visit_expr_call(&mut self, c: &syn::ExprCall) {
+            self.visit_expr(&c.func);
+            let last = |e: &syn::Expr| match e {
+                syn::Expr::Path(p) => p.path.segments.last().map(|s| s.ident.to_string()),
+                _ => None,
+            };
+            if last(&c.func).is_some_and(|n| n.ends_with("_volatile") || n == "transmute") {
+                c.args.iter().for_each(|a| self.visit_expr(a));
+            }
+        }
+    }
+    // a local holds a call's leftover from where it is copied until it is given something else; loops are not
+    // followed, and each arm of a branch starts from what held before it
+    #[derive(Default)]
+    struct Flow {
+        tainted: HashMap<String, String>,
+        found: Option<String>,
+    }
+    impl Flow {
+        fn source(&self, e: &syn::Expr) -> Option<String> {
+            let mut n = Names::default();
+            n.visit_expr(e);
+            n.0.into_iter().find_map(|n| if n.starts_with("extraout_") { Some(n) } else { self.tainted.get(&n).cloned() })
+        }
+        fn sink(&mut self, e: &syn::Expr) {
+            self.found = self.found.take().or_else(|| self.source(e));
+        }
+        fn assign(&mut self, to: String, from: &syn::Expr) {
+            match self.source(from) {
+                Some(s) if !to.starts_with("extraout_") => self.tainted.insert(to, s),
+                _ => self.tainted.remove(&to),
+            };
+        }
+        /// One arm of a branch, run from what held `before` it, adding what holds after it to `after`.
+        fn arm(&mut self, before: &HashMap<String, String>, after: &mut HashMap<String, String>, arm: impl FnOnce(&mut Self)) {
+            self.tainted = before.clone();
+            arm(self);
+            after.extend(std::mem::take(&mut self.tainted));
+        }
+    }
+    impl Visit<'_> for Flow {
+        fn visit_local(&mut self, l: &syn::Local) {
+            syn::visit::visit_local(self, l);
+            let pat = match &l.pat {
+                syn::Pat::Type(t) => &*t.pat,
+                p => p,
+            };
+            if let (syn::Pat::Ident(id), Some(init)) = (pat, &l.init) {
+                self.assign(id.ident.to_string(), &init.expr);
+            }
+        }
+        fn visit_expr(&mut self, e: &syn::Expr) {
+            if self.found.is_some() {
+                return;
+            }
+            match e {
+                syn::Expr::Assign(a) => match &*a.left {
+                    syn::Expr::Path(p) if p.path.get_ident().is_some() => {
+                        self.visit_expr(&a.right);
+                        self.assign(p.path.get_ident().unwrap().to_string(), &a.right);
+                    }
+                    _ => {
+                        self.sink(e);
+                        syn::visit::visit_expr(self, e);
+                    }
+                },
+                syn::Expr::Return(r) => {
+                    if let Some(v) = &r.expr {
+                        self.sink(v);
+                    }
+                    syn::visit::visit_expr(self, e);
+                }
+                syn::Expr::Call(c) if matches!(&*c.func, syn::Expr::Path(p) if p.path.segments.last().is_some_and(|s| s.ident.to_string().ends_with("_volatile"))) => {
+                    self.sink(e);
+                    syn::visit::visit_expr(self, e);
+                }
+                syn::Expr::If(i) => {
+                    self.visit_expr(&i.cond);
+                    let (before, mut after) = (self.tainted.clone(), HashMap::new());
+                    self.arm(&before, &mut after, |f| f.visit_block(&i.then_branch));
+                    self.arm(&before, &mut after, |f| i.else_branch.iter().for_each(|(_, e)| f.visit_expr(e)));
+                    self.tainted = after;
+                }
+                syn::Expr::Match(m) => {
+                    self.visit_expr(&m.expr);
+                    let (before, mut after) = (self.tainted.clone(), HashMap::new());
+                    m.arms.iter().for_each(|a| self.arm(&before, &mut after, |f| f.visit_arm(a)));
+                    self.tainted = after;
+                }
+                _ => syn::visit::visit_expr(self, e),
+            }
+        }
+    }
+    let file = syn::parse_file(text).ok()?;
+    let function = file.items.iter().find_map(|i| match i {
+        syn::Item::Fn(f) => Some(f),
+        _ => None,
+    })?;
+    let mut flow = Flow::default();
+    flow.visit_block(&function.block);
+    // a routine without a result ends in a statement, which is no value
+    if let (syn::ReturnType::Type(..), Some(syn::Stmt::Expr(tail, None))) = (&function.sig.output, function.block.stmts.last()) {
+        flow.sink(tail);
+    }
+    flow.found
+}
+
 /// `#![feature]` lines and `let ref mut` are all the Rust in a unit that syn needs no help with.
 pub fn parse(text: &str, abi: Abi) -> Result<Unit> {
     let file = syn::parse_file(text).context("unit does not parse")?;
@@ -184,6 +305,25 @@ mod tests {
         let unit = parse(text, Abi::N64).unwrap();
         assert_eq!(unit.externs["node"].synthetic_return(Abi::N64, 0x1234_8001), 0xffff_ffff_ffff_8001);
         assert_eq!(unit.externs["byte"].synthetic_return(Abi::N64, 0xf234_80ff), 0xff);
+    }
+
+    #[test]
+    fn a_register_a_call_leaves_is_wrong_in_a_store_and_junk_as_an_argument() {
+        let unit = |body: &str| format!("extern \"C\" {{ fn f(); fn g(a: i64); }}\n#[no_mangle]\npub unsafe extern \"C\" fn h(p: *mut i64) -> i64 {{\n    let mut extraout_a2: i64 = 0;\n    let mut a2: i64 = 0;\n    f();\n    a2 = extraout_a2;\n    {body}\n}}\n");
+        // IP27's 0xc00000001fc04bd0 stores what it was handed after a call that leaves a0-a3 alone
+        assert_eq!(left_by_call(&unit("::core::ptr::write_volatile(p, a2 + 1);\n    0")).as_deref(), Some("extraout_a2"));
+        assert_eq!(left_by_call(&unit("*p = a2;\n    0")).as_deref(), Some("extraout_a2"));
+        assert_eq!(left_by_call(&unit("a2")).as_deref(), Some("extraout_a2"));
+        assert_eq!(left_by_call(&unit("g(a2);\n    0")), None);
+        // IP27's 0xc00000001fc2a220 stores what a routine returns after handing it the leftovers
+        assert_eq!(left_by_call(&unit("*p = g(a2) as i64;\n    0")), None);
+        // Octane's 0x9fc02c04 used its a1 as a pointer before a loop copies the leftover in for the next call
+        let before = "extern \"C\" { fn g(a: i64); }\n#[no_mangle]\npub unsafe extern \"C\" fn h(mut a1: i64) {\n    let extraout_a1: i64 = 0;\n    let mut p: *mut u8 = a1 as *mut u8;\n    ::core::ptr::read_volatile(p);\n    g(a1);\n    a1 = extraout_a1;\n    a1 = 4;\n    ::core::ptr::write_volatile(p, a1 as u8);\n    while a1 != 0 {\n        g(a1);\n        a1 = extraout_a1;\n    }\n}\n";
+        assert_eq!(left_by_call(before), None);
+        // IP27's 0xc000000011c01010 gets a length one way and counts it the other, where a3 is still its own
+        let arms = |after: &str| format!("extern \"C\" {{ fn f(); }}\n#[no_mangle]\npub unsafe extern \"C\" fn h(p: *mut u8, mut a3: i64, c: bool) {{\n    let extraout_a3: i64 = 0;\n    if c {{\n        f();\n        a3 = extraout_a3;\n    }} else {{\n        ::core::ptr::read_volatile(p.wrapping_offset(a3 as isize));\n    }}\n    {after}\n}}\n");
+        assert_eq!(left_by_call(&arms("")), None);
+        assert_eq!(left_by_call(&arms("::core::ptr::write_volatile(p, a3 as u8);")).as_deref(), Some("extraout_a3"));
     }
 
     #[test]

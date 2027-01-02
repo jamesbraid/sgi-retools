@@ -303,6 +303,9 @@ pub fn check(source: &Path, address: u64, image: &Image, extra: &Extra, cases: u
     let unit = unit::parse(&std::fs::read_to_string(source)?, image.abi)?;
     let Some(name) = image.names.get(&address) else { return Ok(Verdict::Unchecked("not in the code map".into())) };
     let size = image.routines[name].1;
+    if let Some(register) = unit::left_by_call(&std::fs::read_to_string(source)?) {
+        return Ok(Verdict::Differs("register a call left".into(), format!("{register} reaches a store, device access or result")));
+    }
     if !image.segments.iter().any(|(base, b)| *base <= address && address - base < b.len() as u64) {
         return Ok(Verdict::Unchecked("its bytes are not loaded".into()));
     }
