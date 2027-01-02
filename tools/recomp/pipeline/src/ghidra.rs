@@ -215,6 +215,7 @@ pub fn run(image: &Image, facts: &Facts, paths: &Paths, cpus: usize) -> Result<(
     let mut spec = types_spec(facts, &pairs, image.abi == "n64");
     if image.abi == "n64" {
         move_prototypes(&mut spec, &code, &facts.routines);
+        spec["conventions"] = keeping_conventions(&code, &facts.routines);
     }
     std::fs::write(input.join("types.json"), spec.to_string())?;
     let mut args: Vec<String> = vec![
@@ -329,6 +330,12 @@ fn move_prototypes(spec: &mut Value, code: &asm::Image, routines: &[Routine]) {
             prototypes.push(json!({"address": address, "prototype": prototype}));
         }
     }
+}
+
+/// n64 routines a call leaves a0-a3 and t0-t3 alone across, for the cspec's `__keepargs`.
+fn keeping_conventions(code: &asm::Image, routines: &[Routine]) -> Value {
+    let keeps = |r: &&Routine| asm::keeps_arguments(&(0..r.size / 4).filter_map(|i| code.word(r.address + 4 * i)).collect::<Vec<_>>());
+    routines.iter().filter(keeps).map(|r| json!({"address": format!("{:#x}", r.address), "calling_convention": "__keepargs"})).collect()
 }
 
 /// The routines whose last fixed parameter may be a format, one `address<TAB>fixed parameters` to a line.

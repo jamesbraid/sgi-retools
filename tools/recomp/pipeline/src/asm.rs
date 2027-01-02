@@ -102,6 +102,16 @@ pub(crate) fn written(w: u32) -> Option<u32> {
     }
 }
 
+/// Whether a routine is a leaf that returns through `ra` leaving n64's argument registers a0-a3 and t0-t3 as they
+/// were, which hand-written callers rely on across the call.
+pub fn keeps_arguments(code: &[u32]) -> bool {
+    // jal, j, jalr, bltzal and its kin, or a jr through anything but ra
+    let leaves = |w: u32| matches!(w >> 26, 2 | 3) || (w >> 26 == 0 && (w & 63 == 9 || w & 63 == 8 && w >> 21 & 31 != 31)) || (w >> 26 == 1 && w >> 16 & 31 >= 16);
+    // also mfc0, cfc1 and their kin, and ll, lld, sc and scd
+    let writes = |w: u32| written(w).or_else(|| matches!((w >> 26, w >> 21 & 31), (16 | 17, 0..=2) | (48 | 52 | 56 | 60, _)).then_some(w >> 16 & 31));
+    code.contains(&0x03e0_0008) && !code.iter().any(|&w| leaves(w) || writes(w).is_some_and(|r| (4..=11).contains(&r)))
+}
+
 /// The addresses inside `image` that the instructions build from a `lui` or load from a slot at `gp`.
 pub fn built_addresses(image: &Image, code: &[u32], gp: Option<u64>) -> BTreeSet<u64> {
     let mut known: HashMap<u32, u64> = gp.map(|gp| (28, gp)).into_iter().chain([(0, 0)]).collect();
@@ -805,6 +815,22 @@ fn string(image: &Image, at: u64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leaf_that_writes_no_argument_register_keeps_them() {
+        // IP27's 0xc00000001fc04800: dsll32 t5,a0,0; ...; ld t6,40(v0); ...; jr ra; nop
+        let mmr = [0x0004_683c, 0x2403_004b, 0x0003_1e7c, 0x01a3_1025, 0x10a0_0002, 0xdc4e_0028, 0x0043_1025, 0x03e0_0008, 0];
+        assert!(keeps_arguments(&mmr));
+        // IP35's 0xc00000001fc043f0, which its launch routines 0x1fc014cc and 0x1fc014d4 call: mult t6,a1; mflo t6
+        let ip35 = [0x0004_687c, 0x2403_004b, 0x0003_1e7c, 0x01a3_1025, 0x2403_2000, 0x0043_1025, 0xdc4e_0028, 0x01c5_0018, 0x0000_7012, 0, 0xdc42_0008, 0x004e_102d, 0x03e0_0008, 0];
+        assert!(keeps_arguments(&ip35));
+        // daddiu a2,a2,1 writes one; so does mfc0 t0,Status; a jal may clobber any
+        assert!(!keeps_arguments(&[0x64c6_0001, 0x03e0_0008, 0]));
+        assert!(!keeps_arguments(&[0x4008_6000, 0x03e0_0008, 0]));
+        assert!(!keeps_arguments(&[0x0c40_001b, 0, 0x03e0_0008, 0]));
+        // one that leaves through jr t4 need not come back
+        assert!(!keeps_arguments(&[0x0180_0008, 0]));
+    }
 
     #[test]
     fn routines_with_left_and_right_pairs_are_listed_with_their_widths() {

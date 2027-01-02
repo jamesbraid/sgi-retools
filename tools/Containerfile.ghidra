@@ -67,6 +67,7 @@ COPY --from=ia64-slaspec /ia64.slaspec /opt/ghidra/Ghidra/Processors/IA64/data/l
 # in o32 and in every language on Ghidra's own big-endian 64-bit SLEIGH, which now gets cp0.sed too.
 # There mtc0 names its register by number, or it would be the assignment dmtc0 also is.
 # A call clobbers n64's argument registers, as o32's cspec already says, or Ghidra passes them on after it.
+# __keepargs is for a callee whose instructions leave them alone.
 COPY ghidra/processors/mips-o32 /opt/ghidra/Ghidra/Processors/MIPS/data/languages
 RUN cd /opt/ghidra/Ghidra/Processors/MIPS/data/languages \
  && sed 's/^@define FREGSIZE "8"/@define FREGSIZE "4"/' mips.sinc > mipsfp32.sinc \
@@ -75,6 +76,7 @@ RUN cd /opt/ghidra/Ghidra/Processors/MIPS/data/languages \
  && sed -e '/^:mtc0 /s/& RD0 &/\& RD0 \& RD0thread \&/' -e '/^:mtc0 /,/^}/s/RD0 = sext(.*)/setCopReg(0:1, RD0thread:1, RTsrc)/' mips32fp32.sinc > mips32n64.sinc \
  && sed -i 's|^  <register_data>|  <volatile outputop="write_volatile" inputop="read_volatile">\n    <range space="register" first="0x2000" last="0x20ff"/>\n  </volatile>\n&|' mips64.pspec mips64_16e.pspec mips64micro.pspec mips64R6.pspec \
  && cp mips64.pspec mips64fp32.pspec \
+ && awk '/<default_proto>/ { copy = 1; print; next } /<\/default_proto>/ { copy = 0; print; printf "%s", kept; next } copy { line = $0; sub(/__stdcall/, "__keepargs", line); kept = kept line "\n"; if (line ~ /<unaffected>/) for (i = 0; i < 8; i++) kept = kept "        <register name=\"" (i < 4 ? "a" i : "t" (i - 4)) "\"/>\n" } { print }' mips64be.cspec > keepargs.cspec && mv keepargs.cspec mips64be.cspec \
  && sed -i '/<default_proto>/,/<\/default_proto>/s/<input>/<input killedbycall="true">/' mips64be.cspec \
  && sed -i 's/"mips32Instructions.sinc"/"mips32n64.sinc"/' mips64be.slaspec \
  && /opt/ghidra/support/sleigh mips64fp32be.slaspec \

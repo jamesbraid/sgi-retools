@@ -373,6 +373,33 @@ public class ReDecompileExport extends GhidraScript {
         }
     }
 
+    /* "conventions": [{address, calling_convention}], applied after the prototypes, which set their own. */
+    private void applyConventions(JsonObject spec) {
+        if (!spec.has("conventions")) {
+            return;
+        }
+        for (JsonElement element : spec.getAsJsonArray("conventions")) {
+            JsonObject entry = element.getAsJsonObject();
+            String name = entry.get("calling_convention").getAsString();
+            Address address = toAddr(Long.parseUnsignedLong(entry.get("address").getAsString().substring(2), 16));
+            Function function = getFunctionAt(address);
+            if (function == null || currentProgram.getCompilerSpec().getCallingConvention(name) == null) {
+                notes.add("convention " + name + " not applied at " + hex(address));
+                continue;
+            }
+            int transaction = currentProgram.startTransaction("re apply convention");
+            try {
+                function.setCallingConvention(name);
+            }
+            catch (Exception error) {
+                notes.add("convention " + name + " not applied at " + hex(address) + ": " + error.getMessage());
+            }
+            finally {
+                currentProgram.endTransaction(transaction, true);
+            }
+        }
+    }
+
     private void applyGlobals(JsonObject spec, DataTypeManager dtm) throws Exception {
         if (!spec.has("globals")) {
             return;
@@ -432,6 +459,7 @@ public class ReDecompileExport extends GhidraScript {
         }
         applyFunctions(spec, dtm);
         applyPrototypes(spec, dtm);
+        applyConventions(spec);
         applyGlobals(spec, dtm);
     }
 
