@@ -30,6 +30,7 @@ check_calls "$1/format" 'GOT printf has five arguments' GotFormat
 grep -Fq 'CallArguments: 1 calls given the arguments their format names' "$dir/headless.txt"
 test "$(awk '$1 == "0x88000024" {print $2}' "$dir/scripts/format-calls.tsv")" = 5
 check_calls "$1/variadic" 'CallArguments: 1 calls given the arguments their format names' PointerCalls print
+check_calls "$1/unread-format" 'print((char *)*param_1,(long)*param_2)' PointerCalls print-varargs
 check_calls "$1/branch-format" 'GOT printf has five arguments' GotFormat
 grep -Fq 'CallArguments: 1 calls given the arguments their format names' "$dir/headless.txt"
 echo ok

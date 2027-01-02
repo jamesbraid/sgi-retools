@@ -1,4 +1,4 @@
-"""Indirect calls and format calls with GP-relative formats or missing fixed parameters.
+"""Indirect calls and format calls with GP-relative formats, unreadable formats or missing fixed parameters.
 
     python3 synthetic.py DIR      writes calls.bin, calls.tsv and variadics.tsv there
 """
@@ -83,3 +83,14 @@ struct.pack_into(f">{len(words)}I", image, 0, *words)
 (branch_format / "calls.bin").write_bytes(image)
 (branch_format / "calls.tsv").write_text("")
 (branch_format / "variadics.tsv").write_text("88000080\t1\n")
+
+# print(*a0, *(short *)a1), where the format cannot be read and print is at 0x88000040
+unread = out / "unread-format"
+unread.mkdir(exist_ok=True)
+lh = itype(33)
+words = [daddiu(SP, SP, -16), sd(SP, RA, 8), lh(A1, A1, 0), 0x0E000010, ld(A0, A0, 0)]
+words += [ld(SP, RA, 8), RA << 21 | 8, daddiu(SP, SP, 16)]
+words += [0] * (16 - len(words)) + [RA << 21 | 8, 0]
+(unread / "calls.bin").write_bytes(struct.pack(f">{len(words)}I", *words))
+(unread / "calls.tsv").write_text("")
+(unread / "variadics.tsv").write_text("88000040\t1\n")

@@ -156,13 +156,17 @@ public class CallArguments extends GhidraScript {
                     }
                     List<DataType> converted = format == null ? List.of() : conversions(format);
                     int count = format == null ? prepared.getOrDefault(at, 0) : fixed + converted.size();
-                    // Calls can hide a stack slot's constant behind memory effects.
-                    if (format == null && (!formatValue.getAddress().isStackAddress() || count <= Math.max(fixed, call.getNumInputs() - 1))) {
-                        continue;
-                    }
-                    boolean exact = format != null && fixesCount(format);
                     // In n64 each argument named by the format occupies one register slot.
                     boolean wide = currentProgram.getDefaultPointerSize() == 8;
+                    // Calls can hide a stack slot's constant behind memory effects.
+                    if (format == null && (!formatValue.getAddress().isStackAddress() || count <= Math.max(fixed, call.getNumInputs() - 1))) {
+                        // Left unpinned, a narrow argument loses the sign its register carries.
+                        if (!wide || !narrow(call, fixed)) {
+                            continue;
+                        }
+                        count = call.getNumInputs() - 1;
+                    }
+                    boolean exact = format != null && fixesCount(format);
                     if (wide && exact && count > 0) {
                         formatCalls.add("0x" + Long.toUnsignedString(at.getOffset(), 16) + "\t" + count);
                     }
@@ -197,6 +201,15 @@ public class CallArguments extends GhidraScript {
             }
         }
         return given;
+    }
+
+    private boolean narrow(PcodeOp call, int fixed) {
+        for (int i = fixed + 1; i < call.getNumInputs(); i++) {
+            if (call.getInput(i).getSize() < 8) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // signed and register-wide, or a sign-extended halfword is cut back to an unsigned load
