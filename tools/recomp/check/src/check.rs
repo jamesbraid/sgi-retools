@@ -64,7 +64,7 @@ pub struct Image {
     pub trace: bool,
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "status", content = "cause", rename_all = "lowercase")]
 pub enum Verdict {
     Pass,
@@ -90,6 +90,12 @@ pub struct Extra {
 }
 
 impl Extra {
+    /// What the units are compiled against, as far as it changes what they do.
+    pub fn contents(&self) -> Result<[Vec<u8>; 2]> {
+        let read = |path: &Option<PathBuf>| path.as_ref().map_or(Ok(Vec::new()), std::fs::read);
+        Ok([read(&self.runtime)?, read(&self.registers)?])
+    }
+
     pub fn build(runtime: Option<&Path>, registers: Option<&Path>, abi: Abi, little: bool, dir: &Path) -> Result<Extra> {
         let registers = registers.map(|r| r.canonicalize().with_context(|| format!("cannot read {}", r.display()))).transpose()?;
         let Some(source) = runtime else { return Ok(Extra { runtime: None, registers, data: HashMap::new() }) };

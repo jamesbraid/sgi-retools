@@ -45,7 +45,7 @@ cp "$base/in/calls.tsv" "$out/check/calls.tsv"
 cp "$base/uncached.tsv" "$out/uncached.tsv"
 abi=$(sed -n 's/^abi = "\(.*\)"/\1/p' "$config")
 set -- --abi "$abi" --work "$out" --code-map "$out/check/code.json" --prom "$(echo "$base"/unpack/*.prom.json)" \
-    --runtime "$RUNTIME" --registers "$rules/registers.rs" --jobs "$jobs"
+    --runtime "$RUNTIME" --registers "$rules/registers.rs" --jobs "$jobs" --cache "/cache/verdicts/$1"
 cpu=$(sed -n 's/^cpu = "\(.*\)"/\1/p' "$config")
 [ -z "$cpu" ] || set -- "$@" --cpu "$cpu"
 [ -z "${CALLS:-}" ] || set -- "$@" --calls "$CALLS"

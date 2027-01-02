@@ -1,5 +1,6 @@
 //! sgi-check: does each translated routine behave like the original?
 
+mod cache;
 mod check;
 mod emu;
 mod manifest;
@@ -15,7 +16,7 @@ use check::{Extra, Image, Verdict, canonical, check};
 use emu::Abi;
 use manifest::hex;
 
-const USAGE: &str = "usage: sgi-check --abi o32|n64 --work DIR --code-map FILE --prom FILE.prom.json [--runtime lib.rs] [--registers registers.rs] [--cases N] [--jobs N] [--routines FILE] [--calls FILE] [--trace 0xADDR] [--cpu r4000|r10000] [--byte-order big|little]";
+const USAGE: &str = "usage: sgi-check --abi o32|n64 --work DIR --code-map FILE --prom FILE.prom.json [--runtime lib.rs] [--registers registers.rs] [--cases N] [--jobs N] [--routines FILE] [--calls FILE] [--trace 0xADDR] [--cpu r4000|r10000] [--byte-order big|little] [--cache DIR]";
 /// Names below this matcher confidence are not used, as in the decompile stage.
 const MIN_CONFIDENCE: u32 = 65;
 
@@ -123,7 +124,8 @@ fn watch_list(image: &Image) -> String {
 fn main() -> Result<()> {
     let (mut work, mut code_map, mut segments) = (None, None, Vec::new());
     let (mut runtime, mut registers, mut routines, mut calls) = (None, None, None, None);
-    let (mut abi, mut only) = (None, None);
+    let (mut abi, mut only, mut cache) = (None, None, None);
+    let mut recorded = String::new();
     let mut cpu = Mips64CpuModel::R10000;
     let mut little = false;
     let (mut cases, mut jobs) = (16, std::thread::available_parallelism()?.get().min(16));
@@ -160,6 +162,7 @@ fn main() -> Result<()> {
                     _ => bail!("unknown --byte-order {value}"),
                 }
             }
+            "--cache" => cache = Some(PathBuf::from(value)),
             "--cases" => cases = value.parse()?,
             "--jobs" => jobs = value.parse()?,
             _ => bail!("{USAGE}"),
@@ -180,7 +183,8 @@ fn main() -> Result<()> {
     }
     if let Some(file) = calls {
         let text = std::fs::read_to_string(&file).with_context(|| format!("cannot read {}", file.display()))?;
-        for line in text.lines() {
+        recorded = text;
+        for line in recorded.lines() {
             let call: emu::Recorded = serde_json::from_str(line).context("recorded call")?;
             let call = call.extended(image.abi);
             image.recorded.entry(loaded(&image.segments, call.routine)).or_default().push(call);
@@ -206,16 +210,49 @@ fn main() -> Result<()> {
     std::fs::create_dir_all(&out)?;
     let mut extra = Extra::build(runtime.as_deref(), registers.as_deref(), image.abi, image.little, &out)?;
     extra.data = data_names(&std::fs::read_to_string(&code_map)?, image.abi, &image.segments)?;
-    let next = AtomicUsize::new(0);
+    let cache = match cache.filter(|_| only.is_none()) {
+        Some(dir) => {
+            let [runtime, registers] = extra.contents()?;
+            let checker = std::fs::read(std::env::current_exe()?)?;
+            let code = std::fs::read(&code_map)?;
+            let sites = std::fs::read(work.join("check/calls.tsv")).unwrap_or_default();
+            let settings = format!("{:?} {:?} {little} {cases}", image.abi, image.cpu);
+            let mut shared: Vec<&[u8]> = vec![&checker, &runtime, &registers, &code, &sites, recorded.as_bytes(), settings.as_bytes()];
+            let bases: Vec<_> = image.segments.iter().map(|s| s.0.to_le_bytes()).collect();
+            for (base, (_, bytes)) in bases.iter().zip(&image.segments) {
+                shared.extend([&base[..], bytes]);
+            }
+            Some(cache::Cache::open(&dir.join(if little { "little" } else { "big" }), &shared)?)
+        }
+        None => None,
+    };
+    let (next, reused) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let verdicts = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..jobs)
             .map(|worker| {
                 let (units, image, extra, next, dir) = (&units, &image, &extra, &next, out.join(format!("job{worker}")));
+                let (cache, reused) = (&cache, &reused);
                 scope.spawn(move || -> Result<Vec<(String, Verdict)>> {
                     std::fs::create_dir_all(&dir)?;
                     let mut done = Vec::new();
                     while let Some((address, path)) = units.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let verdict = check(path, *address, image, extra, cases, &dir).unwrap_or_else(|e| Verdict::Unchecked(format!("{e:#}")));
+                        let unit = std::fs::read(path)?;
+                        let verdict = match cache.as_ref().and_then(|c| c.get(*address, &unit)) {
+                            Some(verdict) => {
+                                reused.fetch_add(1, Ordering::Relaxed);
+                                verdict
+                            }
+                            // a check that could not run is tried again next time
+                            None => match check(path, *address, image, extra, cases, &dir) {
+                                Ok(verdict) => {
+                                    if let Some(c) = cache {
+                                        c.put(*address, &unit, &verdict);
+                                    }
+                                    verdict
+                                }
+                                Err(e) => Verdict::Unchecked(format!("{e:#}")),
+                            },
+                        };
                         let shown = if image.abi == Abi::O32 { *address & 0xffff_ffff } else { *address };
                         done.push((format!("{shown:#010x}"), verdict));
                     }
@@ -257,7 +294,7 @@ fn main() -> Result<()> {
     for (cause, n) in &counts {
         println!("{n:6}  {cause}");
     }
-    println!("{:6}  routines", verdicts.len());
+    println!("{:6}  routines, {} verdicts reused", verdicts.len(), reused.into_inner());
     Ok(())
 }
 
