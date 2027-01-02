@@ -93,7 +93,9 @@ fn image(abi: Abi, code_map: &str, mut segments: Vec<(u64, Vec<u8>)>) -> Result<
         names.insert(address, name);
     }
     let gp = if abi == Abi::N64 { emu::global_pointer(&segments) } else { 0 };
-    Ok(Image { abi, segments, routines, names, tails, recorded: HashMap::new(), indirect: HashMap::new(), strlen, cpu: Mips64CpuModel::R10000, little: false, gp, trace: false })
+    let words = |&(at, size): &(u64, u64)| segments.iter().find_map(|(base, bytes)| bytes.get(at.checked_sub(*base)? as usize..(at - base + size) as usize));
+    let keeping = routines.values().filter(|r| words(r).is_some_and(|b| emu::keeps_arguments(&b.chunks_exact(4).map(|w| u32::from_be_bytes(w.try_into().unwrap())).collect::<Vec<_>>()))).map(|&(at, _)| emu::physical(at)).collect();
+    Ok(Image { abi, segments, routines, names, tails, recorded: HashMap::new(), indirect: HashMap::new(), strlen, keeping, cpu: Mips64CpuModel::R10000, little: false, gp, trace: false })
 }
 
 /// Each loaded routine's address and bytes, a line apiece.
