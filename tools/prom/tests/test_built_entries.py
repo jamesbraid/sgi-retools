@@ -47,6 +47,10 @@ class BuiltEntries(unittest.TestCase):
         got, _ = self.entries(self.body([('b', 'end')], [('la', A1, 'next')]))
         self.assertEqual(got, set())
 
+    def test_a_label_a_conditional_branch_reaches_is_no_entry(self):
+        items = self.body([('b', 'end'), NOP], [('bnez', T0, 'next'), NOP, ('la', A1, 'next')])
+        self.assertEqual(self.entries(items)[0], set())
+
 
 if __name__ == '__main__':
     unittest.main()

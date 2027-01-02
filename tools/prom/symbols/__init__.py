@@ -227,6 +227,9 @@ def built_entries(img, funcs):
     def ends(w):
         return w >> 26 == 2 or w >> 16 == 0x1000 or w >> 26 == 0 and w & 63 == 8
 
+    def conditional(w):
+        return w >> 26 in (4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) and w >> 16 != 0x1000 or w >> 26 == 1 and (w >> 16) & 31 < 4
+
     def entry(value):
         if not (value >> 62 >= 2 or value >> 32 in (0, 0xffffffff) and value & 0x80000000):
             return
@@ -242,7 +245,10 @@ def built_entries(img, funcs):
             return
         while last > 1 and not words[last]:
             last -= 1
-        if (ends(words[last]) or ends(words[last - 1])) and not _dispatches(words, starts[k] // 4, spans[k][1] // 4):
+        if not (ends(words[last]) or ends(words[last - 1])) or _dispatches(words, starts[k] // 4, spans[k][1] // 4):
+            return
+        # a conditional branch across it makes it a label of the routine
+        if not any(conditional(words[i]) and to <= 4 * (i + 1 + _simm(words[i])) < spans[k][1] for i in range(starts[k] // 4, to // 4)):
             out.add(to)
 
     for s, e in spans:
