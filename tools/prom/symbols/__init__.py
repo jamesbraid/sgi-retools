@@ -14,12 +14,17 @@ from . import binary, jumptables, corrections, layout, linked, match, ram, regio
 
 SCHEMA_GRADE = {'image-symtab': 'established', 'string-anchor': 'inferred', 'data-table': 'inferred',
                 'call-graph': 'inferred', 'constant': 'inferred'}
+M64 = (1 << 64) - 1
 MIN_RETURNS = 3                 # a segment with fewer `jr ra` words is data, not code
 END = {'elf': 'program-header', 'copy': 'copy-bound', 'calls': 'last-call'}
 SYM_TYPES = {1: 'data', 2: 'function'}
 SOURCE_BOARD = {'ip24': 'ip22', 'ip35': 'ip27'}       # catalogue boards that are built from another board's source
 PLATFORM = {'ip19': 'everest', 'ip21': 'everest', 'ip25': 'everest', 'io4': 'everest',
             'ip27': 'sn0', 'io6': 'sn0', 'ip35': 'sn0'}     # boards that link the platform's shared library code
+
+
+def _sext32(v):
+    return (v & 0x7fffffff) - (v & 0x80000000) & M64
 
 
 def hexs(n):
@@ -209,6 +214,67 @@ def jumped(img, funcs):
             k = bisect(starts, to) - 1
             if k >= 0 and starts[k] < to < spans[k][1] and starts[k] in code and not _dispatches(words, starts[k] // 4, spans[k][1] // 4):
                 out.add(to)
+    return out
+
+
+def built_entries(img, funcs):
+    """Byte offsets inside a routine that other code builds as a constant and passes to a call or stores, where nothing
+    falls into them: a continuation or handler entered only through that value."""
+    words, out = img.words, set()
+    spans = sorted((f.start, f.start + f.size) for f in funcs)
+    starts = [s for s, _ in spans]
+
+    def ends(w):
+        return w >> 26 == 2 or w >> 16 == 0x1000 or w >> 26 == 0 and w & 63 == 8
+
+    def entry(value):
+        if not (value >> 62 >= 2 or value >> 32 in (0, 0xffffffff) and value & 0x80000000):
+            return
+        to = img.locate(value)
+        if to is None or to % 4 or to < (img.vectors or 0):      # a slot of the vector table is no routine
+            return
+        k = bisect(starts, to) - 1
+        if k < 0 or not starts[k] < to < spans[k][1] or not binary.is_insn(words[to // 4]):
+            return
+        last = to // 4 - 1
+        while last > 1 and not words[last]:
+            last -= 1
+        if (ends(words[last]) or ends(words[last - 1])) and not _dispatches(words, starts[k] // 4, spans[k][1] // 4):
+            out.add(to)
+
+    for s, e in spans:
+        regs, after = {}, None      # after: what a transfer does once its delay slot has run
+        for i in range(s // 4, min(e // 4, len(words))):
+            w = words[i]
+            op, rs, rt, rd, f = w >> 26, (w >> 21) & 31, (w >> 16) & 31, (w >> 11) & 31, w & 63
+            value, dest = None, None
+            if op == 0xf:
+                dest, value = rt, _sext32(w << 16)
+            elif op in (9, 0x19) and rs in regs:
+                dest, value = rt, (regs[rs] + _simm(w)) & M64
+                value = _sext32(value) if op == 9 else value
+            elif op == 0xd and rs in regs:
+                dest, value = rt, regs[rs] | w & 0xffff
+            elif op == 0 and f in (0x38, 0x3c) and rt in regs:
+                dest, value = rd, regs[rt] << ((w >> 6) & 31) + (32 if f == 0x3c else 0) & M64
+            elif op == 0 and f in (0x21, 0x25, 0x2d) and not (rs and rt) and (rs or rt) in regs:
+                dest, value = rd, regs[rs or rt]
+            elif op in (0x2b, 0x3f) and rs != 29 and rt in regs:
+                entry(regs[rt])
+            if dest:
+                regs[dest] = value
+            else:
+                for r in range(1, 32):
+                    if evidence.effect(w)[1] >> r & 1:
+                        regs.pop(r, None)
+            if after:
+                if after == 'call':
+                    for r in range(4, 8):         # t0-t3 are temporaries under o32
+                        if r in regs:
+                            entry(regs[r])
+                regs, after = {}, None
+            elif _transfers(w):
+                after = 'call' if op == 3 or op == 0 and f == 9 else 'jump'
     return out
 
 
@@ -426,6 +492,7 @@ def code_document(an, file, idx, revision, load=None, board=None, fixes=(), fact
         funcs = enter_pointed(an, img, funcs, unit.segment, alone)
         entries = entry_offsets(img, roles.get(unit.segment, {}))
         funcs = split_at(img, funcs, entries)       # after matching, so no other routine's name moves
+        funcs = split_at(img, funcs, built_entries(img, funcs))
         funcs = split_at(img, funcs, jumped(img, funcs), tail=True)
         funcs, late = enter_tails(funcs, img.vector_slots)       # the splits above make new tails
         promoted += late
